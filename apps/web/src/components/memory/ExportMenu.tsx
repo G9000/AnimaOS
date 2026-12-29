@@ -66,7 +66,12 @@ export function MemoryCopy({ agentId }: { agentId: string }) {
   };
 
   return (
-    <SettingsMore title="Save memories to a file" part="copy" eager>
+    <SettingsMore
+      title="Keep a copy"
+      value={format === 'md' ? 'Markdown' : 'JSON'}
+      part="copy"
+      eager
+    >
       <SettingsLine label="Whose memories">
         <SettingsChoice
           label="Whose memories"

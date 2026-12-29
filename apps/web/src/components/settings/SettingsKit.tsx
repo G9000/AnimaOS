@@ -6,6 +6,8 @@ import {
   createContext,
   useContext,
   useId,
+  useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -25,6 +27,7 @@ export function SettingsSection({
   title,
   description,
   now,
+  defaultOpen,
   note,
   action,
   children,
@@ -36,6 +39,7 @@ export function SettingsSection({
   description?: ReactNode;
   /** How it stands now, for a section shown as one row of `SettingsRows`. */
   now?: ReactNode;
+  defaultOpen?: boolean;
   /** A word or two at the end of the title line, such as whose this is. */
   note?: ReactNode;
   /** The section's one action (Add, New…), beside the title. */
@@ -52,15 +56,17 @@ export function SettingsSection({
   if (useContext(AsRow))
     return (
       <SettingsMore
-        title={<span id={id}>{title}</span>}
-        description={now}
+        title={title}
+        headingId={headingId}
+        value={now}
+        defaultOpen={defaultOpen}
         part={part}
         className={className}
         eager
       >
         {description && <p className="sk-note">{description}</p>}
-        {children}
         {action && <div className="sk-section-action">{action}</div>}
+        {children}
       </SettingsMore>
     );
   return (
@@ -114,6 +120,8 @@ export function SettingsRow({
   title,
   icon,
   description,
+  value,
+  part,
   control,
   children,
   className = '',
@@ -122,19 +130,26 @@ export function SettingsRow({
   title: ReactNode;
   icon?: PhosphorIconName;
   description?: ReactNode;
+  value?: ReactNode;
+  part?: string;
   control?: ReactNode;
   children?: ReactNode;
   className?: string;
   as?: 'div' | 'li' | 'label';
 }) {
   return (
-    <Tag className={`sk-row ${className}`.trim()}>
+    <Tag
+      className={`sk-row ${className}`.trim()}
+      id={part && `settings-${part}`}
+      tabIndex={part && !control ? -1 : undefined}
+    >
       <div className="sk-row-main">
         <div className="sk-row-text">
           {icon && <PhosphorIcon name={icon} size={16} />}
           <span className="sk-row-title">{title}</span>
           {description && <span className="sk-row-desc">{description}</span>}
         </div>
+        {value != null && <span className="sk-row-value">{value}</span>}
         {control && <div className="sk-row-control">{control}</div>}
       </div>
       {children}
@@ -209,13 +224,15 @@ export function SettingsChoice<T extends string>({
  *  `eager` rows, whose rest is small, have it ready. */
 export function SettingsMore({
   title,
+  headingId,
   icon,
   description,
+  value,
   control,
   children,
   part,
   className = '',
-  as: Tag = 'div',
+  as: Tag = headingId ? 'section' : 'div',
   defaultOpen = false,
   eager = false,
   cue,
@@ -223,16 +240,18 @@ export function SettingsMore({
   onOpenChange,
 }: {
   title: ReactNode;
+  headingId?: string;
   /** A service's own logo; plain rows have none. */
   icon?: ReactNode;
   description?: ReactNode;
+  value?: ReactNode;
   /** Usable without opening the row, such as its switch. */
   control?: ReactNode;
   children: ReactNode;
   /** Links reach it at `#/<page>/<part>`, and open it. */
   part?: string;
   className?: string;
-  as?: 'div' | 'li';
+  as?: 'div' | 'li' | 'section';
   defaultOpen?: boolean;
   eager?: boolean;
   /** What opening it does, in a word, in place of the arrow: Connect. */
@@ -242,12 +261,20 @@ export function SettingsMore({
   onOpenChange?: (open: boolean) => void;
 }) {
   const [opened, setOpened] = useState(defaultOpen);
+  const details = useRef<HTMLDetailsElement>(null);
+  // An incoming alert may reveal a row. Resolving it must not close an editor.
+  useLayoutEffect(() => {
+    if (defaultOpen && details.current) details.current.open = true;
+  }, [defaultOpen]);
   return (
-    <Tag className={`sk-row sk-more ${className}`.trim()}>
+    <Tag
+      className={`sk-row sk-more ${className}`.trim()}
+      aria-labelledby={headingId}
+    >
       <details
+        ref={details}
         id={part && `settings-${part}`}
         name={group}
-        open={defaultOpen || undefined}
         onToggle={(event) => {
           // A row inside this one opening is not this one opening.
           if (event.target !== event.currentTarget) return;
@@ -258,10 +285,17 @@ export function SettingsMore({
       >
         <summary>
           {icon && <span className="sk-more-icon">{icon}</span>}
-          <span className="sk-row-text">
-            <span className="sk-row-title">{title}</span>
+          <div className="sk-row-text">
+            {headingId ? (
+              <h2 id={headingId} className="sk-row-title">
+                {title}
+              </h2>
+            ) : (
+              <span className="sk-row-title">{title}</span>
+            )}
             {description && <span className="sk-row-desc">{description}</span>}
-          </span>
+          </div>
+          {value != null && <span className="sk-row-value">{value}</span>}
           {cue && <span className="sk-more-cue">{cue}</span>}
           <PhosphorIcon name="down" />
         </summary>

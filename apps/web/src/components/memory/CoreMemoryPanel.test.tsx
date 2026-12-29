@@ -43,7 +43,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 function section(name: string) {
-  return screen.getByRole('group', { name });
+  return screen.getByRole('region', { name });
 }
 
 describe('CoreMemoryPanel', () => {
@@ -59,7 +59,7 @@ describe('CoreMemoryPanel', () => {
     );
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const about = await screen.findByRole('group', { name: 'About you' });
+    const about = await screen.findByRole('region', { name: 'About you' });
     expect(within(about).getByText('Prefers metric units')).toBeVisible();
     expect(
       within(about).getByText(/20 \/ 1,500 characters used/),
@@ -82,7 +82,7 @@ describe('CoreMemoryPanel', () => {
     const user = userEvent.setup();
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const about = await screen.findByRole('group', { name: 'About you' });
+    const about = await screen.findByRole('region', { name: 'About you' });
     const add = within(about).getByRole('button', { name: 'Add' });
     expect(add).toBeDisabled();
     await user.type(
@@ -128,7 +128,7 @@ describe('CoreMemoryPanel', () => {
     const user = userEvent.setup();
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const notes = await screen.findByRole('group', { name: 'Agent notes' });
+    const notes = await screen.findByRole('region', { name: 'Agent notes' });
     await user.click(within(notes).getAllByRole('button', { name: 'Edit' })[0]);
     const form = within(notes).getByRole('form', { name: 'Edit entry' });
     const save = within(form).getByRole('button', { name: 'Save' });
@@ -164,7 +164,7 @@ describe('CoreMemoryPanel', () => {
     const user = userEvent.setup();
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const about = await screen.findByRole('group', { name: 'About you' });
+    const about = await screen.findByRole('region', { name: 'About you' });
     await user.click(within(about).getByRole('button', { name: 'Delete' }));
     expect(daemon.removeCoreEntry).not.toHaveBeenCalled();
     await user.click(within(about).getByRole('button', { name: 'Keep' }));
@@ -195,7 +195,7 @@ describe('CoreMemoryPanel', () => {
     const user = userEvent.setup();
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const about = await screen.findByRole('group', { name: 'About you' });
+    const about = await screen.findByRole('region', { name: 'About you' });
     await user.type(
       within(about).getByRole('textbox', { name: 'Add to About you' }),
       'Something long',
@@ -219,7 +219,7 @@ describe('CoreMemoryPanel', () => {
     const user = userEvent.setup();
     render(<CoreMemoryPanel agentId="agent-1" epoch={1} />);
 
-    const notes = await screen.findByRole('group', { name: 'Agent notes' });
+    const notes = await screen.findByRole('region', { name: 'Agent notes' });
     await user.type(
       within(notes).getByRole('textbox', { name: 'Add to Agent notes' }),
       text,

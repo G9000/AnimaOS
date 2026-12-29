@@ -97,6 +97,7 @@ export function SideModel({
     <SettingsSection
       id="settings-side-model"
       title="Side-task model"
+      now={error ? 'Unavailable' : saved === undefined ? 'Loading…' : saved?.model ?? 'Use main model'}
       description="Titles, summaries, the smart check and task reviews. Leave empty to use each agent's own model."
     >
       <SettingsCard>

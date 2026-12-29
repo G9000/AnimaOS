@@ -60,19 +60,16 @@ export function ServiceRow({
       className="service-row"
       title={title}
       icon={icon}
-      description={
-        <>
-          {summary}
-          {' · '}
-          <span
-            role="status"
-            className={tone === 'attention' ? 'settings-late' : undefined}
-          >
-            {serviceStatusLabel(status)}
-          </span>
-        </>
+      value={
+        <span
+          role="status"
+          className={tone === 'attention' ? 'settings-late' : undefined}
+        >
+          {serviceStatusLabel(status)}
+        </span>
       }
     >
+      <p>{summary}</p>
       {children}
     </SettingsMore>
   );
@@ -81,12 +78,12 @@ export function ServiceRow({
 /** Where a connection's row is drawn. */
 export interface ServicePlaces {
   connected: HTMLElement | null;
-  add: HTMLElement | null;
+  available: HTMLElement | null;
 }
 
 /**
  * One connection on the page: under Connected once it is, or once it needs
- * the owner, and under Add until then. It moves between the two whole, so a
+ * the owner, and under Available until then. It moves between the two whole, so a
  * sign-in under way, an open row and anything typed all survive the move.
  */
 export function ConnectionRow({
@@ -97,7 +94,6 @@ export function ConnectionRow({
   icon,
   status,
   places,
-  cue = 'Connect',
   children,
 }: {
   /** The group its services report, or its own when it has none. */
@@ -109,7 +105,6 @@ export function ConnectionRow({
   /** Only for a connection that has no services of its own. */
   status?: string;
   places: ServicePlaces;
-  cue?: string;
   children: ReactNode;
 }) {
   const directory = useContext(ServiceDirectoryContext);
@@ -119,7 +114,7 @@ export function ConnectionRow({
   const states = status === undefined ? services : [{ title, status }];
   const listed = states.some((entry) => isListed(entry.status));
   // Until every service has answered, a row that is not known to be
-  // connected waits out of sight, so nothing appears under Add and jumps.
+  // connected waits out of sight, so nothing appears under Available and jumps.
   const known =
     listed ||
     (states.length > 0 && states.every((entry) => isSettled(entry.status)));
@@ -130,7 +125,7 @@ export function ConnectionRow({
     element.hidden = true;
     return element;
   });
-  const target = listed ? places.connected : places.add;
+  const target = listed ? places.connected : places.available;
   useLayoutEffect(() => {
     if (!target) return;
     node.setAttribute('data-order', String(order));
@@ -161,8 +156,7 @@ export function ConnectionRow({
       part={id}
       title={title}
       icon={icon}
-      cue={listed ? undefined : cue}
-      description={
+      value={
         wrong.length > 0 ? (
           <span className="settings-late">
             {services.length > 1
@@ -170,8 +164,12 @@ export function ConnectionRow({
               : ''}
             {serviceStatusLabel(wrong[0].status)}
           </span>
-        ) : services.length > 1 && working.length > 0 ? (
-          joined(working.map((entry) => entry.title))
+        ) : working.length > 0 && services.length > 0 ? (
+          services.length === 1 ? (
+            serviceStatusLabel(working[0].status)
+          ) : (
+            joined(working.map((entry) => entry.title))
+          )
         ) : (
           summary
         )

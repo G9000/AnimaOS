@@ -22,7 +22,6 @@ import {
   SettingsChoice,
   SettingsLine,
   SettingsMore,
-  SettingsRow,
   SettingsSection,
 } from './settings/SettingsKit';
 
@@ -82,40 +81,50 @@ export function AppearancePage({
   const [preferences, setPreferences] = useAppearancePreferences();
   const custom = preferences.accent === 'custom';
   return (
-    <SettingsSection title="Look" part="look" note="For all agents">
-      <SegmentedControl<AppearanceTheme>
-        className="theme-cards"
-        aria-label="Theme"
-        value={preferences.theme}
-        onValueChange={(theme) => {
-          if (theme !== null) setPreferences({ theme });
-        }}
-      >
-        {APPEARANCE_THEMES.map((theme) => (
-          <SegmentedControlItem key={theme} value={theme}>
-            <span
-              className="theme-card-picture"
-              data-look={theme}
-              style={{ color: accentHex(preferences) }}
-              aria-hidden
+    <>
+      <SettingsSection title="Appearance" part="look" note="For all agents">
+        <SettingsCard>
+          <SettingsMore
+            title="Theme"
+            value={THEMES[preferences.theme]}
+            part="theme"
+            group={id}
+          >
+            <SegmentedControl<AppearanceTheme>
+              className="theme-cards"
+              aria-label="Theme"
+              value={preferences.theme}
+              onValueChange={(theme) => {
+                if (theme !== null) setPreferences({ theme });
+              }}
             >
-              <i />
-              <i />
-              <b />
-            </span>
-            {THEMES[theme]}
-          </SegmentedControlItem>
-        ))}
-      </SegmentedControl>
-      <SettingsCard>
-        <SettingsRow
-          title="Accent"
-          description={
-            preferences.accent === 'custom'
-              ? `Your own, ${preferences.customAccent}`
-              : ACCENTS[preferences.accent]
-          }
-          control={
+              {APPEARANCE_THEMES.map((theme) => (
+                <SegmentedControlItem key={theme} value={theme}>
+                  <span
+                    className="theme-card-picture"
+                    data-look={theme}
+                    style={{ color: accentHex(preferences) }}
+                    aria-hidden
+                  >
+                    <i />
+                    <i />
+                    <b />
+                  </span>
+                  {THEMES[theme]}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+          </SettingsMore>
+          <SettingsMore
+            title="Accent"
+            part="accent"
+            group={id}
+            value={
+              preferences.accent === 'custom'
+                ? `Your own, ${preferences.customAccent}`
+                : ACCENTS[preferences.accent]
+            }
+          >
             <div className="accent-choices">
               <SegmentedControl<AppearanceAccent>
                 aria-label="Accent"
@@ -154,53 +163,66 @@ export function AppearancePage({
                 />
               </label>
             </div>
-          }
-        />
-        <SettingsRow
-          title="Text size"
-          control={
+          </SettingsMore>
+          <SettingsMore
+            title="Text size"
+            part="text-size"
+            group={id}
+            value={TEXT_SIZES[preferences.textSize]}
+          >
             <SettingsChoice
               label="Text size"
               options={choices(APPEARANCE_TEXT_SIZES, TEXT_SIZES)}
               value={preferences.textSize}
               onChange={(textSize) => setPreferences({ textSize })}
             />
-          }
-        />
-        <SettingsRow
-          title="Spacing"
-          control={
+          </SettingsMore>
+          <SettingsMore
+            title="Spacing"
+            part="spacing"
+            group={id}
+            value={DENSITIES[preferences.density]}
+          >
             <SettingsChoice
               label="Spacing"
               options={choices(APPEARANCE_DENSITIES, DENSITIES)}
               value={preferences.density}
               onChange={(density) => setPreferences({ density })}
             />
-          }
-        />
-        <SettingsMore title="More about the chat" part="chat" eager>
-          {SWITCHES.map(([key, label, description]) => (
-            <SettingsLine
-              key={key}
-              as="label"
-              label={label}
-              description={<span id={`${id}-${key}`}>{description}</span>}
-            >
-              <Switch
-                aria-label={label}
-                aria-describedby={`${id}-${key}`}
-                checked={preferences[key]}
-                onCheckedChange={(checked) =>
-                  setPreferences({ [key]: checked })
-                }
+          </SettingsMore>
+          <SettingsMore
+            title="More about the chat"
+            part="chat"
+            group={id}
+            eager
+          >
+            {SWITCHES.map(([key, label, description]) => (
+              <SettingsLine
+                key={key}
+                as="label"
+                label={label}
+                description={<span id={`${id}-${key}`}>{description}</span>}
               >
-                <SwitchThumb />
-              </Switch>
-            </SettingsLine>
-          ))}
-        </SettingsMore>
-        {children}
-      </SettingsCard>
-    </SettingsSection>
+                <Switch
+                  aria-label={label}
+                  aria-describedby={`${id}-${key}`}
+                  checked={preferences[key]}
+                  onCheckedChange={(checked) =>
+                    setPreferences({ [key]: checked })
+                  }
+                >
+                  <SwitchThumb />
+                </Switch>
+              </SettingsLine>
+            ))}
+          </SettingsMore>
+        </SettingsCard>
+      </SettingsSection>
+      {children && (
+        <SettingsSection title="Workspace">
+          <SettingsCard>{children}</SettingsCard>
+        </SettingsSection>
+      )}
+    </>
   );
 }

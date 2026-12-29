@@ -1,19 +1,46 @@
 import type { PhosphorIconName } from '../components/PhosphorIcon';
 
-/** One part of a Settings page, reached at `#/<page>/<id>`. */
-export interface SettingsPart {
-  id: string;
-  label: string;
+export const SETTINGS_GROUPS = ['Personal', 'Workspace', 'Advanced'] as const;
+
+export const PERSONAL_TABS = [
+  { id: 'agent', label: 'Profile', parts: [] },
+  {
+    id: 'voice',
+    label: 'Voice',
+    parts: [
+      'engine',
+      'read-aloud',
+      'microphone',
+      'language',
+      'push-to-talk',
+      'dictation',
+    ],
+  },
+  {
+    id: 'look',
+    label: 'Look',
+    parts: ['theme', 'accent', 'text-size', 'spacing', 'workspace', 'chat'],
+  },
+  { id: 'notifications', label: 'Notifications', parts: ['connected-apps'] },
+] as const;
+
+export type PersonalTab = (typeof PERSONAL_TABS)[number]['id'];
+
+export function personalTab(section?: string): PersonalTab {
+  return (
+    PERSONAL_TABS.find(
+      ({ id, parts }) =>
+        section === id || parts.some((part) => section === part),
+    )?.id ?? 'agent'
+  );
 }
 
 export interface SettingsPageInfo {
   id: SettingsPageId;
   label: string;
   icon: PhosphorIconName;
-  /** Under "Advanced" in the page list. */
-  advanced?: boolean;
-  /** The parts the page list names under the open page. */
-  parts?: readonly SettingsPart[];
+  parts?: readonly { id: string; label: string }[];
+  group: (typeof SETTINGS_GROUPS)[number];
 }
 
 export const SETTINGS_PAGE_IDS = [
@@ -34,38 +61,49 @@ export function settingsPages(agentName: string): readonly SettingsPageInfo[] {
     {
       id: 'you',
       label: `You and ${agentName}`,
+      parts: PERSONAL_TABS,
       icon: 'user',
-      parts: [
-        { id: 'agent', label: agentName },
-        { id: 'voice', label: 'Voice' },
-        { id: 'look', label: 'Look' },
-        { id: 'notifications', label: 'Notifications' },
-      ],
+      group: 'Personal',
     },
-    { id: 'memory', label: 'Memory', icon: 'memory' },
-    { id: 'permissions', label: 'Permissions', icon: 'secure' },
-    { id: 'connections', label: 'Connections', icon: 'plug' },
-    { id: 'automations', label: 'Automations', icon: 'calendar' },
-    { id: 'work', label: 'Work', icon: 'list' },
+    { id: 'memory', label: 'Memory', icon: 'memory', group: 'Personal' },
+    {
+      id: 'permissions',
+      label: 'Permissions',
+      icon: 'secure',
+      group: 'Workspace',
+    },
+    {
+      id: 'connections',
+      label: 'Connections',
+      icon: 'plug',
+      group: 'Workspace',
+    },
+    {
+      id: 'automations',
+      label: 'Automations',
+      icon: 'calendar',
+      group: 'Workspace',
+    },
+    { id: 'work', label: 'Work', icon: 'list', group: 'Workspace' },
     {
       id: 'models',
       label: 'Model and skills',
-      icon: 'chip',
-      advanced: true,
       parts: [
         { id: 'model', label: 'Model' },
         { id: 'skills', label: 'Skills' },
       ],
+      icon: 'chip',
+      group: 'Advanced',
     },
     {
       id: 'system',
       label: 'System',
       icon: 'pulse',
-      advanced: true,
+      group: 'Advanced',
       parts: [
         { id: 'cost', label: 'Cost' },
         { id: 'runs', label: 'Where it runs' },
-        { id: 'log', label: 'Log' },
+        { id: 'log', label: 'Activity log' },
       ],
     },
   ];
@@ -79,12 +117,14 @@ export function isSettingsPage(page: string | null): page is SettingsPageId {
 export const SETTINGS_SHORTCUTS: readonly {
   title: string;
   description: string;
+  keywords?: string;
   page: SettingsPageId;
   section: string;
 }[] = [
   {
     title: 'Theme, accent and text size',
     description: 'How the app looks',
+    keywords: 'appearance',
     page: 'you',
     section: 'look',
   },
@@ -103,6 +143,7 @@ export const SETTINGS_SHORTCUTS: readonly {
   {
     title: 'Notifications',
     description: 'When you are elsewhere',
+    keywords: 'alerts sound approvals scheduled work',
     page: 'you',
     section: 'notifications',
   },
@@ -115,12 +156,14 @@ export const SETTINGS_SHORTCUTS: readonly {
   {
     title: 'Save memories to a file',
     description: 'Keep a copy',
+    keywords: 'export backup download',
     page: 'memory',
     section: 'copy',
   },
   {
     title: 'Tools',
     description: 'What the agent can use at all',
+    keywords: 'built-in tools',
     page: 'permissions',
     section: 'tools',
   },
@@ -145,19 +188,150 @@ export const SETTINGS_SHORTCUTS: readonly {
   {
     title: 'Skills',
     description: 'What it has learned to do',
+    keywords: 'installed skills',
     page: 'models',
     section: 'skills',
   },
   {
     title: 'Cost and limit',
     description: 'Spending this month',
+    keywords: 'usage subscription',
     page: 'system',
     section: 'cost',
   },
   {
-    title: 'Log',
-    description: 'What happened under the hood',
+    title: 'Activity log',
+    description: 'Recent events and errors',
     page: 'system',
     section: 'log',
   },
 ];
+
+type SearchEntry = readonly [section: string, title: string, keywords?: string];
+
+// Keep the global command list short. Search inside Settings also finds individual rows.
+const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
+  you: [
+    ['profile', 'Edit profile', 'agent name picture avatar icon orb style'],
+    ['owner', 'Your name', 'what it calls you'],
+    ['purpose', 'What it is for', 'helper purpose bio'],
+    ['tone', 'Personality', 'tone quiet balanced driven custom'],
+    ['personality', 'Personal instructions', 'SOUL.md prompt'],
+    ['context', 'Shared context', 'M.O.T.H.E.R garden'],
+    ['delete', 'Manage agent', 'start over reset delete'],
+    ['engine', 'Voice engine', 'Ming Kokoro browser read aloud'],
+    ['read-aloud', 'Read replies aloud', 'reading playback'],
+    ['microphone', 'Microphone', 'input audio device'],
+    ['language', 'Spoken language', 'dictation'],
+    ['push-to-talk', 'Push to talk', 'recording'],
+    [
+      'dictation',
+      'More voice options',
+      'speech dictation transcription local Whisper spelling dictionary',
+    ],
+    ['theme', 'Theme', 'appearance light dark system'],
+    ['accent', 'Accent', 'color colour pink lavender sage amber'],
+    ['text-size', 'Text size', 'font large'],
+    ['spacing', 'Spacing', 'compact comfortable'],
+    ['chat', 'More about the chat', 'motion width orb'],
+    ['connected-apps', 'Connected apps', 'away from this computer'],
+  ],
+  memory: [
+    ['about', 'About you', 'remember memories'],
+    ['notes', 'Agent notes'],
+    ['manage', 'Manage memories', 'replaced'],
+  ],
+  permissions: [
+    ['access', 'Permission mode', 'access level security'],
+    ['specific', 'Specific permissions', 'browser desktop files web search'],
+    ['rules', 'What it may do', 'approval rules'],
+    ['smart-check', 'Smart check'],
+    ['capabilities', 'Every tool', 'capabilities'],
+    ['readiness', 'Tools for this chat', 'readiness'],
+    ['exceptions', 'Your exceptions'],
+    ['decisions', 'Recent decisions', 'approvals'],
+  ],
+  connections: [
+    ['google', 'Google', 'Gmail email Calendar Drive'],
+    ['microsoft', 'Microsoft 365', 'Office Outlook OneDrive'],
+    ['telegram', 'Telegram'],
+    ['discord', 'Discord'],
+    ['email', 'Other email', 'IMAP'],
+    ['search', 'Search your accounts', 'connected search'],
+    ['servers', 'Tool servers', 'MCP'],
+    ['bundles', 'Bundles'],
+    ['sign-in', 'Sign-in settings', 'OAuth'],
+  ],
+  automations: [
+    ['schedule', 'On a schedule', 'recurring time repeat routines'],
+  ],
+  work: [
+    ['tasks', 'Tasks'],
+    ['runs', 'Background jobs'],
+    ['goals', 'Goals'],
+  ],
+  models: [
+    ['primary', 'Main model', 'provider OpenAI'],
+    ['fallbacks', 'Fallback models'],
+    ['side-model', 'Side-task model', 'side tasks'],
+    ['api-keys', 'API keys', 'credentials'],
+    ['helpers', 'Helpers', 'delegation limits'],
+    ['routes', 'Routes'],
+    ['import', 'Import a skill', 'SKILL.md'],
+    ['learning', 'How it learns'],
+    ['tests', 'Try changes on sample tasks'],
+  ],
+  system: [
+    ['health', 'Health', 'status'],
+    ['limit', 'Monthly limit', 'budget spending cost'],
+    ['updates', 'The Anima app', 'updates version autostart restart'],
+    ['runs', 'Where it runs', 'computer workspace commands'],
+    ['terminal', 'From a terminal', 'CLI'],
+    ['memory-search', 'Memory search', 'index'],
+  ],
+};
+
+export function findSettings(
+  query: string,
+  pages: readonly SettingsPageInfo[],
+  { workspace, helper }: { workspace: boolean; helper: boolean },
+) {
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const matches = pages.flatMap(({ id: page, label, parts = [] }) => {
+    const rows: SearchEntry[] = [
+      ['', label],
+      ...ROWS[page],
+      ...SETTINGS_SHORTCUTS.filter((item) => item.page === page).map(
+        ({ section, title, description, keywords }) =>
+          [section, title, [description, keywords].join(' ')] as const,
+      ),
+    ];
+    // A named tab or section can also have a more descriptive global shortcut.
+    const headings = new Map(parts.map((part) => [part.id, part.label]));
+    for (const [id, title] of headings)
+      if (!rows.some(([section]) => section === id)) rows.push([id, title]);
+    return rows.flatMap(([section, name, keywords = '']) => {
+      if (
+        (!workspace && section === 'workspace') ||
+        (helper && section === 'owner') ||
+        (!helper && section === 'purpose')
+      )
+        return [];
+      const title =
+        helper && section === 'access'
+          ? 'Access level'
+          : (headings.get(section) ?? name);
+      const text = `${title} ${name} ${keywords}`.toLowerCase();
+      if (!words.every((word) => text.includes(word))) return [];
+      return [{ page, label, section, title }];
+    });
+  });
+  const term = words.join(' ');
+  const rank = (title: string) => {
+    const name = title.toLowerCase();
+    if (name === term) return 0;
+    if (name.startsWith(term)) return 1;
+    return name.includes(term) ? 2 : 3;
+  };
+  return matches.sort((a, b) => rank(a.title) - rank(b.title));
+}

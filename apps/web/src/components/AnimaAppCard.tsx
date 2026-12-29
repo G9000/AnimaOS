@@ -233,6 +233,7 @@ export function AnimaAppCard({
   if (stopped)
     return (
       <SettingsRow
+        part="updates"
         title="The Anima app"
         description={<span role="status">{ANIMA_STOPPED}</span>}
       />
@@ -242,6 +243,7 @@ export function AnimaAppCard({
     if (unavailable || !error) return null;
     return (
       <SettingsRow
+        part="updates"
         title="The Anima app"
         description={
           <span role="alert" className="settings-late">
@@ -255,8 +257,9 @@ export function AnimaAppCard({
   if (status.supervised === false)
     return (
       <SettingsRow
+        part="updates"
         title="The Anima app"
-        description={`${withV(status.version)} (running without the Anima app)`}
+        value={`${withV(status.version)} (running without the Anima app)`}
       />
     );
 
@@ -274,7 +277,7 @@ export function AnimaAppCard({
       part="updates"
       className="anima-app-row"
       title="The Anima app"
-      description={
+      value={
         state.kind === 'crashed' ||
         status.workspaceProblem ||
         status.update.lastError ? (

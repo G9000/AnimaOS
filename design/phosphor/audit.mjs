@@ -3,6 +3,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, basename } from 'node:path';
 import { runInNewContext } from 'node:vm';
+import { createRequire } from 'node:module';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path) => readFile(resolve(here, path), 'utf8');
@@ -79,24 +80,15 @@ const pages = [
     .split(']')[0]
     .matchAll(/['"]([\w-]+)['"]/g),
 ].map((m) => m[1]);
-// The Settings pages, and the parts of a page that have their own address.
-const settings = (await read(web + '/lib/settings-pages.ts'))
-  .split('export function settingsPages')[1]
-  .split('\n}')[0];
+// Read the same page and tab names as Settings search. This module has no runtime imports.
+const { settingsPages } = createRequire(import.meta.url)(
+  '../../apps/web/src/lib/settings-pages.ts',
+);
 const destinations = {};
-let settingsPage = null;
-for (const [, id, quoted, template] of settings.matchAll(
-  /id:\s*'([\w-]+)',\s*label:\s*(?:'([^']+)'|`([^`]+)`|agentName)/g,
-)) {
-  const label = quoted ?? template?.replace('${agentName}', 'agent') ?? 'Agent';
-  const start = settings.indexOf("{ id: '" + id + "', label");
-  // A part sits on one line without an icon of its own.
-  const part =
-    start >= 0 && !settings.slice(start).split('}')[0].includes('icon:');
-  if (!part) settingsPage = { id, label };
-  destinations[part ? settingsPage.id + '/' + id : id] = part
-    ? settingsPage.label + ' / ' + label
-    : label;
+for (const page of settingsPages('agent')) {
+  destinations[page.id] = page.label;
+  for (const part of page.parts ?? [])
+    destinations[page.id + '/' + part.id] = page.label + ' / ' + part.label;
 }
 compare(
   Object.keys(mappings.routes),

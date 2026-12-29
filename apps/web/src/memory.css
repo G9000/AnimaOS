@@ -8,6 +8,33 @@
   color: var(--ph-ink);
 }
 
+.memory-summary,
+.memory-page .memory-note-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ph-muted);
+}
+
+.memory-summary {
+  margin-block-end: 10px;
+  font-size: var(--ph-control-text);
+}
+
+.memory-count {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.memory-summary button {
+  flex: none;
+}
+
+.memory-page .memory-note-footer small {
+  line-height: 1.4;
+}
+
 .memory-actions,
 .memory-meta,
 .memory-tags,

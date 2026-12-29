@@ -141,6 +141,7 @@ export function FallbackModels({
       id="settings-fallbacks"
       className="fallback-models"
       title="When it can't answer"
+      now={fallbacks.length ? `${fallbacks.length} backup${fallbacks.length === 1 ? '' : 's'}` : 'No fallback'}
       description={`If the main model fails or hits a limit, ${agentName} tries these in order and tells you in the chat.`}
       action={
         rows.length < MAX_FALLBACKS && (

@@ -2,7 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-import { render, row } from '../../test/render-open';
+import { render, renderClosed, row } from '../../test/render-open';
+import { SettingsRows } from '../settings/SettingsKit';
 import { EmailDrafts } from './EmailDrafts';
 
 const api = vi.hoisted(() => ({
@@ -63,8 +64,44 @@ it('reads nothing while offline, and nothing but the status without a mailbox', 
   api.mailStatus.mockResolvedValue({ configured: true, connector: null });
   view.rerender(<Drafts />);
   await waitFor(() => expect(api.mailStatus).toHaveBeenCalledTimes(3));
-  expect(screen.getByText(/^No drafts\. An email Nova writes/)).toBeVisible();
+  expect(
+    await screen.findByText(/^No drafts\. An email Nova writes/),
+  ).toBeVisible();
   expect(api.mailDrafts).not.toHaveBeenCalled();
+});
+
+it('counts drafts across mailboxes without including sent mail or compose rows', async () => {
+  api.mailStatus.mockImplementation(async (_agent, provider) => ({
+    configured: true,
+    connector:
+      provider === 'email'
+        ? null
+        : { ...connector, id: provider, type: provider },
+  }));
+  api.mailDrafts.mockResolvedValue([
+    draft,
+    { ...draft, id: 'sent', state: 'sent' },
+  ]);
+  renderClosed(
+    <SettingsRows>
+      <Drafts />
+    </SettingsRows>,
+  );
+  expect(await screen.findByText('2 drafts')).toBeVisible();
+  expect(row('Email drafts').open).toBe(false);
+  expect(api.approveMailDraft).not.toHaveBeenCalled();
+});
+
+it('keeps uncertain delivery visible without sending again', async () => {
+  api.mailDrafts.mockResolvedValue([{ ...draft, state: 'unknown' }]);
+  renderClosed(
+    <SettingsRows>
+      <Drafts />
+    </SettingsRows>,
+  );
+  expect(await screen.findByText('Check sent mail')).toBeVisible();
+  expect(screen.getByText('It may have been sent')).toBeVisible();
+  expect(api.approveMailDraft).not.toHaveBeenCalled();
 });
 
 it('sends a saved draft only when the owner presses Send', async () => {

@@ -10,7 +10,7 @@ import {
 } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import type { AgentDetail } from '../lib/types';
-import { WorkflowTemplates } from './WorkflowTemplates';
+import { WorkflowTemplates, type TemplateSummary } from './WorkflowTemplates';
 import {
   SettingsCard,
   SettingsMore,
@@ -187,6 +187,7 @@ export function WorkflowAgentView({
   );
   const [refresh, setRefresh] = useState(0);
   const [newWorkflowOpen, setNewWorkflowOpen] = useState(false);
+  const [templateSummary, setTemplateSummary] = useState<TemplateSummary>(null);
   const contextKey = JSON.stringify([agentId, membership, online]);
   const context = useRenderScope(contextKey);
   const contextRef = useLatest(context);
@@ -375,11 +376,12 @@ export function WorkflowAgentView({
       ? (current.listVersion ?? null)
       : null,
   );
-  const visibleWorkflows = (current?.workflows ?? []).filter(
+  const workflows = current?.workflows ?? [];
+  const active = workflows.filter(
     (workflow) =>
-      !chat ||
-      (workflow.status !== 'completed' && workflow.status !== 'cancelled'),
+      workflow.status !== 'completed' && workflow.status !== 'cancelled',
   );
+  const visibleWorkflows = chat ? active : workflows;
   if (chat && !visibleWorkflows.length && !pending && !error) return null;
   const refreshButton = (
     <button
@@ -482,11 +484,32 @@ export function WorkflowAgentView({
     );
 
   const idle = online && current?.workflows && !current.loading && !error;
+  const needsReview =
+    error ||
+    (pending && !saving) ||
+    current?.paused ||
+    templateSummary === 'needs-review' ||
+    active.some((workflow) => !workflow.paused && workflow.status !== 'running');
+  const status = !online ? (
+    'Offline'
+  ) : needsReview ? (
+    <span className="settings-late">Needs review</span>
+  ) : !current?.workflows || (active.length === 0 && templateSummary === null) ? (
+    'Loading…'
+  ) : active.length ? (
+    `${active.length} in progress`
+  ) : templateSummary ? (
+    `${templateSummary} saved`
+  ) : (
+    'None in progress'
+  );
   return (
     <SettingsSection
       title="Step by step"
       part="steps"
-      description="Work done in order. It stops for your OK or an answer where you say so."
+      now={status}
+      defaultOpen={Boolean(active.length || needsReview)}
+      description="Run steps in order and pause when you need to approve or answer."
       action={
         <>
           {(error || current?.paused) && refreshButton}
@@ -638,7 +661,8 @@ export function WorkflowAgentView({
         <WorkflowTemplates
           agentId={agentId}
           online={online}
-          workflows={current?.workflows ?? []}
+          workflows={workflows}
+          onSummary={setTemplateSummary}
           refreshKey={refreshKey}
           onRun={() => notifyWorkflowChange(agentId)}
           empty={Boolean(idle) && visibleWorkflows.length === 0}
@@ -999,7 +1023,7 @@ function WorkflowCard({
         eager
         className="workflow-row"
         title={workflow.title}
-        description={now}
+        value={now}
         defaultOpen={open}
         onOpenChange={onOpenChange}
       >

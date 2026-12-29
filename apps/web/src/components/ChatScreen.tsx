@@ -1113,16 +1113,17 @@ export const MessageList = memo(function MessageList({
               {tail}
             </div>
           )}
+          {awayFromBottom && (
+            <Button
+              className="ui-button studio-jump-latest"
+              aria-label="Jump to latest"
+              title="Jump to latest"
+              onClick={jumpToLatest}
+            >
+              <PhosphorIcon name="send" />
+            </Button>
+          )}
         </div>
-        {awayFromBottom && (
-          <Button
-            className="ui-button is-quiet studio-jump-latest"
-            onClick={jumpToLatest}
-          >
-            <PhosphorIcon name="down" />
-            Jump to latest
-          </Button>
-        )}
       </div>
     </>
   );

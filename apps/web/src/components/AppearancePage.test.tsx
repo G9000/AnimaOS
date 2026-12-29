@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react';
-import { render } from '../test/render-open';
+import { render, renderClosed, row } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,6 +14,31 @@ beforeEach(() => saveAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES));
 afterEach(() => localStorage.clear());
 
 describe('appearance page', () => {
+  it('summarizes choices before opening them and separates the workspace', async () => {
+    const user = userEvent.setup();
+    renderClosed(<AppearancePage>Workspace settings</AppearancePage>);
+    expect(
+      screen.getByRole('region', { name: 'Appearance' }),
+    ).toHaveTextContent('For all agents');
+    expect(screen.getByRole('region', { name: 'Workspace' })).toHaveTextContent(
+      'Workspace settings',
+    );
+    for (const [title, value] of [
+      ['Theme', 'Dark'],
+      ['Accent', 'Anima pink'],
+      ['Text size', 'Default'],
+      ['Spacing', 'Comfortable'],
+    ]) {
+      expect(row(title).open).toBe(false);
+      expect(row(title).querySelector('summary')).toHaveTextContent(value);
+    }
+    await user.click(screen.getByText('Theme'));
+    await user.click(await screen.findByRole('radio', { name: 'Light' }));
+    await user.click(screen.getByText('Theme'));
+    expect(row('Theme').open).toBe(false);
+    expect(row('Theme').querySelector('summary')).toHaveTextContent('Light');
+  });
+
   it('offers the saved theme, accent, reading and motion controls', () => {
     render(<AppearancePage />);
 

@@ -26,6 +26,7 @@ import {
 import {
   SETTINGS_SHORTCUTS,
   isSettingsPage,
+  personalTab,
   settingsPages,
   type SettingsPageId,
 } from '../lib/settings-pages';
@@ -77,25 +78,41 @@ export function availablePage(route: HashRoute): HashPage | null {
 
 /** What a page is for, under its title, when the title does not say it. */
 const PAGE_INTROS: Partial<Record<HashPage, (agent: string) => string>> = {
-  settings: () => 'You can also just ask, like “make it light”.',
-  memory: (agent) =>
-    `What ${agent} remembers. You can change or forget any of it.`,
   permissions: (agent) =>
     `What ${agent} may do on its own, and when it asks you first.`,
-  connections: (agent) => `The accounts and apps ${agent} can use.`,
-  automations: () => 'Results arrive in your main chat.',
-  work: () => 'What is being done, across every agent.',
   agents: () => 'Check each agent’s model, access and recent activity.',
 };
 
 /** Room for the page list beside the page; narrower windows open the list. */
 const WIDE_SETTINGS_QUERY = '(min-width: 1180px)';
 
+function linkedPart(element: HTMLElement, section: string) {
+  const target = element.querySelector<HTMLElement>(`#settings-${section}`);
+  // With dictation off, the input device is the only microphone setting.
+  if (!target && personalTab(section) === 'voice')
+    return element.querySelector<HTMLElement>('#settings-microphone');
+  return target;
+}
+
+function settingControl(part: HTMLElement) {
+  return (
+    part.querySelector<HTMLElement>(
+      ':scope > summary, :scope > .sk-section-head h2, :scope > .sk-row-main :is(button, input, select, a[href])',
+    ) ??
+    part.closest('details')?.querySelector('summary') ??
+    part
+  );
+}
+
 /** Keeps a linked part of a page in view while the panels above it load,
  *  until the owner scrolls or uses the page. */
 function useSettingsPart(route: HashRoute, agentId: string) {
   const view = useRef<HTMLElement>(null);
   const previous = useRef(route);
+  const isTab =
+    route.kind === 'page' &&
+    route.page === 'you' &&
+    route.section === personalTab(route.section);
   useEffect(() => {
     const from = previous.current;
     previous.current = route;
@@ -107,30 +124,37 @@ function useSettingsPart(route: HashRoute, agentId: string) {
       isSettingsPage(from.page)
     ) {
       element
-        .querySelector<HTMLElement>(`.settings-index [data-page="${from.page}"]`)
+        .querySelector<HTMLElement>(
+          `.settings-index [data-page="${from.page}"]`,
+        )
         ?.focus();
       return;
     }
     if (!isSettingsPage(route.page) && route.page !== 'settings') return;
-    const part = route.section
-      ? element.querySelector<HTMLElement>(`#settings-${route.section}`)
+    const part = route.section ? linkedPart(element, route.section) : null;
+    const tab = isTab
+      ? element.querySelector<HTMLElement>(
+          '.settings-personal [role="tab"][aria-selected="true"]',
+        )
       : null;
-    const destination =
-      part?.querySelector<HTMLElement>(
-        ':scope > summary, :scope > .sk-section-head h2',
-      ) ?? element.querySelector<HTMLElement>('.settings-view-head h2');
+    const heading = element.querySelector<HTMLElement>(
+      '.settings-view-head h2',
+    );
+    const destination = tab ?? (part && settingControl(part));
     destination?.focus({ preventScroll: true });
-  }, [route]);
+    if (!destination || document.activeElement !== destination)
+      heading?.focus({ preventScroll: true });
+  }, [route, isTab]);
   useLayoutEffect(() => {
     const element = view.current;
     if (!element || route.kind !== 'page') return;
-    if (!route.section) {
+    if (!route.section || isTab) {
       element.scrollTop = 0;
       return;
     }
-    const id = `settings-${route.section}`;
+    const section = route.section;
     const show = () => {
-      const target = element.querySelector<HTMLElement>(`#${id}`);
+      const target = linkedPart(element, section);
       if (!target) return;
       for (
         let row = target.closest('details');
@@ -139,6 +163,12 @@ function useSettingsPart(route: HashRoute, agentId: string) {
       )
         row.open = true;
       target.scrollIntoView?.({ block: 'start' });
+      // Memory and connection rows can arrive after the page heading.
+      if (
+        document.activeElement ===
+        element.querySelector('.settings-view-head h2')
+      )
+        settingControl(target).focus({ preventScroll: true });
     };
     show();
     if (typeof ResizeObserver !== 'function') return;
@@ -147,14 +177,15 @@ function useSettingsPart(route: HashRoute, agentId: string) {
     const stop = () => observer.disconnect();
     const timer = window.setTimeout(stop, 3000);
     const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    // Ignore the Enter key still bubbling from the search that opened the row.
     for (const name of events)
-      window.addEventListener(name, stop, { passive: true });
+      window.addEventListener(name, stop, { passive: true, capture: true });
     return () => {
       stop();
       window.clearTimeout(timer);
-      for (const name of events) window.removeEventListener(name, stop);
+      for (const name of events) window.removeEventListener(name, stop, true);
     };
-  }, [route, agentId]);
+  }, [route, agentId, isTab]);
   return view;
 }
 
@@ -822,6 +853,8 @@ export function WorkspaceShell({
                     {isSettingsPage(page) && (
                       <SettingsNavigation
                         page={page}
+                        workspace={companyName !== null}
+                        helper={settingsAgent.workspaceRole === 'helper'}
                         agentName={settingsAgent.name}
                         navigate={navigate}
                         waiting={waiting}
@@ -843,6 +876,8 @@ export function WorkspaceShell({
                       {page === 'settings' ? (
                         <SettingsIndex
                           agentName={settingsAgent.name}
+                          workspace={companyName !== null}
+                          helper={settingsAgent.workspaceRole === 'helper'}
                           navigate={navigate}
                           now={settingsNow}
                           waiting={waiting}

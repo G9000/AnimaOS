@@ -55,7 +55,7 @@ export function ConnectedAccountsPanel({
     <SettingsMore
       part="search"
       title="Search your accounts"
-      description="What it may search, and what starts when something changes"
+      value="Access and rules"
     >
       {online ? (
         <AccountContents

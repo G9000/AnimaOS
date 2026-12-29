@@ -1,10 +1,11 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { render, row } from '../test/render-open';
+import { render, renderClosed, row } from '../test/render-open';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DaemonHttpError, type WorkflowRun } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import type { AgentDetail } from '../lib/types';
 import { WorkspaceWorkflows } from './WorkspaceWorkflows';
+import { SettingsRows } from './settings/SettingsKit';
 
 const agents: AgentDetail[] = ['Alpha', 'Beta'].map((name) => ({
   id: name.toLowerCase(),
@@ -58,6 +59,48 @@ const nothingYet = /Nothing step by step yet/;
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it('keeps empty routines compact but reveals a pending checkpoint', async () => {
+  vi.spyOn(daemon, 'listWorkflows')
+    .mockResolvedValueOnce([])
+    .mockResolvedValue([run()]);
+  const view = renderClosed(
+    <SettingsRows>
+      <WorkspaceWorkflows agents={[agents[0]]} online />
+    </SettingsRows>,
+  );
+  expect(await screen.findByText('None in progress')).toBeVisible();
+  expect(row('Step by step')).toHaveAttribute('id', 'settings-steps');
+  expect(row('Step by step').open).toBe(false);
+  view.rerender(
+    <SettingsRows>
+      <WorkspaceWorkflows agents={[agents[1]]} online />
+    </SettingsRows>,
+  );
+  expect(await screen.findByText('Needs review')).toBeVisible();
+  expect(row('Step by step').open).toBe(true);
+  expect(screen.getByText('Launch plan')).toBeVisible();
+  expect(row('Launch plan').open).toBe(false);
+});
+
+it('reveals an uncertain template action without retrying it', async () => {
+  sessionStorage.setItem(
+    'anima:template-command:alpha',
+    JSON.stringify({ type: 'delete', slug: 'brief', input: { revision: 1 } }),
+  );
+  vi.spyOn(daemon, 'listWorkflows').mockResolvedValue([]);
+  const remove = vi.spyOn(daemon, 'deleteWorkflowTemplate');
+  renderClosed(
+    <SettingsRows>
+      <WorkspaceWorkflows agents={[agents[0]]} online />
+    </SettingsRows>,
+  );
+  expect(await screen.findByText('Needs review')).toBeVisible();
+  expect(
+    screen.getByRole('button', { name: 'Retry exact template request' }),
+  ).toBeVisible();
+  expect(remove).not.toHaveBeenCalled();
 });
 
 it('pauses a saved workflow using its inspected revision', async () => {

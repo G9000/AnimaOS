@@ -215,7 +215,7 @@
 }
 .studio-message-scroller {
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   overflow-anchor: none;
 }
 .studio-message-anchor {
@@ -252,10 +252,33 @@
 .studio-save-memory [role='status']:not([data-failed]) {
   color: var(--color-ink-3);
 }
-.studio-jump-latest {
-  flex: none;
-  align-self: center;
-  margin-block-start: 8px;
+.studio-message-scroller:has(> .studio-jump-latest) {
+  scroll-padding-bottom: calc(var(--ph-touch) + 8px);
+}
+/* Keep wheel and touch scrolling native without adding height to the transcript. */
+.ui-button.studio-jump-latest {
+  --jump-size: 38px;
+  position: sticky;
+  display: flex;
+  z-index: 2;
+  top: calc(100% - var(--jump-size));
+  bottom: 0;
+  margin: calc(-1 * var(--jump-size)) auto 0;
+  width: var(--jump-size);
+  height: var(--jump-size);
+  padding: 0;
+  border-color: var(--control-line-hover);
+  background: var(--ph-panel);
+  box-shadow: var(--elevation-popover);
+
+  .ph-icon {
+    rotate: 180deg;
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .ui-button.studio-jump-latest {
+    --jump-size: var(--ph-touch);
+  }
 }
 .studio-draft-recovery {
   border: 1px solid var(--color-line-strong);

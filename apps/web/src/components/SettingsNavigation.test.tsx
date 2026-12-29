@@ -1,8 +1,14 @@
-import { render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { createAgent } from '@ui-sdk/react/agent';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import { SettingsIndex, SettingsNavigation } from './SettingsNavigation';
+import {
+  PersonalSettings,
+  SettingsIndex,
+  SettingsNavigation,
+} from './SettingsNavigation';
 
 const defaults = {
   page: 'memory' as const,
@@ -41,22 +47,63 @@ describe('settings page list', () => {
     ).toHaveAttribute('aria-current', 'page');
   });
 
-  it('names the parts of the open page only, and goes straight to one', async () => {
+  it('keeps eight destinations in place as pages change', () => {
+    const view = render(<SettingsNavigation {...defaults} />);
+    const before = screen.getAllByRole('button');
+    for (const page of ['you', 'system', 'models'] as const) {
+      view.rerender(<SettingsNavigation {...defaults} page={page} />);
+      expect(screen.getAllByRole('button')).toEqual(before);
+    }
+    expect(screen.getByRole('list', { name: 'Personal' })).toBeVisible();
+    expect(screen.getByRole('list', { name: 'Workspace' })).toBeVisible();
+  });
+
+  it('opens a matching row with Enter and clears the search with Escape', async () => {
+    const user = userEvent.setup();
     const navigate = vi.fn();
-    const view = render(
-      <SettingsNavigation {...defaults} navigate={navigate} />,
+    render(<SettingsNavigation {...defaults} navigate={navigate} />);
+    const search = screen.getByRole('searchbox', { name: 'Search settings' });
+    await user.type(search, 'microphone{Enter}');
+    expect(navigate).toHaveBeenCalledWith({
+      kind: 'page',
+      page: 'you',
+      section: 'microphone',
+    });
+    expect(search).toHaveValue('');
+    await user.type(search, 'workspace name');
+    expect(screen.getByText('No matching settings')).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(search).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute(
+      'aria-current',
+      'page',
     );
-    expect(screen.queryByRole('button', { name: 'Voice' })).toBeNull();
-    view.rerender(
-      <SettingsNavigation {...defaults} navigate={navigate} page="you" />,
-    );
-    const parts = screen.getByRole('list', { name: 'In You and Nova' });
-    await userEvent.click(within(parts).getByRole('button', { name: 'Voice' }));
-    // Jumping within a page leaves Back pointing at the page before it.
-    expect(navigate).toHaveBeenCalledWith(
-      { kind: 'page', page: 'you', section: 'voice' },
-      { replace: true },
-    );
+  });
+
+  it('lets the keyboard choose a different result or escape back to search', async () => {
+    const user = userEvent.setup();
+    const navigate = vi.fn();
+    render(<SettingsNavigation {...defaults} navigate={navigate} />);
+    const search = screen.getByRole('searchbox', { name: 'Search settings' });
+    await user.type(search, 'voice');
+    const list = screen.getByRole('list', { name: 'Matching settings' });
+    const choices = within(list).getAllByRole('button');
+    await user.keyboard('{ArrowDown}');
+    expect(choices[0]).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(search).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(choices.at(-1)).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue('');
+    expect(navigate).not.toHaveBeenCalled();
+    await user.type(search, 'voice{ArrowDown}{ArrowDown}{Enter}');
+    expect(navigate).toHaveBeenCalledWith({
+      kind: 'page',
+      page: 'you',
+      section: 'engine',
+    });
   });
 
   it('counts what waits on a page', () => {
@@ -100,5 +147,86 @@ describe('all settings, on a phone', () => {
     expect(screen.queryByText('Asks first')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /^Memory/ }));
     expect(navigate).toHaveBeenCalledWith({ kind: 'page', page: 'memory' });
+  });
+});
+
+describe('personal settings', () => {
+  const panels = {
+    agent: <input aria-label="Profile draft" />,
+    voice: <p>Voice settings</p>,
+    look: <p>Appearance settings</p>,
+    notifications: <p>Notification settings</p>,
+  };
+  it('switches tabs from the keyboard, keeps drafts, and respects the save lock', async () => {
+    const user = userEvent.setup();
+    const navigate = vi.fn();
+    const tabs = (section?: string, locked = false) => (
+      <PersonalSettings
+        section={section}
+        navigate={navigate}
+        locked={locked}
+        panels={panels}
+      />
+    );
+    const view = render(tabs());
+    const input = screen.getByRole('textbox', { name: 'Profile draft' });
+    await user.type(input, 'Half typed');
+    screen.getByRole('tab', { name: 'Profile' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(navigate).toHaveBeenCalledWith(
+      { kind: 'page', page: 'you', section: 'voice' },
+      { replace: true },
+    );
+    view.rerender(tabs('microphone'));
+    expect(screen.getByRole('tabpanel', { name: 'Voice' })).toBeVisible();
+    expect(input).not.toBeVisible();
+    view.rerender(tabs('workspace'));
+    expect(screen.getByRole('tabpanel', { name: 'Look' })).toBeVisible();
+    view.rerender(tabs('rules', true));
+    expect(input).toHaveValue('Half typed');
+    for (const tab of screen.getAllByRole('tab'))
+      expect(tab).toHaveAttribute('aria-disabled', 'true');
+    await user.click(screen.getByRole('tab', { name: 'Notifications' }));
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  function Page() {
+    const [part, setPart] = useState<string>();
+    return (
+      <PersonalSettings
+        section={part}
+        locked={false}
+        panels={panels}
+        navigate={(route) => {
+          if (route.kind === 'page') setPart(route.section);
+        }}
+      />
+    );
+  }
+
+  it('makes the same personal destinations available through ui-sdk', async () => {
+    render(<Page />);
+    const agent = createAgent();
+    expect(agent.snapshot()).toContainEqual(
+      expect.objectContaining({
+        component: 'tabs',
+        label: 'Personal settings',
+        value: 'agent',
+      }),
+    );
+    await act(async () => {
+      await agent.act({
+        steps: [
+          {
+            ref: 'Personal settings',
+            action: 'setValue',
+            args: ['notifications'],
+          },
+        ],
+      });
+    });
+    expect(
+      screen.getByRole('tabpanel', { name: 'Notifications' }),
+    ).toHaveTextContent('Notification settings');
   });
 });

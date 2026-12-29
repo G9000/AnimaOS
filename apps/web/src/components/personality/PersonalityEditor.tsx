@@ -16,7 +16,7 @@ import {
 import './personality.css';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import { useLatest } from '../../hooks/useLatest';
-import { SettingsChoice, SettingsRow } from '../settings/SettingsKit';
+import { SettingsChoice, SettingsMore } from '../settings/SettingsKit';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -233,63 +233,75 @@ export function PersonalityEditor({
   };
 
   if (compactProfile) {
+    const options = (Object.keys(PRESETS) as PersonalityPreset[]).map(
+      (value) => ({
+        value,
+        label: value[0].toUpperCase() + value.slice(1),
+      }),
+    );
+    const style =
+      options.find((option) => option.value === currentPreset)?.label ??
+      'Custom';
     return (
-      <SettingsRow
+      <SettingsMore
         className="personality-choice"
         title="Personality"
-        description={
+        part="tone"
+        value={
           loading
             ? 'Loading…'
-            : (error ??
-              notice ??
-              (currentPreset
-                ? PRESET_NOTES[currentPreset]
-                : 'Your own words, below. A style replaces how it talks.'))
+            : error
+              ? 'Check settings'
+              : dirty
+                ? `${style} · Unsaved`
+                : style
         }
-        control={
-          !loading && !saved ? (
-            <button
-              type="button"
-              className="ui-button"
-              disabled={disabled}
-              onClick={() => setAttempt((value) => value + 1)}
-            >
-              Retry
-            </button>
-          ) : (
-            saved && (
-              <>
-                {dirty && (
-                  <button
-                    type="button"
-                    className="ui-button is-primary"
-                    disabled={busy || !valid || conflict}
-                    onClick={() => void save()}
-                  >
-                    {saving ? 'Saving…' : 'Save'}
-                  </button>
-                )}
-                <SettingsChoice
-                  label="Personality"
-                  options={(Object.keys(PRESETS) as PersonalityPreset[]).map(
-                    (preset) => ({
-                      value: preset,
-                      label: preset[0].toUpperCase() + preset.slice(1),
-                    }),
-                  )}
-                  value={currentPreset}
-                  disabled={busy}
-                  onChange={(preset) => {
-                    const next = choosePreset(preset);
-                    // Words the owner wrote are replaced only by Save.
-                    if (savedPreset !== null) void save(next);
-                  }}
-                />
-              </>
-            )
-          )
-        }
-      />
+        eager
+      >
+        {error && <p role="alert">{error}</p>}
+        {!loading && !saved && (
+          <button
+            type="button"
+            className="ui-button"
+            disabled={disabled}
+            onClick={() => setAttempt((value) => value + 1)}
+          >
+            Retry
+          </button>
+        )}
+        {saved && (
+          <>
+            <p className="sk-note">
+              {savedPreset === null
+                ? 'Saving a style replaces the communication section of your personal instructions.'
+                : PRESET_NOTES[savedPreset]}
+            </p>
+            <div className="sk-actions">
+              <SettingsChoice
+                label="Personality"
+                options={options}
+                value={currentPreset}
+                disabled={busy}
+                onChange={(preset) => {
+                  const next = choosePreset(preset);
+                  if (savedPreset !== null) void save(next);
+                }}
+              />
+              {dirty && (
+                <button
+                  type="button"
+                  className="ui-button is-primary"
+                  disabled={busy || !valid || conflict}
+                  onClick={() => void save()}
+                >
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
+              )}
+            </div>
+            {notice && <p role="status">{notice}</p>}
+          </>
+        )}
+      </SettingsMore>
     );
   }
 

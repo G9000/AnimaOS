@@ -1,5 +1,5 @@
 import type { MailDraft, MailProvider } from '@animaos/sdk';
-import { useContext, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 
 import {
   ConnectorContext,
@@ -24,6 +24,14 @@ const NAMES: Record<MailProvider, string> = {
 const isOpen = (draft: MailDraft) =>
   draft.state !== 'sent' && draft.state !== 'rejected';
 
+interface DraftSummary {
+  waiting: number;
+  visible: boolean;
+  loading: boolean;
+  failed: boolean;
+  uncertain: boolean;
+}
+
 /** Emails the agent wrote. Each one waits here until the owner sends it or
  *  throws it away; nothing leaves on its own from this page. */
 export function EmailDrafts({
@@ -39,8 +47,32 @@ export function EmailDrafts({
   epoch: number;
   disabled: boolean;
 }) {
-  const [rows, setRows] = useState<Partial<Record<MailProvider, number>>>({});
-  const shown = Object.values(rows).reduce((sum, count) => sum + count, 0);
+  const [accounts, setAccounts] = useState<
+    Partial<Record<MailProvider, DraftSummary>>
+  >({});
+  const report = useCallback(
+    (provider: MailProvider, summary: DraftSummary) => {
+      setAccounts((current) => ({ ...current, [provider]: summary }));
+    },
+    [],
+  );
+  const summaries = Object.values(accounts);
+  const count = summaries.reduce((sum, account) => sum + account.waiting, 0);
+  const loading =
+    summaries.length < PROVIDERS.length || summaries.some((a) => a.loading);
+  const failed = summaries.some((a) => a.failed);
+  const uncertain = summaries.some((a) => a.uncertain);
+  const status = !online ? (
+    'Offline'
+  ) : uncertain ? (
+    <span className="settings-late">Check sent mail</span>
+  ) : failed ? (
+    <span className="settings-late">Check mailbox</span>
+  ) : loading ? (
+    'Loading…'
+  ) : (
+    `${count} ${count === 1 ? 'draft' : 'drafts'}`
+  );
   return (
     <ConnectorContext.Provider
       value={{ owner: agentId, online, epoch, disabled }}
@@ -49,6 +81,8 @@ export function EmailDrafts({
         id="email-drafts-heading"
         title="Email drafts"
         part="drafts"
+        now={status}
+        defaultOpen={online && (uncertain || failed)}
       >
         <SettingsCard>
           {PROVIDERS.map((provider) => (
@@ -56,16 +90,11 @@ export function EmailDrafts({
               key={`${agentId}:${provider}`}
               agentId={agentId}
               provider={provider}
-              onRows={(count) =>
-                setRows((current) =>
-                  current[provider] === count
-                    ? current
-                    : { ...current, [provider]: count },
-                )
-              }
+              report={report}
             />
           ))}
-          {shown === 0 && (
+          {online && loading && <SettingsEmpty>Loading drafts…</SettingsEmpty>}
+          {(!online || (!loading && !summaries.some((a) => a.visible))) && (
             <SettingsEmpty>
               {online
                 ? `No drafts. An email ${agentName} writes waits here until you send it.`
@@ -81,11 +110,11 @@ export function EmailDrafts({
 function AccountDrafts({
   agentId,
   provider,
-  onRows,
+  report,
 }: {
   agentId: string;
   provider: MailProvider;
-  onRows: (count: number) => void;
+  report: (provider: MailProvider, summary: DraftSummary) => void;
 }) {
   const { online } = useContext(ConnectorContext);
   const name = NAMES[provider];
@@ -113,18 +142,38 @@ function AccountDrafts({
   const drafts = connection ? (resource.data?.drafts ?? []) : [];
   const waiting = drafts.filter(isOpen);
   const finished = drafts.filter((draft) => !isOpen(draft));
-  const failed = Boolean(connection && resource.data?.failed);
-  const rows =
-    waiting.length +
-    (finished.length > 0 ? 1 : 0) +
-    (failed || (connection && resource.error) ? 1 : 0) +
-    (active ? 1 : 0);
+  const failed = Boolean(resource.data?.failed || resource.error);
+  const loading = resource.loading && !resource.data;
+  const visible = active || drafts.length > 0 || failed;
+  const uncertain = waiting.some((draft) => draft.state === 'unknown');
   useEffect(() => {
-    onRows(rows);
-    // Only the number of rows matters to the card.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
-  if (!connection) return null;
+    report(provider, {
+      waiting: waiting.length,
+      visible,
+      loading,
+      failed,
+      uncertain,
+    });
+  }, [report, provider, waiting.length, visible, loading, failed, uncertain]);
+  const issue = failed && (
+    <div className="sk-row">
+      <p role="alert" className="inline-error">
+        {resource.error ??
+          `Could not load the ${name} drafts. They are safe; try again.`}
+      </p>
+      <div className="sk-actions">
+        <button
+          type="button"
+          className="ui-button"
+          disabled={resource.busy || resource.loading}
+          onClick={() => void resource.refresh(true, true)}
+        >
+          Try again
+        </button>
+      </div>
+    </div>
+  );
+  if (!connection) return issue;
 
   const settle = (draft: MailDraft, send: boolean) => {
     setDeleting(null);
@@ -137,24 +186,7 @@ function AccountDrafts({
 
   return (
     <>
-      {(failed || resource.error) && (
-        <div className="sk-row">
-          <p role="alert" className="inline-error">
-            {resource.error ??
-              `Could not load the ${name} drafts. They are safe; try again.`}
-          </p>
-          <div className="sk-actions">
-            <button
-              type="button"
-              className="ui-button"
-              disabled={resource.busy || resource.loading}
-              onClick={() => void resource.refresh(true, true)}
-            >
-              Try again
-            </button>
-          </div>
-        </div>
-      )}
+      {issue}
       {waiting.map((draft) => (
         <SettingsMore
           key={draft.id}

@@ -7,10 +7,11 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentTasks } from '@animaos/sdk';
+import { createAgent } from '@ui-sdk/react/agent';
 
 import { daemon } from '../lib/daemon-api';
 import type { AgentDetail } from '../lib/types';
-import { render, row } from '../test/render-open';
+import { render, renderClosed, row, toggleRow } from '../test/render-open';
 import { deferred } from '../test/view-harness';
 import { WorkPage } from './WorkPage';
 
@@ -55,11 +56,11 @@ function Page({
   );
 }
 /** The Tasks card without the editor, which reads its list by itself. */
-const tasks = () => within(screen.getByRole('region', { name: 'Tasks' }));
+const tasks = () => within(row('Tasks'));
 const rowTitles = () =>
-  [...document.querySelectorAll('#settings-tasks .sk-row-title')].map(
-    (item) => item.textContent,
-  );
+  [
+    ...document.querySelectorAll('#settings-tasks .sk-more-body .sk-row-title'),
+  ].map((item) => item.textContent);
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -71,6 +72,48 @@ beforeEach(() => {
   vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
 });
 afterEach(() => vi.restoreAllMocks());
+
+it('summarizes empty tasks and a partial file list without opening their editors', async () => {
+  vi.spyOn(daemon, 'agentTasks').mockResolvedValue(empty);
+  vi.mocked(daemon.listWorkspaceFiles).mockResolvedValue({
+    files: [
+      { path: 'notes.md', name: 'notes.md', sizeBytes: 4, modifiedAtMs: null },
+    ],
+    truncated: true,
+  });
+  renderClosed(<Page />);
+  await screen.findByText('None open');
+  expect(await screen.findByText('1+ files')).toBeVisible();
+  for (const title of ['Tasks', 'Email drafts', 'Files']) {
+    expect(row(title).open).toBe(false);
+  }
+  expect(row('Files')).toHaveAttribute('id', 'settings-files');
+  expect(row('Email drafts')).toHaveAttribute('id', 'settings-drafts');
+  expect(screen.getByText('notes.md')).not.toBeVisible();
+  toggleRow('Files');
+  expect(screen.getByText('notes.md')).toBeVisible();
+  expect(daemon.agentTasks).toHaveBeenCalledTimes(1);
+});
+
+it('reveals current work and opens the right agent’s chat through its named action', async () => {
+  vi.spyOn(daemon, 'agentTasks').mockResolvedValue(
+    list('Review plan', 'in_progress'),
+  );
+  renderClosed(<Page />);
+  expect(await screen.findByText('1 open')).toBeVisible();
+  expect(row('Tasks').open).toBe(true);
+  expect(row('Review plan').open).toBe(false);
+  toggleRow('Review plan');
+  const ui = createAgent();
+  expect(ui.snapshot().some((item) => item.label === 'Open chat')).toBe(true);
+  await act(async () => {
+    const result = await ui.act({
+      steps: [{ ref: 'Open chat', action: 'press' }],
+    });
+    expect(result.ok, result.error?.message).toBe(true);
+  });
+  expect(onOpenChat).toHaveBeenCalledExactlyOnceWith('alpha');
+});
 
 it('shows what is being worked on first, and calls a cancelled task cancelled', async () => {
   vi.spyOn(daemon, 'agentTasks').mockResolvedValue({

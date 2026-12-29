@@ -80,11 +80,17 @@ function audio() {
   vi.stubGlobal(
     'URL',
     class extends URL {
-      static createObjectURL = vi.fn(() => 'blob:kokoro');
-      static revokeObjectURL = revoke;
+      static override createObjectURL = vi.fn(() => 'blob:kokoro');
+      static override revokeObjectURL = revoke;
     },
   );
   return { play, pause, revoke };
+}
+
+async function chooseEngine(label: string) {
+  const title = screen.getByText('Voice engine');
+  if (!title.closest('details')?.open) await userEvent.click(title);
+  await userEvent.click(await screen.findByRole('radio', { name: label }));
 }
 
 function Reply({ keyName = 'first', changed = false, disabled = false } = {}) {
@@ -153,7 +159,7 @@ describe('Kokoro settings', () => {
     const agent = createAgent({ allow: (step) => !step.confirm });
     render(<ProfileVoice agentName="Nova" />);
     expect(check).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByText('Kokoro · Local'));
+    await chooseEngine('Kokoro · Local');
     const button = await screen.findByRole('button', {
       name: 'Download 95 MB',
     });
@@ -256,7 +262,7 @@ describe('Kokoro settings', () => {
     await userEvent.click(screen.getByText('Michael'));
     expect(player.pause).toHaveBeenCalledOnce();
     expect(player.revoke).toHaveBeenCalledWith('blob:kokoro');
-    await userEvent.click(screen.getByText('Browser'));
+    await chooseEngine('Browser');
     expect(readVoiceSettings()).toMatchObject({
       playbackEngine: 'browser',
       kokoroVoice: 'am_michael',
@@ -350,7 +356,7 @@ describe('Ming and Kokoro selection', () => {
     saveVoiceSettings({ playbackEngine: 'ming' });
     render(<ProfileVoice agentName="Nova" />);
     await userEvent.click(await screen.findByText('Download 1.81 GB'));
-    await userEvent.click(screen.getByText('Kokoro · Local'));
+    await chooseEngine('Kokoro · Local');
     expect(install.mock.calls[0][1]?.signal?.aborted).toBe(true);
     await act(async () => result.finish(mingReady));
     expect(await screen.findByText('Download 95 MB')).toBeVisible();
@@ -372,7 +378,7 @@ describe('Ming and Kokoro selection', () => {
     saveVoiceSettings({ playbackEngine: 'kokoro', kokoroVoice: 'bf_emma' });
     render(<ProfileVoice agentName="Nova" />);
     expect(await screen.findByText('Emma · British English')).toBeVisible();
-    await userEvent.click(screen.getByText('Ming · Local'));
+    await chooseEngine('Ming · Local');
     await userEvent.click(await screen.findByText('Charlotte'));
     expect(screen.getByText('Charlotte · British English')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
@@ -381,7 +387,7 @@ describe('Ming and Kokoro selection', () => {
       'UK_Charlotte',
       { signal: expect.any(AbortSignal) },
     );
-    await userEvent.click(screen.getByText('Kokoro · Local'));
+    await chooseEngine('Kokoro · Local');
     expect(preview.mock.calls[0][2]?.signal?.aborted).toBe(true);
     expect(cancel).toHaveBeenCalledExactlyOnceWith(preview.mock.calls[0][0], {
       signal: expect.any(AbortSignal),
@@ -390,7 +396,7 @@ describe('Ming and Kokoro selection', () => {
     await act(async () => result.finish(new Blob(['late'])));
     expect(player.play).not.toHaveBeenCalled();
     expect(await screen.findByText('Emma · British English')).toBeVisible();
-    await userEvent.click(screen.getByText('Ming · Local'));
+    await chooseEngine('Ming · Local');
     expect(
       await screen.findByText('Charlotte · British English'),
     ).toBeVisible();

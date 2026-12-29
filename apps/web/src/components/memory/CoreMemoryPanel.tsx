@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   CoreMemory,
   CoreMemoryBlock,
@@ -12,16 +12,18 @@ import { daemon } from '../../lib/daemon-api';
 import { COMPANION_UNREACHABLE } from '../../lib/approvals';
 import { ConfirmRow, formatCount } from './memory-ui';
 import { RevealedText } from './RevealedText';
-import { SettingsMore } from '../settings/SettingsKit';
+import {
+  SettingsCard,
+  SettingsMore,
+  SettingsSection,
+} from '../settings/SettingsKit';
 import { useLatest } from '../../hooks/useLatest';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 
-const BLOCKS: readonly { name: CoreMemoryBlockName; title: string }[] = [
-  { name: 'user', title: 'About you' },
-  { name: 'notes', title: 'Agent notes' },
-];
-
-const ALL_BLOCKS: readonly CoreMemoryBlockName[] = ['user', 'notes'];
+const BLOCKS = [
+  { name: 'user', title: 'About you', part: 'about' },
+  { name: 'notes', title: 'Agent notes', part: 'notes' },
+] as const;
 
 const DELETE_ENTRY_PROMPT =
   'Delete this entry? Your companion will stop seeing it.';
@@ -36,29 +38,24 @@ export function CoreMemoryPanel({
   agentId,
   epoch,
   reload = 0,
-  blocks = ALL_BLOCKS,
   filter = '',
   selectedId,
-  onChange,
+  onCount,
 }: {
   agentId: string;
   epoch: number;
   /** Bumped by the page's Refresh to read the blocks again. */
   reload?: number;
-  /** Which blocks to show; both by default. */
-  blocks?: readonly CoreMemoryBlockName[];
   /** Shows only entries with this text, while the owner searches. */
   filter?: string;
   selectedId?: string;
-  /** Both blocks whenever they load or an edit lands. */
-  onChange?: (memory: CoreMemory) => void;
+  onCount?: (count: number | null) => void;
 }) {
   const [memory, setMemory] = useState<CoreMemory | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Messages>({});
   const [warnings, setWarnings] = useState<Messages>({});
   const currentAgent = useLatest(agentId);
-  const changed = useLatest(onChange);
   const currentRequest = useRef(0);
   useResetOnChange([agentId, epoch], () => {
     setMemory(null);
@@ -72,19 +69,20 @@ export function CoreMemoryPanel({
     daemon.coreMemory(agentId, { signal: controller.signal }).then(
       (next) => {
         if (currentRequest.current === request && !controller.signal.aborted) {
+          setLoadError(null);
           setMemory(next);
-          changed.current?.(next);
         }
       },
       (cause: unknown) => {
-        if (currentRequest.current === request && !controller.signal.aborted)
+        if (currentRequest.current === request && !controller.signal.aborted) {
           setLoadError(messageOf(cause));
+        }
       },
     );
     return () => {
       controller.abort();
     };
-  }, [agentId, epoch, reload, changed]);
+  }, [agentId, epoch, reload]);
 
   /** Runs one edit; true when the daemon took it. A result for another agent
    *  (the owner switched while it was in flight) is dropped. */
@@ -98,7 +96,6 @@ export function CoreMemoryPanel({
       const result = await work();
       if (currentAgent.current !== requestAgent) return false;
       setMemory({ user: result.user, notes: result.notes });
-      changed.current?.({ user: result.user, notes: result.notes });
       setWarnings((existing) => ({
         ...existing,
         [block]: warningNotice(result.warnings),
@@ -111,52 +108,67 @@ export function CoreMemoryPanel({
     }
   };
 
+  const wanted = filter.toLowerCase();
+  const blocks = memory
+    ? BLOCKS.map((block) => ({
+        ...block,
+        data: memory[block.name],
+        entries: memory[block.name].entries.filter(
+          (entry) =>
+            entry.id === selectedId ||
+            entry.content.toLowerCase().includes(wanted),
+        ),
+      })).filter((block) => !filter || block.entries.length)
+    : [];
+  const count = memory
+    ? blocks.reduce((total, block) => total + block.entries.length, 0)
+    : null;
+  useLayoutEffect(() => {
+    if (count !== null || loadError) onCount?.(count);
+  }, [count, loadError, onCount]);
+  if (!loadError && !blocks.length) return null;
   return (
-    <div className="sk-rows" aria-busy={memory === null && loadError === null}>
+    <SettingsSection title="In every chat">
       {loadError && (
         <p className="memory-error" role="alert">
           {loadError}
         </p>
       )}
-      {memory === null && !loadError && (
-        <p className="memory-note" role="status">
-          Loading what is always remembered…
-        </p>
-      )}
-      {memory &&
-        BLOCKS.filter(({ name }) => blocks.includes(name)).map(
-          ({ name, title }) => (
-            <BlockSection
-              key={name}
-              title={title}
-              block={memory[name]}
-              filter={filter}
-              selectedId={selectedId}
-              error={errors[name]}
-              warning={warnings[name]}
-              onAdd={(text) =>
-                run(name, () => daemon.addCoreEntry(agentId, name, text))
-              }
-              onEdit={(entry, text) =>
-                run(name, () =>
-                  daemon.updateCoreEntry(agentId, name, entry.id, text),
-                )
-              }
-              onDelete={(entry) =>
-                run(name, () => daemon.removeCoreEntry(agentId, name, entry.id))
-              }
-            />
-          ),
-        )}
-    </div>
+      <SettingsCard>
+        {blocks.map(({ name, part, title, data, entries }) => (
+          <BlockSection
+            key={name}
+            title={title}
+            part={part}
+            block={data}
+            entries={entries}
+            searching={Boolean(filter)}
+            error={errors[name]}
+            warning={warnings[name]}
+            onAdd={(text) =>
+              run(name, () => daemon.addCoreEntry(agentId, name, text))
+            }
+            onEdit={(entry, text) =>
+              run(name, () =>
+                daemon.updateCoreEntry(agentId, name, entry.id, text),
+              )
+            }
+            onDelete={(entry) =>
+              run(name, () => daemon.removeCoreEntry(agentId, name, entry.id))
+            }
+          />
+        ))}
+      </SettingsCard>
+    </SettingsSection>
   );
 }
 
 function BlockSection({
   title,
+  part,
   block,
-  filter,
-  selectedId,
+  entries,
+  searching,
   error,
   warning,
   onAdd,
@@ -164,9 +176,10 @@ function BlockSection({
   onDelete,
 }: {
   title: string;
+  part: string;
   block: CoreMemoryBlock;
-  filter: string;
-  selectedId?: string;
+  entries: readonly CoreMemoryEntry[];
+  searching: boolean;
   error: string | undefined;
   warning: string | undefined;
   onAdd: (text: string) => Promise<boolean>;
@@ -175,42 +188,44 @@ function BlockSection({
 }) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
-  const wanted = filter.toLowerCase();
-  const entries = block.entries.filter(
-    (entry) => entry.id === selectedId || entry.content.toLowerCase().includes(wanted),
-  );
   const text = draft.trim();
 
   return (
-    <div role="group" aria-label={title} className="sk-rows">
-      {error && (
-        <p className="memory-error" role="alert">
-          {error}
-        </p>
-      )}
-      {warning && (
-        <p className="memory-note" role="status">
-          {warning}
-        </p>
-      )}
-      {entries.length > 0 && (
-        <ul className="sk-rows">
-          {entries.map((entry) => (
-            <EntryRow
-              key={entry.id}
-              entry={entry}
-              onEdit={onEdit}
-              onDelete={onDelete}
-            />
-          ))}
-        </ul>
-      )}
-      {!filter && (
-        <SettingsMore
-          title="Add a note"
-          description={`Kept in mind in every chat. ${formatCount(block.used, block.limit)} characters used`}
-          eager
-        >
+    <section aria-label={title}>
+      <SettingsMore
+        part={part}
+        title={title}
+        value={
+          entries.length
+            ? `${entries.length} ${entries.length === 1 ? 'note' : 'notes'}`
+            : 'Add a note'
+        }
+        defaultOpen={searching}
+        eager
+      >
+        {error && (
+          <p className="memory-error" role="alert">
+            {error}
+          </p>
+        )}
+        {warning && (
+          <p className="memory-note" role="status">
+            {warning}
+          </p>
+        )}
+        {entries.length > 0 && (
+          <ul className="sk-rows">
+            {entries.map((entry) => (
+              <EntryRow
+                key={entry.id}
+                entry={entry}
+                onEdit={onEdit}
+                onDelete={onDelete}
+              />
+            ))}
+          </ul>
+        )}
+        {!searching && (
           <form
             className="memory-form"
             aria-label={`Add to ${title}`}
@@ -232,7 +247,10 @@ function BlockSection({
                 rows={2}
                 onChange={(event) => setDraft(event.target.value)}
               />
-              <div className="sk-composer-foot">
+              <div className="sk-composer-foot memory-note-footer">
+                <small>
+                  {formatCount(block.used, block.limit)} characters used
+                </small>
                 <button
                   type="submit"
                   className="ui-button"
@@ -243,9 +261,9 @@ function BlockSection({
               </div>
             </div>
           </form>
-        </SettingsMore>
-      )}
-    </div>
+        )}
+      </SettingsMore>
+    </section>
   );
 }
 
@@ -270,11 +288,7 @@ function EntryRow({
       part={`memory-${entry.id}`}
       eager
       title={<RevealedText text={entry.content} />}
-      description={
-        entry.flagged.length > 0
-          ? 'Not used until it is changed'
-          : 'In mind in every chat'
-      }
+      description={entry.flagged.length > 0 && 'Not used until it is changed'}
     >
       {mode === 'edit' && (
         <form

@@ -51,6 +51,34 @@ it('loads what a row holds when it first opens, and then keeps it', () => {
   expect(screen.getByLabelText('Rule')).toHaveValue('Half typed');
 });
 
+const tasks = (active: boolean) => (
+  <SettingsRows>
+    <SettingsSection
+      title="Tasks"
+      defaultOpen={active}
+      now={active ? '1 active' : 'None'}
+    >
+      <input aria-label="New task" />
+    </SettingsSection>
+  </SettingsRows>
+);
+
+it('reveals new work without closing an editor when the work settles', async () => {
+  const view = render(tasks(false));
+  expect(row('Tasks').open).toBe(false);
+  view.rerender(tasks(true));
+  expect(row('Tasks').open).toBe(true);
+  const input = screen.getByRole('textbox', { name: 'New task' });
+  await userEvent.type(input, 'Keep this');
+  view.rerender(tasks(false));
+  expect(input).toBeVisible();
+  expect(input).toHaveValue('Keep this');
+  toggleRow('Tasks');
+  expect(row('Tasks').open).toBe(false);
+  view.rerender(tasks(true));
+  expect(row('Tasks').open).toBe(true);
+});
+
 it('has a small row ready before it opens', () => {
   render(
     <SettingsMore title="Name" eager>
@@ -92,7 +120,9 @@ it('shows a section as one row with how it stands now, and sections in it as sec
     'Built-in tools12 of 40 on',
   );
   expect(tools).toHaveAttribute('id', 'settings-tools');
-  expect(tools.querySelector('section h2')).toHaveTextContent('Files');
+  expect(tools.querySelector('.sk-more-body section h2')).toHaveTextContent(
+    'Files',
+  );
 });
 
 it('reports a new choice, and keeps an owner’s own choices from an agent', async () => {

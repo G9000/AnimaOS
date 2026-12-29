@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import {
   readPreferredVoice,
   savePreferredVoice,
 } from '../lib/voice-preference';
 import {
+  LOCAL_NAMES,
   localVoice,
   saveVoiceSettings,
   useVoiceSettings,
@@ -12,9 +14,11 @@ import {
 import {
   SettingsCard,
   SettingsChoice,
+  SettingsMore,
   SettingsRow,
   SettingsSection,
 } from './settings/SettingsKit';
+import { PhosphorIcon } from './PhosphorIcon';
 import { VoiceInputSettings } from './voice/VoiceInputSettings';
 import { LocalVoiceSettings } from './voice/LocalVoiceSettings';
 
@@ -81,9 +85,9 @@ function BrowserVoice({ agentName }: { agentName: string }) {
       className="profile-playback"
       title="Voice"
       description={
-        synthesis
-          ? 'For replies it reads aloud'
-          : 'Speech playback is unavailable in this browser'
+        !synthesis
+          ? 'Speech playback is unavailable in this browser'
+          : 'Some browser voices use an online service'
       }
       control={
         <>
@@ -113,6 +117,7 @@ function BrowserVoice({ agentName }: { agentName: string }) {
             disabled={!synthesis}
             onClick={preview}
           >
+            <PhosphorIcon name={playing ? 'stop' : 'play'} />
             {playing ? 'Stop' : 'Preview'}
           </Button>
         </>
@@ -125,18 +130,14 @@ export function ProfileVoice({ agentName }: { agentName: string }) {
   const voiceSettings = useVoiceSettings();
   const local = localVoice(voiceSettings);
   return (
-    <SettingsSection title="Voice" part="voice" note="For all agents">
-      <SettingsCard>
-        <SettingsRow
-          title="Read aloud with"
-          description={
-            local
-              ? local.engine === 'ming'
-                ? 'Expressive English AI voices. Ming uses your GPU when available and can be slower on a CPU.'
-                : 'Lightweight AI voices for English replies'
-              : 'Some browser voices use an online service'
-          }
-          control={
+    <>
+      <SettingsSection title="Read aloud" part="voice" note="For all agents">
+        <SettingsCard>
+          <SettingsMore
+            title="Voice engine"
+            part="engine"
+            value={local ? LOCAL_NAMES[local.engine] : 'Browser'}
+          >
             <SettingsChoice
               label="Read aloud with"
               value={voiceSettings.playbackEngine}
@@ -149,33 +150,40 @@ export function ProfileVoice({ agentName }: { agentName: string }) {
                 saveVoiceSettings({ playbackEngine })
               }
             />
-          }
-        />
-        {local ? (
-          <LocalVoiceSettings key={local.engine} {...local} />
-        ) : (
-          <BrowserVoice agentName={agentName} />
-        )}
-        <SettingsRow
-          as="label"
-          title="Read replies aloud"
-          description="Only when you spoke first"
-          control={
-            <input
-              type="checkbox"
-              role="switch"
-              checked={voiceSettings.readRepliesAfterSpeech}
-              onChange={(event) =>
-                saveVoiceSettings({
-                  readRepliesAfterSpeech: event.target.checked,
-                })
-              }
-              aria-label="Read replies aloud, only when you spoke first"
-            />
-          }
-        />
-        <VoiceInputSettings settings={voiceSettings} />
-      </SettingsCard>
-    </SettingsSection>
+            <p className="sk-note">
+              Ming and Kokoro read English replies locally. Ming can be slower
+              without a GPU. Some browser voices use an online service.
+            </p>
+          </SettingsMore>
+          {local ? (
+            <LocalVoiceSettings key={local.engine} {...local} />
+          ) : (
+            <BrowserVoice agentName={agentName} />
+          )}
+          <SettingsRow
+            as="label"
+            title="Read replies aloud"
+            part="read-aloud"
+            description="Only when you spoke first"
+            control={
+              <Switch
+                checked={voiceSettings.readRepliesAfterSpeech}
+                onCheckedChange={(readRepliesAfterSpeech) =>
+                  saveVoiceSettings({ readRepliesAfterSpeech })
+                }
+                aria-label="Read replies aloud, only when you spoke first"
+              >
+                <SwitchThumb />
+              </Switch>
+            }
+          />
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Microphone" part="microphone">
+        <SettingsCard>
+          <VoiceInputSettings settings={voiceSettings} />
+        </SettingsCard>
+      </SettingsSection>
+    </>
   );
 }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { installConsoleFixture } from './fixtures/api';
+import { openRow } from './fixtures/journeys';
 import { AGENT, createState, session } from './fixtures/state';
 
 const origin = 'http://127.0.0.1:18753';
@@ -127,6 +128,7 @@ for (const { engine, model, name, bytes, size, voice, speaker } of models) {
     } else {
       await page.goto(origin + '/#/you/voice');
     }
+    await openRow(page, 'Voice engine');
     await expect(
       page.getByRole('radio', { name: 'Ming · Local' }),
     ).toBeChecked();

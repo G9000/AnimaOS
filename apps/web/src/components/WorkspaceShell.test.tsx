@@ -502,14 +502,12 @@ describe('WorkspaceShell', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'System' }));
     expect(screen.getByText('What happened')).not.toBeVisible();
-    await user.click(
-      within(screen.getByRole('list', { name: 'In System' })).getByRole(
-        'button',
-        { name: 'Log' },
-      ),
-    );
+    const search = screen.getByRole('searchbox', { name: 'Search settings' });
+    await user.type(search, 'log{Enter}');
     expect(screen.getByText('What happened')).toBeVisible();
     expect(screen.getByText('This month')).not.toBeVisible();
+    expect(search).toHaveValue('');
+    expect(screen.getByText('Log').closest('summary')).toHaveFocus();
   });
 
   it('holds the window on its page while a save or reset settles', () => {

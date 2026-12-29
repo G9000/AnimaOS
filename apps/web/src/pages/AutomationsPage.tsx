@@ -1,6 +1,7 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Automation } from '@animaos/sdk';
+import { Button } from '@ui-sdk/react/button';
 
 import {
   AutomationEditor,
@@ -15,6 +16,7 @@ import {
   SettingsEmpty,
   SettingsMore,
   SettingsRow,
+  SettingsRows,
   SettingsSection,
 } from '../components/settings/SettingsKit';
 import { Switch } from '../components/ui-bits';
@@ -193,12 +195,12 @@ export function AutomationsPage({
     return (
       <SettingsMore
         key={automation.id}
-        as="li"
+        as={automation === heartbeat ? 'div' : 'li'}
         eager
         part={`automation-${automation.id}`}
         title={name}
         className="automation-row"
-        description={
+        value={
           interrupted ? (
             <span className="settings-late">Needs you to check it</span>
           ) : failures > 0 ? (
@@ -371,15 +373,16 @@ export function AutomationsPage({
       )}
       <SettingsSection
         title="On a schedule"
+        part="schedule"
         action={
-          <button
+          <Button
             type="button"
             className="ui-button is-quiet"
             disabled={!online}
             onClick={() => setEditing('new')}
           >
             New
-          </button>
+          </Button>
         }
       >
         {editing === 'new' && editor(null)}
@@ -388,26 +391,26 @@ export function AutomationsPage({
             {active.map((automation) => row(automation))}
           </SettingsCard>
         ) : (
-          view.loaded && (
+          view.loaded &&
+          editing !== 'new' && (
             <SettingsCard>
               <SettingsEmpty>
-                Nothing yet. Tell {agentName} what to do and when, like “every
-                Friday at four, write my weekly report”.
+                Nothing yet. Tell {agentName} what to do and when, or choose
+                New.
               </SettingsEmpty>
             </SettingsCard>
           )
         )}
       </SettingsSection>
-      {steps}
-      <SettingsSection title="On its own">
-        <SettingsCard as="ul" label="On its own">
+      <SettingsSection title="Other routines">
+        <SettingsRows>
+          {steps}
           {heartbeat ? (
             row(heartbeat)
           ) : (
             <SettingsRow
-              as="li"
               title="Check in now and then"
-              description="Looks around every so often and only speaks up if something matters"
+              description="Only report changes that need your attention."
               control={
                 <Switch
                   label="Check in now and then"
@@ -419,7 +422,7 @@ export function AutomationsPage({
               }
             />
           )}
-        </SettingsCard>
+        </SettingsRows>
       </SettingsSection>
       {groups.done.length > 0 && (
         <SettingsSection

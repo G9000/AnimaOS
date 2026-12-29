@@ -190,7 +190,7 @@ it('says where commands run, and follows the log only once it is open', async ()
   expect(row('Commands run')).toHaveTextContent('C:/work/northwind');
   await screen.findByText('Everything works');
   expect(log).not.toHaveBeenCalled();
-  toggleRow('What happened under the hood');
+  toggleRow('Activity log');
   expect(await screen.findByText('Log lines')).toBeInTheDocument();
   expect(log).toHaveBeenLastCalledWith({ online: true });
 });

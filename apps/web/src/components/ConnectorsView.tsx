@@ -815,8 +815,8 @@ export function ConnectorsView({
   const [ownerBusy, setOwnerBusy] = useState(false);
   const directory = useServiceDirectory();
   const [connected, setConnected] = useState<HTMLElement | null>(null);
-  const [add, setAdd] = useState<HTMLElement | null>(null);
-  const places: ServicePlaces = { connected, add };
+  const [available, setAvailable] = useState<HTMLElement | null>(null);
+  const places: ServicePlaces = { connected, available };
   const [servers, setServers] = useState<{
     count: number;
     trouble: boolean;
@@ -905,14 +905,14 @@ export function ConnectorsView({
                 <div className="sk-card" ref={setConnected} />
               </SettingsSection>
             </div>
-            <SettingsSection title="Add">
-              <div className="sk-card" ref={setAdd} />
+            <SettingsSection title="Available">
+              <div className="sk-card" ref={setAvailable} />
             </SettingsSection>
             <ConnectionRow
               id="google"
               order={1}
               title="Google"
-              summary="Email, calendar and Drive"
+              summary="Mail, Calendar, Drive"
               icon={<BrandIcon brand="gmail" />}
               places={places}
             >
@@ -939,13 +939,14 @@ export function ConnectorsView({
               id="telegram"
               order={2}
               title="Telegram"
-              summary={`Talk to ${agentName} from your phone`}
+              summary={telegramStatus ?? 'Chats and groups'}
               icon={<BrandIcon brand="telegram" />}
               status={telegramStatus ?? 'Not connected'}
               places={places}
             >
               <p>
-                Private chats join your main chat; groups get their own thread.
+                Private messages join your main chat with {agentName}. Groups
+                get their own thread.
               </p>
               {telegram}
             </ConnectionRow>
@@ -954,7 +955,7 @@ export function ConnectorsView({
                 id="discord"
                 order={3}
                 title="Discord"
-                summary={`Talk to ${agentName} in your server`}
+                summary={discordStatus ?? 'Server chats'}
                 icon={<BrandIcon brand="discord" />}
                 status={discordStatus ?? 'Not connected'}
                 places={places}
@@ -966,7 +967,7 @@ export function ConnectorsView({
               id="microsoft"
               order={4}
               title="Microsoft 365"
-              summary="Email, OneDrive and SharePoint"
+              summary="Mail and files"
               icon={<BrandIcon brand="outlook" />}
               places={places}
             >
@@ -989,7 +990,7 @@ export function ConnectorsView({
               id="email"
               order={5}
               title="Other email"
-              summary="Any account with IMAP"
+              summary="IMAP"
               icon={<AtSignIcon size={18} />}
               places={places}
             >
@@ -1006,12 +1007,11 @@ export function ConnectorsView({
               summary={
                 servers && servers.count > 0
                   ? `${servers.count} ${servers.count === 1 ? 'server' : 'servers'}`
-                  : 'Add your own tools with MCP'
+                  : 'MCP'
               }
               icon={<PhosphorIcon name="plug" size={18} />}
               status={online ? serverStatus : 'Not connected'}
               places={places}
-              cue="Add"
             >
               <McpConnectionsPanel
                 key={`${agentId}:mcp`}
@@ -1041,15 +1041,10 @@ export function ConnectorsView({
               id="bundles"
               order={7}
               title="Bundles"
-              summary={
-                bundles
-                  ? `${bundles} installed`
-                  : 'Ready-made sets of servers and skills'
-              }
+              summary={bundles ? `${bundles} installed` : 'Tools and skills'}
               icon={<PhosphorIcon name="folder" size={18} />}
               status={online ? bundleStatus : 'Not connected'}
               places={places}
-              cue="Add"
             >
               <CommunityBundlesPanel
                 key={`${agentId}:bundles`}
@@ -1069,7 +1064,7 @@ export function ConnectorsView({
                 onPermissionsUncertain={onMcpPermissionsUncertain}
               />
             </ConnectionRow>
-            <SettingsSection title="More">
+            <SettingsSection title="Manage">
               <SettingsCard>
                 <ConnectedAccountsPanel
                   agentId={agentId}
@@ -1082,8 +1077,11 @@ export function ConnectorsView({
                   eager
                   part="sign-in"
                   title="Google and Microsoft sign-in"
-                  description="Your own app details, needed once before you connect them"
+                  value="App credentials"
                 >
+                  <p>
+                    Set up each provider once before connecting your accounts.
+                  </p>
                   <div className="oauth-grid">
                     <OAuthAppCard
                       key={`${agentId}:google`}

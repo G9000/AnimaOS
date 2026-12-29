@@ -25,7 +25,8 @@ test('settings keep one readable column, with the page list beside it when there
   const column = page.locator('.settings-window-page');
   const list = page.locator('.settings-nav-list');
   const composer = page.locator('.studio-composer');
-  await expect(page.getByRole('region', { name: 'Voice' })).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Profile' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Voice' })).toBeVisible();
   for (const width of [1920, 1440, 1180, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const box = (await column.boundingBox())!;
@@ -69,8 +70,22 @@ async function expectCenteredJump(scroller: Locator) {
   expect(
     Math.abs(jump.x + jump.width / 2 - (composer.x + composer.width / 2)),
   ).toBeLessThan(1);
-  expect(jump.y).toBeGreaterThanOrEqual(viewport.y + viewport.height - 1);
+  expect(jump.width).toBeLessThanOrEqual(44);
+  expect(jump.height).toBeLessThanOrEqual(44);
+  if (page.viewportSize()!.width < 768)
+    expect(Math.min(jump.width, jump.height)).toBeGreaterThanOrEqual(44);
+  expect(jump.y).toBeGreaterThanOrEqual(viewport.y);
+  expect(jump.y + jump.height).toBeCloseTo(viewport.y + viewport.height, 0);
   expect(jump.y + jump.height).toBeLessThanOrEqual(composer.y);
+  // Messages right beside the button must still take clicks and scroll gestures.
+  const transcriptOnBothSides = await scroller.evaluate((el, button) => {
+    const y = button.y + button.height / 2;
+    return [button.x - 8, button.x + button.width + 8].every((x) =>
+      el.contains(document.elementFromPoint(x, y)),
+    );
+  }, jump);
+  expect(transcriptOnBothSides).toBe(true);
+  return jump;
 }
 
 test('chat runs behind the navigation controls to the top of the window', async ({
@@ -89,13 +104,15 @@ test('chat runs behind the navigation controls to the top of the window', async 
   for (const width of [1920, 1440, 1280, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 790 });
     await expect(top).toHaveCSS('border-bottom-width', '0px');
+    const before = await scroller.boundingBox();
     await scroller.evaluate((el) => {
       el.scrollTop = 420;
     });
     await expectCenteredJump(scroller);
     const viewport = (await scroller.boundingBox())!;
     const text = (await page.locator('.chat-turn').first().boundingBox())!;
-    // Nothing cuts the messages: they reach the window's top edge.
+    expect(viewport).toEqual(before);
+    // Messages reach the window's top edge.
     expect(viewport.y).toBe(0);
     const bar = (await top.boundingBox())!;
     const agent = (await page.locator('.agent-switch').boundingBox())!;
@@ -103,7 +120,9 @@ test('chat runs behind the navigation controls to the top of the window', async 
       await page.evaluate(
         ([x, y]) =>
           Boolean(
-            document.elementFromPoint(x, y)?.closest('.studio-message-scroller'),
+            document
+              .elementFromPoint(x, y)
+              ?.closest('.studio-message-scroller'),
           ),
         [agent.x + agent.width + 12, bar.y + bar.height / 2],
       ),
@@ -124,6 +143,7 @@ test('chat runs behind the navigation controls to the top of the window', async 
     expect(first.y).toBeGreaterThanOrEqual(bar.y + bar.height);
     await latest.press('Enter');
     await expect(latest).toBeHidden();
+    expect(await scroller.boundingBox()).toEqual(before);
     await expect
       .poll(() =>
         scroller.evaluate(
@@ -132,6 +152,90 @@ test('chat runs behind the navigation controls to the top of the window', async 
       )
       .toBeLessThan(2);
   }
+  fixture.assertClean();
+});
+
+test('the jump arrow keeps scrolling native as the composer grows', async ({
+  page,
+}) => {
+  const state = createState();
+  const main = { ...session('chat:arrow'), mainChat: true, messageCount: 35 };
+  state.sessions = [main];
+  state.messages[main.id] = turns(0, 35);
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.goto('/');
+  await expect(page.locator('.chat-turn')).toHaveCount(35);
+  const scroller = page.locator('.studio-message-scroller');
+  const input = page.locator('[data-workspace-composer]');
+  const latest = page.getByRole('button', { name: 'Jump to latest' });
+  const offset = () => scroller.evaluate((el) => el.scrollTop);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    await scroller.hover();
+    const initialHeight = await scroller.evaluate((el) => el.scrollHeight);
+    await page.mouse.wheel(0, -500);
+    await expectCenteredJump(scroller);
+    expect(await scroller.evaluate((el) => el.scrollHeight)).toBe(
+      initialHeight,
+    );
+    const readingPosition = await offset();
+    const draft = 'First line\nSecond line\nThird line';
+    await input.fill(draft);
+    const arrow = await expectCenteredJump(scroller);
+    // Locator actions can scroll a sticky element into view before the gesture.
+    await page.mouse.move(
+      arrow.x + arrow.width / 2,
+      arrow.y + arrow.height / 2,
+    );
+    expect(await offset()).toBe(readingPosition);
+    await page.mouse.wheel(0, 160);
+    await expect.poll(offset).toBeGreaterThan(readingPosition);
+    await expect(latest).toBeInViewport({ ratio: 1 });
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(latest).toBeHidden();
+    await expect(input).toHaveValue(draft);
+    await expect(
+      page.getByText('Field notes for stop 34.', { exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    await input.fill('');
+  }
+  fixture.assertClean();
+});
+
+test('a short saved excerpt keeps the jump arrow by the composer', async ({
+  page,
+}) => {
+  const state = createState();
+  const main = { ...session('chat:excerpt'), mainChat: true, messageCount: 35 };
+  state.sessions = [main];
+  state.messages[main.id] = turns(0, 35);
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.route(/\/sessions\/[^/]+\/messages\?/, (route) => {
+    const anchor = new URL(route.request().url()).searchParams.get('anchor');
+    if (!anchor) return route.fallback();
+    return route.fulfill({
+      json: {
+        messages: turns(0, 2),
+        anchorMessageId: anchor,
+        nextBefore: null,
+      },
+    });
+  });
+  await page.goto(
+    '/#/s/' + encodeURIComponent(main.id) + '?messageId=message-1',
+  );
+  const scroller = page.locator('.studio-message-scroller');
+  await expect(page.locator('.chat-turn')).toHaveCount(2);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expectCenteredJump(scroller);
+  }
+  await page.getByRole('button', { name: 'Jump to latest' }).click();
+  await expect(page.getByText('Field notes for stop 34.')).toBeInViewport();
+  await expect(
+    page.getByRole('button', { name: 'Jump to latest' }),
+  ).toBeHidden();
   fixture.assertClean();
 });
 
@@ -146,9 +250,9 @@ test('a side chat keeps its actions in the bar and its messages uncut', async ({
   await page.goto('/#/s/' + encodeURIComponent(side.id));
   const scroller = page.locator('.studio-message-scroller');
   await expect(page.locator('.chat-turn')).toHaveCount(35);
-  await expect(page.getByRole('button', { name: /^Anima, menu/ })).toContainText(
-    'Workshop',
-  );
+  await expect(
+    page.getByRole('button', { name: /^Anima, menu/ }),
+  ).toContainText('Workshop');
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 700 });
     await scroller.evaluate((el) => {

@@ -16,6 +16,7 @@ import {
   type LocalVoice,
 } from '../../lib/voice-settings';
 import { SettingsChoice, SettingsRow } from '../settings/SettingsKit';
+import { PhosphorIcon } from '../PhosphorIcon';
 
 const models = {
   ming: {
@@ -233,6 +234,7 @@ export function LocalVoiceSettings(choice: LocalVoice) {
                 : player.generate({ kind: 'preview', ...choice })
             }
           >
+            <PhosphorIcon name={player.activeOwner ? 'stop' : 'play'} />
             {player.activeOwner ? 'Stop' : 'Preview'}
           </Button>
         }

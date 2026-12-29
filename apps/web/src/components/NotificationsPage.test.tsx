@@ -29,6 +29,12 @@ describe('NotificationsPage', () => {
     const user = userEvent.setup();
     const { created, FakeNotification } = stubNotification('default');
     render(<NotificationsPage />);
+    const local = screen.getByRole('region', { name: 'On this computer' });
+    expect(local).toHaveAttribute('id', 'settings-notifications');
+    expect(local).toHaveTextContent('For all agents');
+    expect(
+      screen.getByRole('region', { name: 'Away from this computer' }),
+    ).toContainElement(screen.getByRole('link', { name: 'Connections' }));
     expect(FakeNotification.requestPermission).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent('Off.');
 
@@ -43,7 +49,9 @@ describe('NotificationsPage', () => {
   it('explains a browser block and what still reaches the owner', () => {
     stubNotification('denied');
     render(<NotificationsPage />);
-    expect(screen.getByRole('status')).toHaveTextContent('Blocked by your browser');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Blocked by your browser',
+    );
     expect(
       screen.queryByRole('button', { name: 'Turn on' }),
     ).not.toBeInTheDocument();

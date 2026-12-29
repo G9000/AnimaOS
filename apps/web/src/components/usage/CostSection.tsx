@@ -264,11 +264,12 @@ export function CostSection({
         ) : (
           <>
             <SettingsRow
-              title={
+              title="This month"
+              value={
                 monthTotals
-                  ? `${costCell(monthTotals)} this month`
+                  ? costCell(monthTotals)
                   : monthLoaded
-                    ? 'This month is not available'
+                    ? 'Unavailable'
                     : LOADING_TEXT
               }
               description={
@@ -291,7 +292,8 @@ export function CostSection({
               }
             />
             <SettingsRow
-              title="Limit"
+              title="Monthly limit"
+              part="limit"
               description={
                 monthlyLimitState?.error && limitLoaded
                   ? monthlyLimitState.error
@@ -384,10 +386,7 @@ export function CostSection({
                 </form>
               )}
             </SettingsRow>
-            <SettingsMore
-              title="Where it went"
-              description="By day, agent and chat"
-            >
+            <SettingsMore title="Where it went" value="By day, agent and chat">
               <CostDetails agents={agents} online={online} epoch={epoch} />
             </SettingsMore>
           </>

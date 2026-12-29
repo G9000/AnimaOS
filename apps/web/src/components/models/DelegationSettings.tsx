@@ -433,6 +433,8 @@ export function DelegationSettings({
       <SettingsSection
         id={headingId}
         title="Helpers"
+        part="helpers"
+        now={`${draft.limits.maxStartsPerRun} per run`}
         description="Helpers take on focused tasks with their own playbook, without the main personality. These limits keep them in check."
       >
         <SettingsCard>
@@ -468,6 +470,8 @@ export function DelegationSettings({
       </SettingsSection>
       <SettingsSection
         title="Routes"
+        part="routes"
+        now={draft.routes.length || 'None'}
         description="Name a route, such as fast or research, to give those tasks their own model. Without one, helpers use the current model."
         action={
           draft.routes.length < 8 && (
@@ -563,7 +567,10 @@ export function DelegationSettings({
                             })
                           }
                         >
-                          <PhosphorIcon name="down" className={by === -1 ? 'rotate-180' : undefined} />
+                          <PhosphorIcon
+                            name="down"
+                            className={by === -1 ? 'rotate-180' : undefined}
+                          />
                         </button>
                       ))}
                       <button

@@ -63,6 +63,10 @@ function emailCard() {
   return within(row('Other email'));
 }
 
+function summary(title: string) {
+  return row(title).querySelector('summary')!;
+}
+
 function fillEmailSetup() {
   const card = emailCard();
   for (const [label, value] of [
@@ -1086,7 +1090,7 @@ it('puts what is connected first and what can be added below, in a fixed order',
   };
   await waitFor(() => expect(titles('Connected')).toEqual(['Google']));
   await waitFor(() =>
-    expect(titles('Add')).toEqual([
+    expect(titles('Available')).toEqual([
       'Telegram',
       'Microsoft 365',
       'Other email',
@@ -1095,9 +1099,40 @@ it('puts what is connected first and what can be added below, in a fixed order',
     ]),
   );
   // It names the part of Google that works.
-  expect(row('Google').querySelector('.sk-row-desc')).toHaveTextContent(
-    /^Gmail$/,
+  expect(
+    row('Google').querySelector('summary .sk-row-value'),
+  ).toHaveTextContent(/^Gmail$/);
+});
+
+it('shows the service or the problem before a connection is opened', async () => {
+  api.mailStatus.mockImplementation(
+    async (_agent: string, provider: string) => ({
+      configured: true,
+      connector:
+        provider === 'gmail'
+          ? { ...connector, status: 'reauthRequired' }
+          : null,
+    }),
   );
+  renderClosed(
+    <ConnectorsView
+      agentId="main"
+      telegram={null}
+      telegramStatus="Connected"
+    />,
+  );
+  await waitFor(() =>
+    expect(summary('Google')).toHaveTextContent(
+      'Gmail: Needs you to sign in again',
+    ),
+  );
+  expect(summary('Telegram')).toHaveTextContent('Connected');
+  expect(summary('Microsoft 365')).toHaveTextContent('Mail and files');
+  expect(summary('Other email')).toHaveTextContent('IMAP');
+  expect(summary('Tool servers')).toHaveTextContent('MCP');
+  expect(summary('Bundles')).toHaveTextContent('Tools and skills');
+  expect(row('Google').open).toBe(false);
+  expect(api.connectMail).not.toHaveBeenCalled();
 });
 
 it('keeps an opened row, and what was typed in it, when it becomes connected', async () => {

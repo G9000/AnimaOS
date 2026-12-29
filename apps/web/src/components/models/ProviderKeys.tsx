@@ -141,6 +141,13 @@ export function ProviderKeys({
     <SettingsSection
       id="settings-api-keys"
       title="API keys"
+      now={
+        error
+          ? 'Check keys'
+          : pools === null
+            ? 'Loading…'
+            : `${connected.length} ${connected.length === 1 ? 'provider' : 'providers'}`
+      }
       description="Keys stay in the operating-system keychain, never in anima's files."
     >
       {shown.some((pool) => !pool.persisted) && (

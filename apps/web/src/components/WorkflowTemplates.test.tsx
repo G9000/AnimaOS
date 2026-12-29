@@ -38,11 +38,18 @@ afterEach(() => vi.clearAllMocks());
 
 it('runs a pinned template with fresh input keys and renders input as safe text', async () => {
   const onRun = vi.fn();
+  const onSummary = vi.fn();
   api.runWorkflowTemplate.mockResolvedValue({ id: 'new-run' });
   const view = render(
-    <WorkflowTemplates agentId="alpha" online onRun={onRun} />,
+    <WorkflowTemplates
+      agentId="alpha"
+      online
+      onRun={onRun}
+      onSummary={onSummary}
+    />,
   );
   await screen.findByLabelText('topic');
+  expect(onSummary).toHaveBeenLastCalledWith(1);
   expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('topic'), {
     target: { value: '<script>alert(1)</script>' },

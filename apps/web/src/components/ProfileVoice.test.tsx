@@ -1,5 +1,6 @@
-import { fireEvent, screen } from '@testing-library/react';
-import { render } from '../test/render-open';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { createAgent } from '@ui-sdk/react/agent';
+import { render, renderClosed, row } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -42,11 +43,44 @@ afterEach(() => {
 describe('ProfileVoice', () => {
   beforeEach(() => saveVoiceSettings({ playbackEngine: 'browser' }));
 
+  it('keeps input and playback separately reachable with advanced settings folded', async () => {
+    stubSpeech();
+    const agent = createAgent();
+    renderClosed(<ProfileVoice agentName="Nova" />);
+    expect(screen.getByRole('region', { name: 'Read aloud' })).toHaveAttribute(
+      'id',
+      'settings-voice',
+    );
+    expect(screen.getByRole('region', { name: 'Microphone' })).toHaveAttribute(
+      'id',
+      'settings-microphone',
+    );
+    expect(row('Voice engine').open).toBe(false);
+    expect(row('Voice engine').querySelector('summary')).toHaveTextContent(
+      'Browser',
+    );
+    expect(row('More voice options').open).toBe(false);
+    expect(
+      screen.getByRole('combobox', { name: 'Spoken language' }),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
+    let update!: ReturnType<typeof agent.act>;
+    await act(async () => {
+      update = agent.act({
+        steps: [{ ref: 'Push to talk', action: 'setChecked', args: [true] }],
+      });
+    });
+    const result = await update;
+    expect(result.ok, result.error?.message).toBe(true);
+    expect(screen.getByRole('switch', { name: 'Push to talk' })).toBeChecked();
+    expect(readVoiceSettings().pushToTalk).toBe(true);
+  });
+
   it('turns off the chat mic while keeping playback and saved dictation preferences', async () => {
     stubSpeech();
     const user = userEvent.setup();
     render(<ProfileVoice agentName="Nova" />);
-    const mic = screen.getByLabelText('Microphone');
+    const mic = screen.getByRole('combobox', { name: 'Input device' });
     await user.selectOptions(screen.getByLabelText('Spoken language'), 'ms');
     await user.selectOptions(mic, 'off');
     expect(readVoiceSettings()).toMatchObject({
@@ -85,7 +119,10 @@ describe('ProfileVoice', () => {
       await screen.findByRole('option', { name: 'Desk microphone' }),
     ).toBeVisible();
     expect(screen.queryByRole('option', { name: 'Camera' })).toBeNull();
-    await user.selectOptions(screen.getByLabelText('Microphone'), 'desk');
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Input device' }),
+      'desk',
+    );
     await user.click(
       screen.getByRole('switch', { name: 'Tidy up what you say' }),
     );

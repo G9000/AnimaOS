@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { render } from '../test/render-open';
+import { render, renderClosed, row } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -141,6 +141,7 @@ describe('MemoryPage: M78 context freshness', () => {
     ]);
     const page = renderPage();
     expect(await screen.findByText('Old editable memory')).toBeVisible();
+    expect(await screen.findByText('1 thing remembered')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
     expectReadBatches(1);
@@ -170,8 +171,9 @@ describe('MemoryPage: M78 context freshness', () => {
       expectNoEditableRows();
       expect(screen.getByText('Loading memory…')).toBeVisible();
 
-      await act(async () => releaseFresh());
+      releaseFresh();
       expect(await screen.findByText('Fresh reconnect memory')).toBeVisible();
+      expect(await screen.findByText('1 thing remembered')).toBeVisible();
       expect(screen.queryByText('Old editable memory')).toBeNull();
       expect(screen.queryByText('Loading memory…')).toBeNull();
       expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
@@ -191,6 +193,7 @@ describe('MemoryPage: M78 context freshness', () => {
       <MemoryPage agentId="agent-old" agentName="Nova" online epoch={1} />,
     );
     expect(await screen.findByText('Previous agent memory')).toBeVisible();
+    expect(await screen.findByText('1 thing remembered')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
     const releaseOld = deferNextBatch([
       memoryFixture('late-old-memory', {
@@ -201,7 +204,7 @@ describe('MemoryPage: M78 context freshness', () => {
       memoryFixture('new-agent-memory', { content: 'Current agent memory' }),
     ]);
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       expectReadBatches(2);
       expect(daemon.recentMemories).toHaveBeenLastCalledWith('agent-old', 200);
       page.rerender(
@@ -213,8 +216,9 @@ describe('MemoryPage: M78 context freshness', () => {
       expectNoEditableRows();
       expect(screen.getByText('Loading memory…')).toBeVisible();
 
-      await act(async () => releaseNew());
+      releaseNew();
       expect(await screen.findByText('Current agent memory')).toBeVisible();
+      expect(await screen.findByText('1 thing remembered')).toBeVisible();
       await act(async () => releaseOld());
       expect(screen.getByText('Current agent memory')).toBeVisible();
       expect(screen.queryByText('Previous agent memory')).toBeNull();
@@ -246,7 +250,7 @@ describe('MemoryPage: memories', () => {
     ]);
     renderPage();
     expect(await screen.findByText('3 things remembered')).toBeVisible();
-    expect(within(part('About you')).getByText('Lisbon')).toBeVisible();
+    expect(within(part('Saved facts')).getByText('Lisbon')).toBeVisible();
     expect(within(part('People and things')).getByText('Ada')).toBeVisible();
     expect(
       within(part('What Nova noticed')).getByText('Likes tea'),
@@ -271,6 +275,7 @@ describe('MemoryPage: memories', () => {
       'Find a memory',
       'Find',
       'Refresh',
+      'Show replaced facts',
       'Whose memories',
       'Save file',
     ]) {
@@ -309,10 +314,20 @@ describe('MemoryPage: memories', () => {
     expect(await screen.findByText('2 things remembered')).toBeVisible();
   });
 
-  it('shows the empty state when nothing is remembered', async () => {
-    renderPage();
+  it('offers both kinds of note without duplicating the empty state', async () => {
+    renderClosed(
+      <MemoryPage agentId="agent-main" agentName="Nova" online epoch={1} />,
+    );
     expect(await screen.findByText(MEMORY_EMPTY)).toBeVisible();
-    expect(screen.getByText(FACTS_EMPTY)).toBeVisible();
+    expect(screen.queryByText(FACTS_EMPTY)).toBeNull();
+    expect(daemon.coreMemory).toHaveBeenCalledTimes(1);
+    expect(
+      within(part('In every chat')).getAllByText('Add a note'),
+    ).toHaveLength(2);
+    expect(row('About you').open).toBe(false);
+    expect(row('Agent notes').open).toBe(false);
+    expect(row('Keep a copy').open).toBe(false);
+    expect(screen.queryByRole('region', { name: 'Saved facts' })).toBeNull();
     expect(
       screen.queryByRole('region', { name: 'People and things' }),
     ).toBeNull();
@@ -459,10 +474,15 @@ describe('MemoryPage: memories', () => {
       memoryFixture('m2', { type: 'observation' }),
     ]);
     vi.mocked(daemon.searchMemories).mockResolvedValue([
-      { ...memoryFixture('m2', { type: 'observation', content: 'Evening tea' }), score: 1 },
+      {
+        ...memoryFixture('m2', { type: 'observation', content: 'Evening tea' }),
+        score: 1,
+      },
     ]);
     renderPage();
-    const type = await screen.findByRole('combobox', { name: 'Filter memories by type' });
+    const type = await screen.findByRole('combobox', {
+      name: 'Filter memories by type',
+    });
     await user.selectOptions(type, 'fact');
     await user.type(screen.getByRole('searchbox'), 'tea{Enter}');
     await screen.findByText('No memories of this type.');
@@ -513,6 +533,7 @@ describe('MemoryPage: memories', () => {
     expect(screen.getByText('Green tea')).toBeVisible();
     expect(screen.getByText('Ada')).toBeVisible();
     expect(screen.queryByText('Bo')).toBeNull();
+    expect(screen.queryByText(MEMORY_SEARCH_EMPTY)).toBeNull();
   });
 
   describe('editing and deleting', () => {
@@ -1027,7 +1048,7 @@ describe('MemoryPage: About you', () => {
       },
       notes: { used: 0, limit: 2500, entries: [] },
     });
-    render(
+    renderClosed(
       <MemoryPage
         agentId="agent-main"
         agentName="Nova"
@@ -1038,13 +1059,20 @@ describe('MemoryPage: About you', () => {
     );
     const title = await screen.findByText('Prefers metric');
     await waitFor(() => expect(title.closest('summary')).toHaveFocus());
+    expect(row('About you').open).toBe(true);
+    expect(title).toBeVisible();
+    expect(screen.queryByText(MEMORY_SEARCH_EMPTY)).toBeNull();
     expect(daemon.recentMemories).not.toHaveBeenCalled();
-    expect(daemon.searchMemories).toHaveBeenCalledWith('measurements', 'agent-main', 200);
+    expect(daemon.searchMemories).toHaveBeenCalledWith(
+      'measurements',
+      'agent-main',
+      200,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.getByRole('searchbox')).toHaveFocus();
   });
 
-  it('keeps notes about you with you, and its own notes with what it noticed', async () => {
+  it('keeps notes about you separate from the agent’s own notes', async () => {
     const entry = (id: string, content: string) => ({
       used: content.length,
       limit: 1500,
@@ -1057,9 +1085,7 @@ describe('MemoryPage: About you', () => {
     renderPage();
     await screen.findByText('Prefers metric');
     expect(within(part('About you')).getByText('Prefers metric')).toBeVisible();
-    expect(
-      within(part('What Nova noticed')).getByText('Needs bun'),
-    ).toBeVisible();
+    expect(within(part('Agent notes')).getByText('Needs bun')).toBeVisible();
     expect(within(part('About you')).queryByText('Needs bun')).toBeNull();
     expect(daemon.coreMemory).toHaveBeenCalledWith('agent-main', {
       signal: expect.any(AbortSignal),
@@ -1073,10 +1099,22 @@ describe('MemoryPage: About you', () => {
     const before = vi.mocked(daemon.coreMemory).mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() =>
-      expect(vi.mocked(daemon.coreMemory).mock.calls.length).toBeGreaterThan(
-        before,
-      ),
+      expect(daemon.coreMemory).toHaveBeenCalledTimes(before + 1),
     );
+  });
+
+  it('recovers a failed note read without reporting an empty memory', async () => {
+    vi.mocked(daemon.coreMemory).mockRejectedValueOnce(
+      new DaemonHttpError(503, { error: 'Notes are unavailable' }),
+    );
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Notes are unavailable',
+    );
+    expect(screen.queryByText(MEMORY_EMPTY)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(MEMORY_EMPTY)).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   async function openAbout() {
@@ -1086,9 +1124,13 @@ describe('MemoryPage: About you', () => {
     return user;
   }
 
-  it('shows the empty state', async () => {
+  it('opens a note editor directly for the empty About you row', async () => {
     await openAbout();
-    expect(await screen.findByText(FACTS_EMPTY)).toBeVisible();
+    expect(
+      within(part('About you')).getByRole('textbox', {
+        name: 'Add to About you',
+      }),
+    ).toBeVisible();
   });
 
   it('counts the always-on entries and drops the empty claim', async () => {
@@ -1102,6 +1144,7 @@ describe('MemoryPage: About you', () => {
     });
     await openAbout();
     expect(await screen.findByText('1 thing remembered')).toBeVisible();
+    expect(within(part('About you')).getByText('1 note')).toBeVisible();
     expect(screen.queryByText(FACTS_EMPTY)).toBeNull();
   });
 
@@ -1116,7 +1159,7 @@ describe('MemoryPage: About you', () => {
     const user = await openAbout();
 
     await screen.findByText('Lisbon');
-    const about = within(part('About you')).getAllByRole('listitem');
+    const about = within(part('Saved facts')).getAllByRole('listitem');
     // Preferences come first.
     expect(about[0]).toHaveTextContent('Prefers short answers');
     expect(about[0]).toHaveTextContent('communication preference');
@@ -1192,7 +1235,7 @@ describe('MemoryPage: About you', () => {
     const confirm = screen.getByRole('group', { name: 'Confirm' });
     await user.click(within(confirm).getByRole('button', { name: 'Forget' }));
     await waitFor(() => expect(daemon.deleteFact).toHaveBeenCalledWith('f1'));
-    expect(await screen.findByText(FACTS_EMPTY)).toBeVisible();
+    expect(await screen.findByText(MEMORY_EMPTY)).toBeVisible();
   });
 
   it('replaced facts are labelled and read-only after “Show replaced”', async () => {
@@ -1206,9 +1249,11 @@ describe('MemoryPage: About you', () => {
     );
     const user = await openAbout();
     await screen.findByText('Prefers short answers');
-    expect(part('About you')).not.toHaveTextContent(`· ${REPLACED_LABEL}`);
+    expect(part('Saved facts')).not.toHaveTextContent(`· ${REPLACED_LABEL}`);
 
-    await user.click(screen.getByRole('checkbox', { name: 'Show replaced' }));
+    await user.click(
+      screen.getByRole('switch', { name: 'Show replaced facts' }),
+    );
     const old = (await screen.findByText('Old value')).closest(
       'li',
     ) as HTMLElement;
@@ -1325,7 +1370,7 @@ describe('MemoryPage: page', () => {
   it('keeps a copy of the memories for this agent or all agents', async () => {
     renderPage();
     await screen.findByText(MEMORY_EMPTY);
-    const copy = within(part('Keep a copy'));
+    const copy = within(part('Manage memories'));
     expect(copy.getByRole('radio', { name: 'This agent' })).toBeChecked();
     expect(copy.getByRole('radio', { name: 'All agents' })).toBeVisible();
     expect(copy.getByRole('button', { name: 'Save file' })).toBeEnabled();

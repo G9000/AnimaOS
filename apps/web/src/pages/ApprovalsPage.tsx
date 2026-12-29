@@ -278,6 +278,16 @@ export function ApprovalsPage({
 
   const autonomy = useAutonomy(agentId, policyRevision);
   const denied = autonomy.autonomy?.denyPatterns ?? [];
+  const askCount = POLICY_CLASSES.filter(
+    (key) => view.policy?.[key] === 'ask',
+  ).length;
+  const ruleSummary = !view.policy
+    ? view.error
+      ? 'Unavailable'
+      : 'Checking…'
+    : askCount === 1
+      ? '1 needs approval'
+      : `${askCount} need approval`;
 
   return (
     <div className="sk-page approvals-page">
@@ -338,121 +348,127 @@ export function ApprovalsPage({
         </details>
       )}
       {access?.(view.policy)}
-      <SettingsSection
-        id="approvals-rules"
-        title="What it may do"
-        description="These rules apply now. The permission mode sets them; choose Custom to change one."
-      >
-        <SettingsCard className="approvals-rules">
-          {POLICY_CLASSES.map((klass) => {
-            const decision = view.policy?.[klass];
-            return (
-              <SettingsRow
-                key={klass}
-                title={CLASS_ROWS[klass].title}
-                description={CLASS_ROWS[klass].description}
-                control={
-                  decision && (
-                    <span className="sk-badge">{ACTION_LABELS[decision]}</span>
-                  )
-                }
-              />
-            );
-          })}
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection
-        id="approvals-exceptions"
-        title="Your exceptions"
-        part="exceptions"
-        action={
-          <button
-            type="button"
-            className="ui-button is-quiet"
-            aria-expanded={adding}
-            onClick={() => setAdding((open) => !open)}
-          >
-            {adding ? 'Cancel' : 'Add'}
-          </button>
-        }
-      >
-        <SettingsCard>
-          {adding && (
-            <AddException
-              view={view}
-              autonomy={autonomy}
-              onAdded={() => setAdding(false)}
-            />
-          )}
-          {view.rules.map((rule) => {
-            const covers = describeMatcher(rule.tool, rule.matcher);
-            // Blocking a kind of action overrides its exceptions.
-            const klass = view.tools.find(
-              (item) => item.name === rule.tool,
-            )?.class;
-            const inactive =
-              klass !== undefined && view.policy?.[klass] === 'deny';
-            return (
-              <SettingsRow
-                key={rule.id}
-                title={covers}
-                description={
-                  inactive
-                    ? 'Saved, but this kind of action is blocked now'
-                    : 'Always allowed, without asking'
-                }
-                control={
-                  <button
-                    type="button"
-                    className="ui-button"
-                    aria-label={`Remove rule: ${covers}`}
-                    onClick={() => void view.removeRule(rule)}
-                  >
-                    Remove
-                  </button>
-                }
-              />
-            );
-          })}
-          {denied.map((pattern) => (
-            <SettingsRow
-              key={`deny:${pattern}`}
-              title={<code>{pattern}</code>}
-              description="Never allowed, even if you say yes in a chat"
-              control={
-                <button
-                  type="button"
-                  className="ui-button"
-                  aria-label={`Unblock ${pattern}`}
-                  disabled={autonomy.saving}
-                  onClick={() =>
-                    void autonomy.save({
-                      denyPatterns: denied.filter((item) => item !== pattern),
-                    })
-                  }
-                >
-                  Remove
-                </button>
-              }
-            />
-          ))}
-          {!adding && view.rules.length + denied.length === 0 && (
-            <SettingsEmpty>
-              None yet. “Always allow” in a chat adds one here.
-            </SettingsEmpty>
-          )}
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="More">
+      <SettingsSection title="Approvals">
         <SettingsRows>
-          {more}
+          <SettingsSection
+            id="approvals-rules"
+            part="rules"
+            now={ruleSummary}
+            title="What it may do"
+            description="These rules apply now. The permission mode sets them; choose Custom to change one."
+          >
+            <SettingsCard className="approvals-rules">
+              {POLICY_CLASSES.map((klass) => {
+                const decision = view.policy?.[klass];
+                return (
+                  <SettingsRow
+                    key={klass}
+                    title={CLASS_ROWS[klass].title}
+                    description={CLASS_ROWS[klass].description}
+                    control={
+                      decision && (
+                        <span className="sk-badge">
+                          {ACTION_LABELS[decision]}
+                        </span>
+                      )
+                    }
+                  />
+                );
+              })}
+            </SettingsCard>
+          </SettingsSection>
+          <SettingsSection
+            id="approvals-exceptions"
+            title="Your exceptions"
+            now={view.rules.length + denied.length || 'None'}
+            part="exceptions"
+            action={
+              <button
+                type="button"
+                className="ui-button is-quiet"
+                aria-expanded={adding}
+                onClick={() => setAdding((open) => !open)}
+              >
+                {adding ? 'Cancel' : 'Add'}
+              </button>
+            }
+          >
+            <SettingsCard>
+              {adding && (
+                <AddException
+                  view={view}
+                  autonomy={autonomy}
+                  onAdded={() => setAdding(false)}
+                />
+              )}
+              {view.rules.map((rule) => {
+                const covers = describeMatcher(rule.tool, rule.matcher);
+                // Blocking a kind of action overrides its exceptions.
+                const klass = view.tools.find(
+                  (item) => item.name === rule.tool,
+                )?.class;
+                const inactive =
+                  klass !== undefined && view.policy?.[klass] === 'deny';
+                return (
+                  <SettingsRow
+                    key={rule.id}
+                    title={covers}
+                    description={
+                      inactive
+                        ? 'Saved, but this kind of action is blocked now'
+                        : 'Always allowed, without asking'
+                    }
+                    control={
+                      <button
+                        type="button"
+                        className="ui-button"
+                        aria-label={`Remove rule: ${covers}`}
+                        onClick={() => void view.removeRule(rule)}
+                      >
+                        Remove
+                      </button>
+                    }
+                  />
+                );
+              })}
+              {denied.map((pattern) => (
+                <SettingsRow
+                  key={`deny:${pattern}`}
+                  title={<code>{pattern}</code>}
+                  description="Never allowed, even if you say yes in a chat"
+                  control={
+                    <button
+                      type="button"
+                      className="ui-button"
+                      aria-label={`Unblock ${pattern}`}
+                      disabled={autonomy.saving}
+                      onClick={() =>
+                        void autonomy.save({
+                          denyPatterns: denied.filter(
+                            (item) => item !== pattern,
+                          ),
+                        })
+                      }
+                    >
+                      Remove
+                    </button>
+                  }
+                />
+              ))}
+              {!adding && view.rules.length + denied.length === 0 && (
+                <SettingsEmpty>
+                  None yet. “Always allow” in a chat adds one here.
+                </SettingsEmpty>
+              )}
+            </SettingsCard>
+          </SettingsSection>
           <SmartCheck key={agentId} {...autonomy} />
           <SettingsSection
             id="approvals-history"
             className="approvals-history"
             title="Recent decisions"
             part="decisions"
-            now="What you allowed or blocked in the last 30 days"
+            now={`${view.decided.length}${view.hasMoreDecided ? '+' : ''} in 30 days`}
           >
             <ul className="sk-lines approvals-decided">
               {view.decided.length === 0 ? (
@@ -505,6 +521,11 @@ export function ApprovalsPage({
           </SettingsSection>
         </SettingsRows>
       </SettingsSection>
+      {more && (
+        <SettingsSection title="Tool details">
+          <SettingsRows>{more}</SettingsRows>
+        </SettingsSection>
+      )}
     </div>
   );
 }

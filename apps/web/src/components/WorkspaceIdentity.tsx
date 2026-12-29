@@ -70,7 +70,7 @@ export function WorkspaceIdentity({
   return (
     <SettingsMore
       title="Workspace name and picture"
-      description={workspace.companyName}
+      value={workspace.companyName}
       part="workspace"
     >
       <form

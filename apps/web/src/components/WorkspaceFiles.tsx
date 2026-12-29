@@ -183,6 +183,16 @@ export function WorkspaceFiles({
       (left, right) => (right.modifiedAtMs ?? 0) - (left.modifiedAtMs ?? 0),
     );
   const files = all ? found : found.slice(0, RECENT);
+  const fileCount = listing?.files.length ?? 0;
+  const status = !online ? (
+    'Offline'
+  ) : listError ? (
+    <span className="settings-late">Could not load files</span>
+  ) : loading || !listing ? (
+    'Loading…'
+  ) : (
+    `${fileCount}${listing.truncated ? '+' : ''} ${fileCount === 1 && !listing.truncated ? 'file' : 'files'}`
+  );
   const useFile = async (file: WorkspaceFileEntry) => {
     if (!onUse || using) return;
     setUsing(file.path);
@@ -201,6 +211,7 @@ export function WorkspaceFiles({
       id="workspace-files-heading"
       title="Files"
       part="files"
+      now={status}
       action={
         <>
           {(all || listError) && (
@@ -213,7 +224,7 @@ export function WorkspaceFiles({
               Refresh files
             </button>
           )}
-          {(listing?.files.length ?? 0) > RECENT && (
+          {fileCount > RECENT && (
             <button
               type="button"
               className="ui-button is-quiet"

@@ -229,6 +229,7 @@ for (const [theme, customAccent, fill] of [
 
     await pickFromMenu(page, 'Settings');
     await page.getByRole('button', { name: /^You and Anima/ }).click();
+    await page.getByRole('tab', { name: 'Look' }).click();
     await openRow(page, 'More about the chat');
     const motion = page.getByRole('switch', { name: 'Keep the orb still' });
     await motion.press('Space');

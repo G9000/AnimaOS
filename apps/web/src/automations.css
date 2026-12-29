@@ -82,6 +82,24 @@
   color: var(--color-ink-2);
   font-size: 13px;
 }
+@media (max-width: 560px) {
+  :root .scenic-shell.friendly-shell .settings-window.settings-view
+    .automations-page :is(.automation-row, .workflow-row) > details > summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+
+    > .sk-row-value {
+      grid-area: 2 / 1;
+      max-width: none;
+      text-align: start;
+    }
+
+    > .ph-icon {
+      grid-area: 1 / 2 / 3;
+    }
+  }
+}
 .automation-history-run [data-outcome='failed'] {
   color: var(--color-danger);
 }

@@ -85,7 +85,7 @@ afterEach(() => {
 describe('this month', () => {
   it('says what it cost, against last month', async () => {
     renderClosed(section());
-    expect(await screen.findByText('$1.23 this month')).toBeVisible();
+    expect(await screen.findByText('$1.23')).toBeVisible();
     expect(screen.getByText(/↓ 50% vs last month/)).toBeVisible();
   });
 
@@ -98,7 +98,7 @@ describe('this month', () => {
   it('compares with nothing when last month has no cost', async () => {
     mockSummaries({ last: 0 });
     renderClosed(section());
-    expect(await screen.findByText('$1.23 this month')).toBeVisible();
+    expect(await screen.findByText('$1.23')).toBeVisible();
     expect(screen.queryByText(/last month/)).toBeNull();
   });
 
@@ -177,7 +177,11 @@ describe('where it went', () => {
       await screen.findByText('Some token counts are missing.'),
     ).toBeVisible();
     expect(screen.getAllByText('4,200 reported').length).toBeGreaterThan(0);
-    expect(screen.getByText('$1.23 + unpriced this month')).toBeVisible();
+    expect(
+      within(row('Where it went')).getByText('$1.23 + unpriced', {
+        selector: '.sk-line > span',
+      }),
+    ).toBeVisible();
     expect(screen.queryByText('Busiest chat')).toBeNull();
     expect(screen.queryByText(/at this pace|vs last month/)).toBeNull();
   });
@@ -201,7 +205,7 @@ describe('where it went', () => {
 
   it('is read only once it is opened', async () => {
     renderClosed(section());
-    await screen.findByText('$1.23 this month');
+    await screen.findByText('$1.23');
     const reads = vi.mocked(daemon.usageSummary).mock.calls.length;
     expect(reads).toBe(2);
     expect(row('Where it went').open).toBe(false);
@@ -286,7 +290,7 @@ describe('where it went', () => {
     );
     render(section());
     expect(await screen.findByText(USAGE_TOO_OLD)).toBeVisible();
-    expect(screen.getByText('This month is not available')).toBeVisible();
+    expect(screen.getByText('Unavailable')).toBeVisible();
     expect(screen.queryByRole('table')).toBeNull();
   });
 });

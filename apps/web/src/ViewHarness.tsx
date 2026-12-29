@@ -23,6 +23,7 @@ import {
 import { AlertIcon } from './components/icons';
 import { CompanionSetup } from './components/onboarding/CompanionSetup';
 import { SettingsPanel } from './components/SettingsPanel';
+import { PersonalSettings } from './components/SettingsNavigation';
 import {
   LearningReviewPanel,
   type LearningReviewApi,
@@ -308,8 +309,9 @@ const listAttachableFiles = async () =>
 /** What the message box suggests on a Settings page. */
 const ASK_ON_PAGE: Partial<Record<string, string>> = {
   memory: 'Add a memory',
-  permissions: 'Ask what it may do',
-  automations: 'Say what to do, and when',
+  permissions: 'Explain rules',
+  automations: 'Plan a routine',
+  work: 'Add a task',
 } satisfies Partial<Record<SettingsPageId, string>>;
 
 export function ViewHarness() {
@@ -2026,7 +2028,7 @@ export function ViewHarness() {
         conversationKey: activeChatKey,
         voiceDisabled: conversationHidden && !settingsShown,
         placeholder: settingsShown
-          ? (ASK_ON_PAGE[route.page] ?? 'Ask for any change')
+          ? (ASK_ON_PAGE[route.page] ?? 'Ask for help')
           : undefined,
         nativeVoice:
           agentId && (!activeSession || activeSession.kind === 'chat')
@@ -2434,20 +2436,27 @@ export function ViewHarness() {
           locked={settingsBusy}
           settings={{
             you: (
-              <>
-                {settingsPage(['profile'])}
-                <ProfileVoice agentName={agent.name} />
-                <AppearancePage>
-                  {workspace?.configured && workspace.workspace && (
-                    <WorkspaceIdentity
-                      workspace={workspace.workspace}
-                      uploadPicture={changeWorkspaceAvatar}
-                      onRenamed={refreshWorkspace}
-                    />
-                  )}
-                </AppearancePage>
-                <NotificationsPage />
-              </>
+              <PersonalSettings
+                section={route.kind === 'page' ? route.section : undefined}
+                navigate={navigate}
+                locked={settingsBusy}
+                panels={{
+                  agent: settingsPage(['profile']),
+                  voice: <ProfileVoice agentName={agent.name} />,
+                  look: (
+                    <AppearancePage>
+                      {workspace?.configured && workspace.workspace && (
+                        <WorkspaceIdentity
+                          workspace={workspace.workspace}
+                          uploadPicture={changeWorkspaceAvatar}
+                          onRenamed={refreshWorkspace}
+                        />
+                      )}
+                    </AppearancePage>
+                  ),
+                  notifications: <NotificationsPage />,
+                }}
+              />
             ),
             memory: (
               <MemoryPage
@@ -2492,10 +2501,10 @@ export function ViewHarness() {
                       busy={settingsBusy || mcpBusy}
                       navigate={navigate}
                     />
-                    <SettingsMore
-                      title="Every tool"
-                      description="The full list, and what this version supports"
-                    >
+                    <SettingsMore title="Every tool" part="capabilities">
+                      <p className="sk-note">
+                        The full list, and what this version supports.
+                      </p>
                       <WorkspaceCapabilities online={connection === 'online'} />
                     </SettingsMore>
                   </>

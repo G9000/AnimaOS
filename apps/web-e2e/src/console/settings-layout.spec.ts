@@ -13,13 +13,16 @@ test('Settings keeps the current page and all of its links reachable on a short 
   await page.goto('/#/system');
   const list = page.locator('.settings-nav-list');
   const system = list.getByRole('button', { name: 'System' });
-  const log = list.getByRole('button', { name: 'Log' });
+  const search = list.getByRole('searchbox', { name: 'Search settings' });
   await expect(system).toBeInViewport({ ratio: 1 });
-  await expect(log).toBeInViewport({ ratio: 1 });
   expect(
     await list.evaluate((el) => el.scrollWidth - el.clientWidth),
   ).toBeLessThanOrEqual(1);
-  await log.press('Enter');
+  await search.fill('log');
+  await expect(
+    list.getByRole('button', { name: 'Activity log System' }),
+  ).toBeInViewport();
+  await search.press('Enter');
   await expect(page.locator('#settings-log > summary')).toBeFocused();
   await expect(page.locator('#settings-log > summary')).toBeInViewport();
   await page.setViewportSize({ width: 320, height: 610 });
@@ -52,6 +55,172 @@ test('Settings search opens the workspace editor and lets Tab reach the name', a
   await expect(
     page.getByRole('textbox', { name: 'Workspace name' }),
   ).toBeFocused();
+});
+
+test('personal tabs follow the keyboard and keep the agent draft until saved', async ({
+  page,
+}) => {
+  const fixture = await installConsoleFixture(page, undefined, {
+    chatSuite: {},
+  });
+  await page.goto('/#/you');
+  const profile = page.getByRole('tab', { name: 'Profile' });
+  await page.locator('#settings-profile > summary').click();
+  const draft = page.getByRole('textbox', { name: 'Name', exact: true });
+  await draft.fill('Unfinished name');
+  await profile.press('ArrowRight');
+  await expect(page).toHaveURL(/#\/you\/voice$/);
+  await expect(page.getByRole('tab', { name: 'Voice' })).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Microphone' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Look' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Look' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Notifications' }).click();
+  await expect(
+    page.getByRole('tabpanel', { name: 'Notifications' }),
+  ).toBeVisible();
+  await profile.click();
+  await expect(draft).toBeVisible();
+  await expect(draft).toHaveValue('Unfinished name');
+  fixture.assertClean();
+});
+
+test('phone search opens the named setting and its tab without a detour', async ({
+  page,
+}) => {
+  const fixture = await installConsoleFixture(page, undefined, {
+    chatSuite: {},
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/#/settings');
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  await search.fill('not a setting');
+  await expect(page.getByText('No matching settings')).toBeVisible();
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await search.fill('voice');
+  await search.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(
+    page.getByRole('button', { name: /^Voice engine/ }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await search.fill('microphone');
+  await search.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Voice' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('heading', { name: 'Microphone' })).toBeFocused();
+  await page.getByRole('button', { name: 'All settings' }).click();
+  await search.fill('accent');
+  await page.getByRole('button', { name: /^Accent/ }).click();
+  await expect(page.getByRole('tab', { name: 'Look' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.locator('#settings-accent > summary')).toBeFocused();
+  await expect(page.locator('#settings-accent')).toHaveAttribute('open', '');
+  fixture.assertClean();
+});
+
+test('search waits for a memory row and leaves focus alone after the user moves on', async ({
+  page,
+}) => {
+  const fixture = await installConsoleFixture(page, undefined, {
+    chatSuite: {},
+  });
+  const core = `**/api/agents/${AGENT}/core-memory`;
+  let pending: (() => void) | undefined;
+  await page.route(core, async (route) => {
+    await new Promise<void>((resolve) => {
+      pending = resolve;
+    });
+    await route.fallback();
+  });
+  await page.goto('/#/system');
+  const search = page.getByRole('searchbox', { name: 'Search settings' });
+  for (const moveAway of [false, true]) {
+    await search.fill('About you');
+    await search.press('Enter');
+    await expect.poll(() => !!pending).toBe(true);
+    await expect(
+      page.getByRole('heading', { name: 'Memory', exact: true }),
+    ).toBeFocused();
+    if (moveAway) await search.click();
+    pending!();
+    pending = undefined;
+    const row = page.locator('#settings-about > summary');
+    await expect(row).toBeVisible();
+    await expect(moveAway ? search : row).toBeFocused();
+    await page
+      .locator('.settings-nav')
+      .getByRole('button', { name: 'System' })
+      .click();
+  }
+  fixture.assertClean();
+});
+
+test('all settings pages keep their rows within the reading column with large type', async ({
+  page,
+}) => {
+  const fixture = await installConsoleFixture(page, undefined, {
+    chatSuite: {},
+  });
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'anima.appearance',
+      JSON.stringify({
+        theme: 'light',
+        textSize: 'large',
+        accent: 'sage',
+        density: 'compact',
+      }),
+    ),
+  );
+  await page.goto('/#/you');
+  const view = page.locator('.settings-view');
+  for (const route of [
+    'you',
+    'you/voice',
+    'you/look',
+    'you/notifications',
+    'memory',
+    'permissions',
+    'connections',
+    'automations',
+    'work',
+    'models',
+    'system',
+  ]) {
+    await page.evaluate((path) => {
+      location.hash = '#/' + path;
+    }, route);
+    const [name, tab] = route.split('/');
+    await expect(view).toHaveAttribute('data-page', name);
+    if (tab)
+      await expect(view.getByRole('tab', { name: tab })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    await expect(view.locator('.sk-card:visible').first()).toBeVisible();
+    for (const width of [320, 390, 768, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 740 });
+      const wide = await view.evaluate((root) =>
+        [
+          root,
+          ...root.querySelectorAll<HTMLElement>(
+            '.settings-window-page, .sk-row, .section-tabs-list',
+          ),
+        ]
+          .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.className),
+      );
+      expect(wide, `${route} at ${width}px`).toEqual([]);
+    }
+  }
+  fixture.assertClean();
 });
 
 test('a phone lists every page with how it stands, and comes back to the list', async ({
@@ -173,6 +342,7 @@ test('the theme pictures fill their choices and stay inside the section', async 
 }) => {
   await installConsoleFixture(page, undefined, { chatSuite: {} });
   await page.goto('/#/you/look');
+  await openRow(page, 'Theme');
   const themes = page.getByRole('radiogroup', { name: 'Theme' });
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -267,10 +437,12 @@ test('a mounted orb follows the owner and system motion choices without a reload
   await expect(reduce).toBeChecked();
   await expect.poll(isMoving).toBe(false);
   const frames = await canvas.getAttribute('data-frames');
+  await openRow(page, 'Accent');
   await page.getByRole('radio', { name: 'Sage' }).check();
   await expect(canvas).not.toHaveAttribute('data-frames', frames!);
   await expect.poll(isMoving).toBe(false);
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openRow(page, 'More about the chat');
   await reduce.click();
   await expect(reduce).not.toBeChecked();
   await expect.poll(isMoving).toBe(false);
@@ -362,7 +534,10 @@ test('a phone opens each page at its top and a link to a part at that part', asy
   await installConsoleFixture(page, undefined, { chatSuite: {} });
   await page.goto('/#/you');
   const view = page.locator('.settings-view');
-  await expect(page.getByRole('region', { name: 'Look' })).toBeAttached();
+  await expect(page.getByRole('tab', { name: 'Profile' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await view.evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });

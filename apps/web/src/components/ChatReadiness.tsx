@@ -52,7 +52,8 @@ export function ChatReadiness({
         id="chat-readiness"
         className="chat-readiness"
         title="Tools for this chat"
-        now="What it can use in the open chat"
+        part="readiness"
+        now={!online ? 'Offline' : busy ? 'Updating…' : 'No direct chat'}
       >
         <p className="sk-note">
           {!online
@@ -145,7 +146,8 @@ function ScopedReadiness({
       id="chat-readiness"
       className="chat-readiness"
       title="Tools for this chat"
-      now="What it can use in the open chat"
+      part="readiness"
+      now={data ? scope : snapshot ? 'Unavailable' : 'Checking…'}
       description={`${agentName} · ${session.title || sessionId}${data ? ' · ' + scope : ''}`}
       action={
         <button

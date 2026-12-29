@@ -3476,7 +3476,7 @@ it('#/logs and #/health show their pages', async () => {
   render(<ViewHarness />);
 
   expect(await screen.findByText('Daemon is listening')).toBeVisible();
-  expect(row('What happened under the hood')).toBeVisible();
+  expect(row('Activity log')).toBeVisible();
 
   window.history.replaceState(null, '', '/#/health');
   act(() => {
@@ -4358,7 +4358,11 @@ it('M43 uncertainty survives Chat and Connectors navigation until explicit read-
   ]);
   vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });
   vi.spyOn(daemon, 'listAgents').mockResolvedValue({ agents: [initial] });
-  vi.spyOn(daemon, 'getAgent').mockResolvedValue({ agent: canonical });
+  vi.spyOn(daemon, 'getAgent').mockImplementation(async () => {
+    // A later background poll reads the same permissions as the explicit refresh.
+    vi.mocked(daemon.listAgents).mockResolvedValue({ agents: [canonical] });
+    return { agent: canonical };
+  });
   vi.spyOn(daemon, 'updateAgent').mockResolvedValue({ agent: canonical });
   vi.mocked(mcpOwnerApi.list).mockResolvedValue([external]);
   vi.spyOn(mcpOwnerApi, 'setGrant').mockRejectedValue({ status: 503 });

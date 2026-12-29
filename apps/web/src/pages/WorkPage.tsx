@@ -1,4 +1,5 @@
 import type { AgentTask, WorkspaceFileEntry } from '@animaos/sdk';
+import { Button } from '@ui-sdk/react/button';
 import { useEffect, useState } from 'react';
 
 import { AgentRunsView } from '../components/AgentRuns';
@@ -9,6 +10,7 @@ import {
   SettingsEmpty,
   SettingsLine,
   SettingsMore,
+  SettingsRows,
   SettingsSection,
 } from '../components/settings/SettingsKit';
 import { WorkspaceFiles } from '../components/WorkspaceFiles';
@@ -47,34 +49,31 @@ export function WorkPage({
 }) {
   return (
     <div className="work-page">
-      <Tasks
-        agent={agent}
-        agents={agents}
-        online={online}
-        onOpenChat={onOpenChat}
-      />
-      <EmailDrafts
-        agentId={agent.id}
-        agentName={agent.name}
-        online={online}
-        epoch={epoch}
-        disabled={disabled}
-      />
-      <WorkspaceFiles online={online} onUse={onUseFile} />
+      <SettingsSection title="In progress">
+        <SettingsRows>
+          <Tasks
+            agent={agent}
+            agents={agents}
+            online={online}
+            onOpenChat={onOpenChat}
+          />
+          <EmailDrafts
+            key={agent.id}
+            agentId={agent.id}
+            agentName={agent.name}
+            online={online}
+            epoch={epoch}
+            disabled={disabled}
+          />
+          <WorkspaceFiles online={online} onUse={onUseFile} />
+        </SettingsRows>
+      </SettingsSection>
       <SettingsSection title="Longer work">
         <SettingsCard>
-          <SettingsMore
-            part="runs"
-            title="Jobs in the background"
-            description="Hand over a piece of work and check the result when it is done"
-          >
+          <SettingsMore part="runs" title="Background jobs" value={agent.name}>
             <AgentRunsView key={agent.id} agentId={agent.id} online={online} />
           </SettingsMore>
-          <SettingsMore
-            part="goals"
-            title="Goals"
-            description="Keeps several jobs together and limits how often they try"
-          >
+          <SettingsMore part="goals" title="Goals" value="Workspace">
             <WorkspaceGoals agents={agents} />
           </SettingsMore>
         </SettingsCard>
@@ -157,20 +156,35 @@ function Tasks({
   const failures = lists.flatMap(([agentId, list]) =>
     typeof list === 'string' ? [{ agentId, message: list }] : [],
   );
+  const status = !online ? (
+    'Offline'
+  ) : !read || stale ? (
+    'Loading…'
+  ) : failures.length ? (
+    <span className="settings-late">
+      Could not load {several ? 'all tasks' : 'tasks'}
+    </span>
+  ) : open.length ? (
+    `${open.length} open`
+  ) : (
+    'None open'
+  );
 
   return (
     <SettingsSection
       title="Tasks"
       part="tasks"
+      now={status}
+      defaultOpen={open.length > 0 || failures.length > 0}
       action={
         failures.length > 0 ? (
-          <button
+          <Button
             type="button"
             className="ui-button is-quiet"
             onClick={() => setRevision((value) => value + 1)}
           >
             Try again
-          </button>
+          </Button>
         ) : undefined
       }
     >
@@ -188,30 +202,29 @@ function Tasks({
           </SettingsEmpty>
         ) : (
           open.length === 0 &&
-          failures.length === 0 && (
-            <SettingsEmpty>
-              No open tasks. Bigger work shows up here while it is being done.
-            </SettingsEmpty>
-          )
+          failures.length === 0 && <SettingsEmpty>No open tasks.</SettingsEmpty>
         )}
         {open.map(({ key, agentId, task }) => (
           <SettingsMore
             key={key}
             eager
             title={task.content}
-            description={`${task.status === 'in_progress' ? 'Working on it' : 'Not started'}${several ? ` · ${nameOf(agentId)}` : ''}`}
+            description={several ? nameOf(agentId) : undefined}
+            value={
+              task.status === 'in_progress' ? 'Working on it' : 'Not started'
+            }
           >
             {task.status === 'in_progress' &&
               task.activeForm &&
               task.activeForm !== task.content && <p>{task.activeForm}</p>}
             <div className="sk-actions">
-              <button
+              <Button
                 type="button"
                 className="ui-button"
                 onClick={() => onOpenChat(agentId)}
               >
                 Open chat
-              </button>
+              </Button>
             </div>
           </SettingsMore>
         ))}
@@ -233,7 +246,7 @@ function Tasks({
         {read && (
           <SettingsMore
             title="Add or change tasks"
-            description={several ? `${agent.name}’s list` : undefined}
+            value={several ? agent.name : undefined}
           >
             <AgentTasksView
               key={agent.id}

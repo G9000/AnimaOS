@@ -1,5 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import { render, row as settingsRow } from '../test/render-open';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { createAgent } from '@ui-sdk/react/agent';
+import { render, renderClosed, row as settingsRow } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DaemonHttpError } from '@animaos/sdk';
@@ -124,6 +125,37 @@ afterEach(() => {
 });
 
 describe('AutomationsPage', () => {
+  it('keeps New reachable from the schedule, and the check-in beside other routines', async () => {
+    const view = fakeView();
+    renderClosed(
+      <AutomationsPage
+        view={view}
+        agentId="agent-main"
+        agentName="Nova"
+        version={0}
+        online
+        telegramConnectorId={null}
+        onShowInChat={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole('region', { name: 'On a schedule' }),
+    ).toHaveAttribute('id', 'settings-schedule');
+    const routines = screen.getByRole('region', { name: 'Other routines' });
+    expect(
+      within(routines).getByRole('switch', { name: 'Check in now and then' }),
+    ).toBeVisible();
+    const ui = createAgent();
+    expect(ui.snapshot().some((item) => item.label === 'New')).toBe(true);
+    await act(async () => {
+      const result = await ui.act({ steps: [{ ref: 'New', action: 'press' }] });
+      expect(result.ok, result.error?.message).toBe(true);
+    });
+    expect(screen.getByRole('form', { name: 'New automation' })).toBeVisible();
+    expect(screen.queryByText(/Nothing yet/)).toBeNull();
+    expectNoAutomationMutation(view);
+  });
+
   it('m76 reviews an interrupted occurrence without running, resuming, or inventing a thread', async () => {
     const user = userEvent.setup();
     vi.mocked(daemon.automationHistory).mockResolvedValue([

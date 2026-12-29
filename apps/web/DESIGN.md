@@ -419,9 +419,9 @@ Fill 100dvh and respect the device safe areas. The top bar holds the agent and i
 
 **Conversation.** Centre the writing area and messages in one column up to 720px wide. Keep 26px between turns, or 16px in compact density. In an empty chat, place a brief greeting above the writing line. Put recent conversations or prompt ideas below it. Once a conversation starts, the composer stays at the bottom. Follow the newest turn through a resize only when the reader was already at the bottom.
 
-Load older messages as the reader approaches the start. Keep the same text in place when the next page arrives. Centre the quiet **Jump to latest** button between the scrollable transcript and the composer at every width. Show it only while the reader is away from the latest message, without covering text or moving the composer.
+Load older messages as the reader approaches the start. Keep the same text in place when the next page arrives. Float a compact **Jump to latest** arrow at the bottom centre of the transcript, just above the composer. Show it only while reading earlier messages. Keep the transcript scrollable on both sides of the button and preserve the height of the reading area when it appears or disappears. Give it a 44px touch target on phones.
 
-**Settings.** Centre one 720px column, the same width as the chat. From 1180px the 176px page list stands beside it. Below that, “All settings” leads back to a list of every page with how each stands now. The message box stays at the bottom of every page, on one line until it is used, and asks about that page. Changing pages starts at the top.
+**Settings.** Centre one 720px column, the same width as the chat. From 1180px the 184px page list stands beside it and scrolls independently when the window is short. Below that, “All settings” leads back to the searchable page list with a current summary for each page. The message box stays at the bottom of every page, on one line until it is used, and asks about that page. Changing pages starts at the top.
 
 **Projects.** Use a single list up to 1040px wide. Show the project name, members and counts in one row. The empty page leads directly to the creation form.
 
@@ -472,11 +472,11 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 
 ### Sections and rows
 
-- Give a section a 14px muted heading and at most one action aligned to the right. Start the list 6px below. Keep sections 32px apart. The [Settings kit](src/components/settings/SettingsKit.tsx) holds the parts and `src/settings-view.css` their spacing.
-- **Every row says how it stands now** and opens for the rest: `SettingsMore` for a row that opens, `SettingsRow` for one with its control beside it, `SettingsLine` for a line inside an opened row. Inside `SettingsRows` a whole section becomes one such row. Put the detail most people never need behind the row, not on another page.
+- Give a section a 14px muted heading and at most one action aligned to the right. Start the list 8px below. Keep sections 26px apart. The [Settings kit](src/components/settings/SettingsKit.tsx) holds the parts and `src/settings-view.css` their spacing.
+- **Keep current values visible.** Place the name on the left and the current value or control on the right. Use `SettingsMore` for a row that opens, `SettingsRow` for one with its control beside it and `SettingsLine` inside an open row. Inside `SettingsRows` a whole section becomes one such row. Keep errors, pending work and required actions visible. Leave open editors intact when background data changes.
 - Group rows with `.sk-card`. Keep names and descriptions together, with a control or compact group of actions at the end. Start with a 60px minimum row and allow it to grow with the content.
 - A row that opens a page has a full-width target and a chevron. A disclosure turns its chevron as it opens. Place additional fields underneath their controlling choice.
-- Service rows show the service’s own logo, its name and its status, and open in place. One that is not connected says Connect instead of showing a chevron. Keep repeated actions such as Grant, Connect, Edit and Forget secondary.
+- Group services under Connected and Available. Use the service’s logo and name, followed by its status or what it connects. Keep warnings visible and put sign-in and management controls inside the row.
 - Lead each **memory row** with 15px text. Keep kind and date on a muted line, and importance, tags and actions inside the row. Place the type and sort selectors side by side.
 - Say a schedule in words, such as “Every Friday at 16:00”. Name the time zone only when it is not the owner’s.
 - Align Save and Discard with the controls they affect. Explain empty lists in one line and provide a first action where appropriate.
@@ -486,7 +486,7 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 - Use compact 3px corners for chips, tags, badges and key hints. Keep literal values in 12px mono and key hints in 11px mono. Keep status words in Geist.
 - Put an error where it happened, with danger text, a faint danger tint, a thin edge and a recovery action when available. Use amber for caution. Use a quiet accent edge for a request that needs the owner.
 - Use [PhosphorIcon](src/components/PhosphorIcon.tsx) for the shared SVG library. The key and computer drawings have compact variants. Give icon-only buttons a name and keep decorative artwork out of the accessibility tree.
-- Settings rows carry no icons. The page list has grey ones, services their logos, and files and drafts their type.
+- Keep ordinary setting names free of icons. Give the profile its avatar, services their logos, and files and drafts their type. Use grey icons in the page list and the accent for the selected page.
 - Use icons to distinguish tool groups, access levels, file types and actions. Keep repeated decisions such as Allow, Ask and Block in text.
 - Use the microphone for recording, the speaker for reading aloud, Play for a voice preview and Stop when playback or recording ends on press. Keep keyboard focus on the same control. The [voice artwork](../../design/phosphor/artwork/voice.png) is still at rest. During recording the level meter follows the microphone.
 - Set the lowercase lettering on its own. Use the real agent name or thread title when it differs from the default, and preserve the owner’s avatar.
@@ -494,7 +494,8 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 ### Navigation
 
 - **Settings has eight pages:** You and the agent, Memory, Permissions, Connections, Automations and Work, then Model and skills and System under Advanced. The [page list](src/lib/settings-pages.ts) is the one place that names them. Add to a page before adding a page. Older addresses open the part that took their place ([hash-route.ts](src/lib/hash-route.ts)).
-- The page list uses muted icons, a subtle fill for the current page and `aria-current="page"`, and lists the current page’s parts under it. A page is about the open agent; a section that is not says “For all agents”.
+- Keep destinations in the same order under Personal, Workspace and Advanced. Mark the current page with a quiet fill and `aria-current="page"`. Search settings opens the matching page, tab and row. Preserve its address and move keyboard focus to it. Label shared choices “For all agents”.
+- **You and the agent** has Profile, Voice, Look and Notifications tabs. Keep profile drafts across tab changes and release microphone resources when leaving Voice. Separate instructions from identity. Keep reset and delete under Manage agent with explicit confirmation.
 - **Manage agents** opens a searchable list. Keep agents at the same level, mark the current one and show the model, access, activity and chat action together. New agent opens the existing setup flow.
 - Name the back button for the destination.
 - **One agent menu** leads everywhere: the main chat, up to three recent chats with See all, Projects, Memory, Settings and the other agents with New agent. Mark the open place with `aria-current="page"`. Say what another agent is doing only when it is offline, working, stopped or needs attention.

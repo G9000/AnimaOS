@@ -22,7 +22,6 @@ import {
   SettingsCard,
   SettingsChoice,
   SettingsRow,
-  SettingsRows,
   SettingsSection,
 } from './SettingsKit';
 
@@ -605,7 +604,7 @@ export function CustomToolGrants({
       group.tools.filter((name) => !restricted.has(name)),
     );
     return (
-      <SettingsRows>
+      <>
         <SettingsSection
           title="Built-in tools"
           part="tools"
@@ -616,11 +615,12 @@ export function CustomToolGrants({
         </SettingsSection>
         <SettingsSection
           title="Specific permissions"
-          now="One tool at a time, for fine control"
+          part="specific"
+          description="Change access to one tool at a time."
         >
           {specific}
         </SettingsSection>
-      </SettingsRows>
+      </>
     );
   }
   return (

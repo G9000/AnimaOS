@@ -8,7 +8,6 @@ import {
   SettingsLine,
   SettingsMore,
   SettingsRow,
-  SettingsRows,
   SettingsSection,
 } from '../components/settings/SettingsKit';
 import { CostSection } from '../components/usage/CostSection';
@@ -55,13 +54,12 @@ export function SystemPage({
   return (
     <div className="system-page">
       <Health online={online} epoch={epoch} />
-      <CostSection agents={agents} online={online} epoch={epoch} />
       <SettingsSection title="Where it runs" part="runs">
         <SettingsCard>
           <SettingsMore
             eager
             title={`${agent.name} lives on`}
-            description="This computer"
+            value="This computer"
           >
             <p>
               Your workspace, memory and skills live here. Telegram and Discord
@@ -89,7 +87,7 @@ export function SystemPage({
           <SettingsMore
             eager
             title="Commands run"
-            description={configured?.rootPath ?? 'In your workspace folder'}
+            value={configured?.rootPath ?? 'In your workspace folder'}
           >
             <p>
               Commands and file changes from {agent.name} and its helpers run in
@@ -105,9 +103,14 @@ export function SystemPage({
             )}
           </SettingsMore>
           <AnimaAppCard />
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Diagnostics">
+        <SettingsCard>
           <SettingsMore
             title="From a terminal"
-            description="The anima command does the same things"
+            part="terminal"
+            value={<code>anima</code>}
           >
             {COMMANDS.map(({ command, note }) => (
               <SettingsLine key={command} label={<code>{command}</code>}>
@@ -115,26 +118,19 @@ export function SystemPage({
               </SettingsLine>
             ))}
           </SettingsMore>
-        </SettingsCard>
-        <SettingsRows>
-          <MemorySearchStatus
-            agentId={agent.id}
-            online={online}
-            epoch={epoch}
-          />
-        </SettingsRows>
-      </SettingsSection>
-      <SettingsSection title="Log">
-        <SettingsCard>
-          <SettingsMore
-            part="log"
-            title="What happened under the hood"
-            description="Every step the program takes, as it happens"
-          >
+          <SettingsMore title="Memory search" part="memory-search">
+            <MemorySearchStatus
+              agentId={agent.id}
+              online={online}
+              epoch={epoch}
+            />
+          </SettingsMore>
+          <SettingsMore part="log" title="Activity log">
             <LogsPage online={online} />
           </SettingsMore>
         </SettingsCard>
       </SettingsSection>
+      <CostSection agents={agents} online={online} epoch={epoch} />
     </div>
   );
 }
@@ -198,10 +194,7 @@ function Health({ online, epoch }: { online: boolean; epoch: number }) {
           <SettingsRow title={<span role="status">{HEALTH_LOADING}</span>} />
         ) : (
           <>
-            {wrong.length === 0 ? (
-              <SettingsRow title="Everything works" />
-            ) : (
-              wrong.map((card) => (
+            {wrong.map((card) => (
                 <SettingsRow
                   key={card.id}
                   title={card.title}
@@ -218,13 +211,13 @@ function Health({ online, epoch }: { online: boolean; epoch: number }) {
                     ) : undefined
                   }
                 />
-              ))
-            )}
+              ))}
             <SettingsMore
               eager
               title="What was checked"
-              description={`Version ${view.status.version}`}
+              value={wrong.length === 0 ? 'Everything works' : 'Needs attention'}
             >
+              <p className="sk-note">Version {view.status.version}</p>
               {cards.map((card) => (
                 <SettingsLine
                   key={card.id}

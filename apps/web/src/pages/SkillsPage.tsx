@@ -77,11 +77,10 @@ export function SkillsPage({
   // Task reviews belong to the companion, so they show even when the
   // skills folder cannot be read.
   const learningRow = learning && (
-    <SettingsMore
-      part="learning"
-      title="How it learns"
-      description="Looks back after a task for something worth keeping"
-    >
+    <SettingsMore part="learning" title="How it learns">
+      <p className="sk-note">
+        After a task, the agent checks for useful lessons to keep.
+      </p>
       {learning}
     </SettingsMore>
   );
@@ -355,7 +354,7 @@ export function SkillsPage({
       <SettingsCard>
         {view.loaded && view.skills.length === 0 && (
           <SettingsEmpty>
-            No skills yet. A skill is how it does one kind of task your way.
+            No skills yet. Create a skill or import one below.
           </SettingsEmpty>
         )}
         {view.skills.map((skill) => {
@@ -458,8 +457,10 @@ export function SkillsPage({
       <SettingsCard>
         <SettingsMore
           title="Import a skill"
-          description="A SKILL.md file or a skill folder. It waits for your OK"
+          part="import"
+          value="SKILL.md or folder"
         >
+          <p className="sk-note">You can review the skill before adding it.</p>
           <div className="sk-actions">
             <label className="ui-button skills-import">
               Import SKILL.md
@@ -499,7 +500,7 @@ export function SkillsPage({
         {maintenance.length > 0 && (
           <SettingsMore
             title="Tidy up learned skills"
-            description={`${maintenance.length} ${maintenance.length === 1 ? 'is' : 'are'} unused or alike`}
+            value={`${maintenance.length} unused or alike`}
           >
             {maintenance.map(({ skill, stale, match, identical }) => (
               <SettingsLine
@@ -541,10 +542,7 @@ export function SkillsPage({
         )}
         {learningRow}
         {view.decided.length > 0 && (
-          <SettingsMore
-            title="Recently decided"
-            description="Skills you kept or did not keep"
-          >
+          <SettingsMore title="Recently decided" value={view.decided.length}>
             {view.decided.map((draft) => (
               <SettingsLine
                 key={draft.id}

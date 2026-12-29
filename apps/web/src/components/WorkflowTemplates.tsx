@@ -32,6 +32,8 @@ type Command =
   | { type: 'run'; slug: string; input: WorkflowTemplateRunInput }
   | { type: 'delete'; slug: string; input: { revision: number } };
 
+export type TemplateSummary = number | 'needs-review' | null;
+
 function restore(key: string): Command | null {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
@@ -91,6 +93,7 @@ export function WorkflowTemplates({
   online,
   workflows = [],
   onRun,
+  onSummary,
   refreshKey,
   empty = false,
 }: {
@@ -98,6 +101,7 @@ export function WorkflowTemplates({
   online: boolean;
   workflows?: readonly WorkflowRun[];
   onRun?: () => void;
+  onSummary?: (summary: TemplateSummary) => void;
   refreshKey?: string | number;
   /** Nothing else is in the card, so an empty list says so. */
   empty?: boolean;
@@ -111,6 +115,11 @@ export function WorkflowTemplates({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const summary =
+    error || (pending && !busy) ? 'needs-review' : (templates?.length ?? null);
+  useEffect(() => {
+    onSummary?.(summary);
+  }, [onSummary, summary]);
   const epoch = useRef(0);
   const busyRef = useRef(false);
   const invalidateEpoch = useCallback(() => {

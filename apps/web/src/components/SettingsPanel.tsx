@@ -30,6 +30,8 @@ import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 import { ChatGptConnection } from './ChatGptConnection';
 import { ChatGptModelSelect } from './ChatGptModelSelect';
 import { AgentFilesPanel } from './AgentFilesPanel';
+import { AgentAvatar } from './AgentAvatar';
+import { pixelOrb } from './PixelArt';
 import { AgentPicture } from './AgentPicture';
 import { TaskRegressionPanel } from './task-regressions/TaskRegressionPanel';
 import { PersonalityEditor } from './personality/PersonalityEditor';
@@ -377,11 +379,23 @@ export function SettingsPanel({
   return (
     <div className="settings-form" aria-busy={controlsDisabled}>
       {shows('profile') && (
-        <SettingsSection title={agent.name} part="agent">
-          <SettingsRows>
+        <div id="settings-agent">
+          <SettingsRows label="Profile">
             <SettingsMore
-              title="Name and picture"
-              description={agent.name}
+              className="settings-profile"
+              headingId="settings-profile-name"
+              part="profile"
+              title={agent.name}
+              description={isMainAgent ? 'Main agent' : 'Helper agent'}
+              icon={
+                <AgentAvatar
+                  id={agent.id}
+                  name={agent.name}
+                  size={36}
+                  fallback={pixelOrb}
+                />
+              }
+              cue="Edit profile"
               eager
             >
               <SettingsLine as="label" label="Name">
@@ -412,13 +426,12 @@ export function SettingsPanel({
             </SettingsMore>
             {isMainAgent ? (
               <SettingsMore
-                title="What it calls you"
-                description={
-                  ownerName.trim() || "It doesn't know your name yet"
-                }
+                title="Your name"
+                part="owner"
+                value={ownerName.trim() || 'Not set'}
                 eager
               >
-                <SettingsLine as="label" label="Your name">
+                <SettingsLine as="label" label={`What ${agent.name} calls you`}>
                   <input
                     id="settings-owner-name"
                     aria-label="Calls you"
@@ -434,7 +447,8 @@ export function SettingsPanel({
             ) : (
               <SettingsMore
                 title="What it is for"
-                description={bio.trim() || 'Not set'}
+                part="purpose"
+                value={bio.trim() || 'Not set'}
                 eager
               >
                 <textarea
@@ -475,110 +489,123 @@ export function SettingsPanel({
                 }
               />
             )}
-            <SettingsMore
-              title="In its own words"
-              description={`What ${agent.name} reads before every reply`}
-              part="personality"
-            >
-              <PersonalityEditor
-                key={agent.id + '-soul'}
-                agentId={agent.id}
-                disabled={controlsDisabled}
-              />
-            </SettingsMore>
-            <SettingsMore
-              title="Project rules"
-              description={`AGENTS.md and other files in your folder that ${agent.name} also follows`}
-              part="rules"
-            >
-              <AgentFilesPanel agentId={agent.id} />
-            </SettingsMore>
-            <SettingsMore
-              title="Shared context"
-              description="What it may read from your M.O.T.H.E.R garden"
-              part="context"
-            >
-              <WorkspaceContextPanel
-                agentId={agent.id}
-                disabled={controlsDisabled}
-              />
-            </SettingsMore>
-            {dangerActions.length > 0 && (
+          </SettingsRows>
+          <SettingsSection title="Instructions">
+            <SettingsRows>
               <SettingsMore
-                title={isMainAgent ? 'Start over or delete' : 'Delete'}
-                description={
-                  resetting ? 'Working…' : 'Asks you before anything is removed'
-                }
-                part="delete"
-                eager
+                title="Personal instructions"
+                value="SOUL.md"
+                part="personality"
               >
-                {dangerActions.map((action) => (
-                  <SettingsLine
-                    key={action.id}
-                    label={
-                      <span id={`settings-${action.id}`}>{action.title}</span>
+                <p className="sk-note">
+                  What {agent.name} reads before every reply.
+                </p>
+                <PersonalityEditor
+                  key={agent.id + '-soul'}
+                  agentId={agent.id}
+                  disabled={controlsDisabled}
+                />
+              </SettingsMore>
+              <SettingsMore
+                title="Project rules"
+                value="AGENTS.md"
+                part="rules"
+              >
+                <AgentFilesPanel agentId={agent.id} />
+              </SettingsMore>
+              <SettingsMore
+                title="Shared context"
+                value="M.O.T.H.E.R"
+                part="context"
+              >
+                <WorkspaceContextPanel
+                  agentId={agent.id}
+                  disabled={controlsDisabled}
+                />
+              </SettingsMore>
+            </SettingsRows>
+          </SettingsSection>
+          {dangerActions.length > 0 && (
+            <SettingsMore
+              title="Manage agent"
+              className="settings-manage"
+              value={resetting ? 'Working…' : undefined}
+              onOpenChange={(open) => {
+                if (!open) setConfirmDanger(null);
+              }}
+              part="delete"
+              eager
+            >
+              {dangerActions.map((action) => (
+                <SettingsLine
+                  key={action.id}
+                  label={
+                    <span
+                      id={action.id === 'reset' ? 'settings-reset' : undefined}
+                    >
+                      {action.title}
+                    </span>
+                  }
+                  description={action.help}
+                >
+                  <button
+                    type="button"
+                    className="ui-button"
+                    onClick={() => setConfirmDanger(action.id)}
+                    aria-describedby={
+                      resetError ? 'settings-reset-error' : undefined
                     }
-                    description={action.help}
+                    disabled={resetting || saving}
                   >
+                    {resetting &&
+                    (lastDanger ?? dangerActions[0].id) === action.id
+                      ? 'Working…'
+                      : action.open}
+                  </button>
+                </SettingsLine>
+              ))}
+              {confirming && (
+                <div
+                  className="sk-need settings-danger-confirm"
+                  role="alertdialog"
+                  aria-labelledby="settings-danger-confirm-title"
+                  aria-describedby="settings-danger-confirm-copy"
+                >
+                  <div>
+                    <strong id="settings-danger-confirm-title">
+                      {confirming.confirmTitle}
+                    </strong>
+                    <p id="settings-danger-confirm-copy">
+                      {confirming.confirmCopy}
+                    </p>
+                  </div>
+                  <div className="sk-actions">
+                    <button
+                      type="button"
+                      className="ui-button is-primary"
+                      disabled={resetting || saving}
+                      onClick={() => {
+                        setConfirmDanger(null);
+                        setLastDanger(confirming.id);
+                        confirming.run();
+                      }}
+                    >
+                      {confirming.confirm}
+                    </button>
                     <button
                       type="button"
                       className="ui-button"
-                      onClick={() => setConfirmDanger(action.id)}
-                      aria-describedby={
-                        resetError ? 'settings-reset-error' : undefined
-                      }
-                      disabled={resetting || saving}
+                      onClick={() => setConfirmDanger(null)}
+                      disabled={resetting}
                     >
-                      {resetting &&
-                      (lastDanger ?? dangerActions[0].id) === action.id
-                        ? 'Working…'
-                        : action.open}
+                      Cancel
                     </button>
-                  </SettingsLine>
-                ))}
-                {confirming && (
-                  <div
-                    className="sk-need settings-danger-confirm"
-                    role="alertdialog"
-                    aria-labelledby="settings-danger-confirm-title"
-                    aria-describedby="settings-danger-confirm-copy"
-                  >
-                    <div>
-                      <strong id="settings-danger-confirm-title">
-                        {confirming.confirmTitle}
-                      </strong>
-                      <p id="settings-danger-confirm-copy">
-                        {confirming.confirmCopy}
-                      </p>
-                    </div>
-                    <div className="sk-actions">
-                      <button
-                        type="button"
-                        className="ui-button is-primary"
-                        disabled={resetting || saving}
-                        onClick={() => {
-                          setConfirmDanger(null);
-                          setLastDanger(confirming.id);
-                          confirming.run();
-                        }}
-                      >
-                        {confirming.confirm}
-                      </button>
-                      <button
-                        type="button"
-                        className="ui-button"
-                        onClick={() => setConfirmDanger(null)}
-                        disabled={resetting}
-                      >
-                        Cancel
-                      </button>
-                    </div>
                   </div>
-                )}
-              </SettingsMore>
-            )}
-          </SettingsRows>
-        </SettingsSection>
+                </div>
+              )}
+            </SettingsMore>
+          )}
+        </div>
       )}
 
       {shows('model') && (
@@ -586,7 +613,8 @@ export function SettingsPanel({
           <SettingsRows>
             <SettingsMore
               title="Main model"
-              description={
+              part="primary"
+              value={
                 <span data-testid="main-model">
                   {[
                     (model === '__custom__' ? customModel : model).trim() ||
@@ -739,9 +767,11 @@ export function SettingsPanel({
               // Another agent starts closed, without reading its setup.
               key={'tests:' + agent.id}
               title="Try changes on sample tasks"
-              description="Compare two models or instructions before you switch"
               part="tests"
             >
+              <p className="sk-note">
+                Compare two models or instructions before you switch.
+              </p>
               <TaskRegressionPanel
                 agentId={agent.id}
                 disabled={controlsDisabled}
@@ -753,17 +783,7 @@ export function SettingsPanel({
       )}
 
       {shows('access') && (
-        <SettingsSection
-          id="settings-access"
-          className="settings-access-section"
-          title={isMainAgent ? 'Permission mode' : 'Access level'}
-          part="access"
-          description={
-            isMainAgent
-              ? `Choose what ${agent.name} can do and when it asks. Blocked commands and system restrictions still apply.`
-              : `Which tools ${agent.name} has. It still follows your main agent’s approval rules.`
-          }
-        >
+        <SettingsSection title="Access" className="settings-access-section">
           {agent.toolNames.some((toolName) =>
             /^mcp_[0-9a-f]{32}_[0-9a-f]{16}$/.test(toolName),
           ) && (
@@ -774,202 +794,238 @@ export function SettingsPanel({
             </p>
           )}
           <fieldset disabled={controlsDisabled} className="sk-fieldset">
-            {isMainAgent ? (
-              <>
-                {/* An agent can neither see nor set what it may do itself. */}
-                <div
-                  role="radiogroup"
-                  aria-label="Permission mode"
-                  data-agent-hidden
-                >
-                  <SettingsCard className="settings-access-options">
-                    {PERMISSION_MODES.map(({ value, label, summary }) => (
-                      <label
-                        key={value}
-                        className={`sk-row sk-choice settings-access-option${permissionMode === value ? ' is-selected' : ''}`}
-                      >
-                        <div className="sk-row-main">
-                          <span className="sk-row-text">
-                            <PhosphorIcon
-                              name={PERMISSION_ICONS[value]}
-                              size={16}
-                            />
-                            <span className="sk-row-title">{label}</span>
-                            <span className="sk-row-desc">{summary}</span>
-                          </span>
-                          {value === DEFAULT_PERMISSION_MODE && (
-                            <span className="sk-badge is-accent">
-                              Recommended
-                            </span>
-                          )}
-                          {permissionMode === null && value === 'custom' && (
-                            <span className="sk-badge">Legacy settings</span>
-                          )}
-                          <input
-                            type="radio"
-                            name="settings-access"
-                            value={value}
-                            checked={permissionMode === value}
-                            onChange={() => setPermissionMode(value)}
-                          />
-                        </div>
-                      </label>
-                    ))}
-                  </SettingsCard>
-                </div>
-                {permissionMode === 'full_access' && (
-                  <p className="sk-note">
-                    Programs can read and change files outside the workspace.
-                    Choose this only for an agent you trust.
-                  </p>
-                )}
-                {editingTools && (
-                  <>
-                    {permissionMode === null ? (
-                      <p className="sk-note">
-                        This agent keeps its existing tools and approval rules.
-                        Select Custom to review approvals and activate granted
-                        programs.
-                      </p>
-                    ) : (
-                      <CustomCommandNotice
-                        tools={customTools}
-                        policy={customPolicy}
-                      />
-                    )}
-                    <SettingsCard>
-                      <SettingsRow
-                        className="settings-custom-access"
-                        icon="sliders"
-                        title={`${customTools.length} tools configured`}
-                      >
-                        <details className="sk-disclosure">
-                          <summary>Show the tools</summary>
-                          {customTools.length === 0 ? (
-                            <p className="sk-note">No tools configured</p>
-                          ) : (
-                            <div className="access-tool-groups">
-                              {groupToolNames(customTools).map((group) => (
-                                <div
-                                  key={group.label}
-                                  className="access-tool-group"
-                                >
-                                  <span className="access-tool-group-label">
-                                    {group.label}
-                                  </span>
-                                  <ul
-                                    className="access-tool-chips"
-                                    aria-label={group.label}
-                                  >
-                                    {group.tools.map((toolName, index) => (
-                                      <li
-                                        key={`${toolName}-${index}`}
-                                        className="access-tool-chip"
-                                      >
-                                        {toolName}
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </details>
-                      </SettingsRow>
-                    </SettingsCard>
-                    {permissionMode === 'custom' &&
-                      (customPolicy && approvalPolicy ? (
-                        <CustomApprovalRules
-                          policy={customPolicy}
-                          onChange={(klass, action) =>
-                            setDraftPolicy((current) => {
-                              const next = { ...current };
-                              if (action === approvalPolicy[klass])
-                                delete next[klass];
-                              else next[klass] = action;
-                              return next;
-                            })
-                          }
-                        />
-                      ) : (
-                        <p className="sk-note">
-                          The current approval rules will be kept.
-                        </p>
-                      ))}
-                  </>
-                )}
-
-                {permissionMode !== null && permissionMode !== 'read_only' && (
-                  <p className="sk-note">
-                    <a className="sk-link" href="#/system/runs">
-                      See where commands run
-                    </a>
-                  </p>
-                )}
-              </>
-            ) : (
-              <SettingsCard className="settings-access-options">
-                {ACCESS_ORDER.map((profileName) => {
-                  const profile = ACCESS_PROFILE_COPY[profileName];
-                  const inputId = `settings-helper-access-${profileName}`;
-                  return (
-                    <label
-                      key={profileName}
-                      htmlFor={inputId}
-                      className={`sk-row sk-choice settings-access-option${accessSelection === profileName ? ' is-selected' : ''}`}
-                    >
-                      <div className="sk-row-main">
-                        <span className="sk-row-text">
-                          <PhosphorIcon name={profile.icon} size={16} />
-                          <span className="sk-row-title">{profile.label}</span>
-                          <span className="sk-row-desc">{profile.summary}</span>
-                        </span>
-                        {profile.helperKicker && (
-                          <span
-                            className={`sk-badge${profileName === 'collaborate' ? ' is-accent' : ''}`}
-                          >
-                            {profile.helperKicker}
-                          </span>
-                        )}
-                        <input
-                          id={inputId}
-                          type="radio"
-                          name="settings-helper-access"
-                          value={profileName}
-                          checked={accessSelection === profileName}
-                          onChange={() =>
-                            setCustomTools(
-                              helperToolsForProfile(profileName, customTools),
-                            )
-                          }
-                        />
-                      </div>
-                    </label>
-                  );
-                })}
-              </SettingsCard>
-            )}
-            {(!isMainAgent || editingTools || permissionMode === savedMode) && (
-              <CustomToolGrants
-                tools={customTools}
-                mode={permissionMode}
-                execution={customPolicy?.exec}
-                onChange={(tools) => {
-                  setCustomTools(tools);
-                  if (isMainAgent && permissionMode !== null)
-                    setPermissionMode('custom');
-                }}
-                helper={agent.workspaceRole === 'helper'}
-                rows
-                note={
-                  isMainAgent && permissionMode === null
-                    ? 'Tool changes keep this agent’s existing command restrictions. Choose a mode above to change them.'
-                    : isMainAgent && permissionMode !== 'custom'
-                      ? `Changing a tool switches ${agent.name} to Custom and keeps the current approval rules.`
-                      : 'Turn built-in tools on or off. Existing approval rules still apply.'
+            <SettingsRows>
+              <SettingsSection
+                title={isMainAgent ? 'Permission mode' : 'Access level'}
+                part="access"
+                now={
+                  <span data-agent-hidden>
+                    {isMainAgent
+                      ? (PERMISSION_MODES.find(
+                          (mode) => mode.value === permissionMode,
+                        )?.label ?? 'Legacy settings')
+                      : accessSelection && accessSelection !== 'custom'
+                        ? ACCESS_PROFILE_COPY[accessSelection].label
+                        : 'Custom'}
+                  </span>
                 }
-              />
-            )}
+                description={
+                  isMainAgent
+                    ? `Choose what ${agent.name} can do and when it asks. Blocked commands and system restrictions still apply.`
+                    : `Which tools ${agent.name} has. It still follows your main agent’s approval rules.`
+                }
+              >
+                {isMainAgent ? (
+                  <>
+                    {/* An agent can neither see nor set what it may do itself. */}
+                    <div
+                      role="radiogroup"
+                      aria-label="Permission mode"
+                      data-agent-hidden
+                    >
+                      <SettingsCard className="settings-access-options">
+                        {PERMISSION_MODES.map(({ value, label, summary }) => (
+                          <label
+                            key={value}
+                            className={`sk-row sk-choice settings-access-option${permissionMode === value ? ' is-selected' : ''}`}
+                          >
+                            <div className="sk-row-main">
+                              <span className="sk-row-text">
+                                <PhosphorIcon
+                                  name={PERMISSION_ICONS[value]}
+                                  size={16}
+                                />
+                                <span className="sk-row-title">{label}</span>
+                                <span className="sk-row-desc">{summary}</span>
+                              </span>
+                              {value === DEFAULT_PERMISSION_MODE && (
+                                <span className="sk-badge is-accent">
+                                  Recommended
+                                </span>
+                              )}
+                              {permissionMode === null &&
+                                value === 'custom' && (
+                                  <span className="sk-badge">
+                                    Legacy settings
+                                  </span>
+                                )}
+                              <input
+                                type="radio"
+                                name="settings-access"
+                                value={value}
+                                checked={permissionMode === value}
+                                onChange={() => setPermissionMode(value)}
+                              />
+                            </div>
+                          </label>
+                        ))}
+                      </SettingsCard>
+                    </div>
+                    {permissionMode === 'full_access' && (
+                      <p className="sk-note">
+                        Programs can read and change files outside the
+                        workspace. Choose this only for an agent you trust.
+                      </p>
+                    )}
+                    {editingTools && (
+                      <>
+                        {permissionMode === null ? (
+                          <p className="sk-note">
+                            This agent keeps its existing tools and approval
+                            rules. Select Custom to review approvals and
+                            activate granted programs.
+                          </p>
+                        ) : (
+                          <CustomCommandNotice
+                            tools={customTools}
+                            policy={customPolicy}
+                          />
+                        )}
+                        <SettingsCard>
+                          <SettingsRow
+                            className="settings-custom-access"
+                            icon="sliders"
+                            title={`${customTools.length} tools configured`}
+                          >
+                            <details className="sk-disclosure">
+                              <summary>Show the tools</summary>
+                              {customTools.length === 0 ? (
+                                <p className="sk-note">No tools configured</p>
+                              ) : (
+                                <div className="access-tool-groups">
+                                  {groupToolNames(customTools).map((group) => (
+                                    <div
+                                      key={group.label}
+                                      className="access-tool-group"
+                                    >
+                                      <span className="access-tool-group-label">
+                                        {group.label}
+                                      </span>
+                                      <ul
+                                        className="access-tool-chips"
+                                        aria-label={group.label}
+                                      >
+                                        {group.tools.map((toolName, index) => (
+                                          <li
+                                            key={`${toolName}-${index}`}
+                                            className="access-tool-chip"
+                                          >
+                                            {toolName}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </details>
+                          </SettingsRow>
+                        </SettingsCard>
+                        {permissionMode === 'custom' &&
+                          (customPolicy && approvalPolicy ? (
+                            <CustomApprovalRules
+                              policy={customPolicy}
+                              onChange={(klass, action) =>
+                                setDraftPolicy((current) => {
+                                  const next = { ...current };
+                                  if (action === approvalPolicy[klass])
+                                    delete next[klass];
+                                  else next[klass] = action;
+                                  return next;
+                                })
+                              }
+                            />
+                          ) : (
+                            <p className="sk-note">
+                              The current approval rules will be kept.
+                            </p>
+                          ))}
+                      </>
+                    )}
+
+                    {permissionMode !== null &&
+                      permissionMode !== 'read_only' && (
+                        <p className="sk-note">
+                          <a className="sk-link" href="#/system/runs">
+                            See where commands run
+                          </a>
+                        </p>
+                      )}
+                  </>
+                ) : (
+                  <SettingsCard className="settings-access-options">
+                    {ACCESS_ORDER.map((profileName) => {
+                      const profile = ACCESS_PROFILE_COPY[profileName];
+                      const inputId = `settings-helper-access-${profileName}`;
+                      return (
+                        <label
+                          key={profileName}
+                          htmlFor={inputId}
+                          className={`sk-row sk-choice settings-access-option${accessSelection === profileName ? ' is-selected' : ''}`}
+                        >
+                          <div className="sk-row-main">
+                            <span className="sk-row-text">
+                              <PhosphorIcon name={profile.icon} size={16} />
+                              <span className="sk-row-title">
+                                {profile.label}
+                              </span>
+                              <span className="sk-row-desc">
+                                {profile.summary}
+                              </span>
+                            </span>
+                            {profile.helperKicker && (
+                              <span
+                                className={`sk-badge${profileName === 'collaborate' ? ' is-accent' : ''}`}
+                              >
+                                {profile.helperKicker}
+                              </span>
+                            )}
+                            <input
+                              id={inputId}
+                              type="radio"
+                              name="settings-helper-access"
+                              value={profileName}
+                              checked={accessSelection === profileName}
+                              onChange={() =>
+                                setCustomTools(
+                                  helperToolsForProfile(
+                                    profileName,
+                                    customTools,
+                                  ),
+                                )
+                              }
+                            />
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </SettingsCard>
+                )}
+              </SettingsSection>
+              {(!isMainAgent ||
+                editingTools ||
+                permissionMode === savedMode) && (
+                <CustomToolGrants
+                  tools={customTools}
+                  mode={permissionMode}
+                  execution={customPolicy?.exec}
+                  onChange={(tools) => {
+                    setCustomTools(tools);
+                    if (isMainAgent && permissionMode !== null)
+                      setPermissionMode('custom');
+                  }}
+                  helper={agent.workspaceRole === 'helper'}
+                  rows
+                  note={
+                    isMainAgent && permissionMode === null
+                      ? 'Tool changes keep this agent’s existing command restrictions. Choose a mode above to change them.'
+                      : isMainAgent && permissionMode !== 'custom'
+                        ? `Changing a tool switches ${agent.name} to Custom and keeps the current approval rules.`
+                        : 'Turn built-in tools on or off. Existing approval rules still apply.'
+                  }
+                />
+              )}
+            </SettingsRows>
           </fieldset>
         </SettingsSection>
       )}
