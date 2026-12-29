@@ -76,6 +76,26 @@ pub struct ModelChoice {
 }
 
 impl AgentConfig {
+    /// Copy only the selected request schemas, leaving the execution catalog in place.
+    pub(crate) fn clone_with_tools(&self, tools: Vec<ToolDescriptor>) -> Self {
+        Self {
+            name: self.name.clone(),
+            model: self.model.clone(),
+            bio: self.bio.clone(),
+            lore: self.lore.clone(),
+            knowledge: self.knowledge.clone(),
+            topics: self.topics.clone(),
+            adjectives: self.adjectives.clone(),
+            style: self.style.clone(),
+            provider: self.provider.clone(),
+            system: self.system.clone(),
+            tools: Some(tools),
+            plugins: self.plugins.clone(),
+            settings: self.settings.clone(),
+            fallbacks: self.fallbacks.clone(),
+        }
+    }
+
     /// Complete legacy personality document; knowledge and runtime context stay separate.
     pub fn legacy_personality(&self) -> String {
         let (mut before_knowledge, after_knowledge) = self.legacy_personality_parts();

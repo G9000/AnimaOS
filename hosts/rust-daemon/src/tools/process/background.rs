@@ -474,7 +474,7 @@ fn start_background_process_watching(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env_clear()
-        .envs(shell_env());
+        .envs(shell_env(&executable));
     let containment = custody.containment();
 
     let runtime = process_runtime();

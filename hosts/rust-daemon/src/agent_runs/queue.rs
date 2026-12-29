@@ -1311,7 +1311,7 @@ impl AgentRunCoordinator {
                         }
                         None => coordinator.run_accepted(request, run_id).await,
                     };
-                    result.map(|_| ()).map_err(|error| {
+                    result.map_err(|error| {
                         if super::shutdown::is_shutting_down(&error) {
                             QueuedStartError::ShuttingDown
                         } else {
@@ -1351,7 +1351,6 @@ impl AgentRunCoordinator {
                     coordinator
                         .run_accepted(request, run_id)
                         .await
-                        .map(|_| ())
                         .map_err(|error| {
                             if super::shutdown::is_shutting_down(&error) {
                                 QueuedStartError::ShuttingDown

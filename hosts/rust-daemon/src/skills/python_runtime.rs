@@ -28,7 +28,10 @@ pub(super) const OPERATION_MARKER: &str = "operation.active";
 static ACTIVE: OnceLock<Mutex<HashMap<PathBuf, usize>>> = OnceLock::new();
 static QUARANTINED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
 // Captured from the operator's daemon environment, never from a model request.
-pub(super) static OPERATOR_TOOL_PATH: OnceLock<std::ffi::OsString> = OnceLock::new();
+pub(super) fn operator_tool_path() -> &'static std::ffi::OsStr {
+    static PATH: OnceLock<std::ffi::OsString> = OnceLock::new();
+    PATH.get_or_init(|| std::env::var_os("PATH").unwrap_or_default())
+}
 
 /// Live operations under the runtime storage `root`.
 pub(crate) fn active_count(root: &Path) -> usize {
@@ -461,7 +464,7 @@ async fn execute_owned(
         return Err("Runtime storage must be outside the agent workspace".into());
     }
     let helper_dirs = sanitized_helper_directories(
-        OPERATOR_TOOL_PATH.get_or_init(|| std::env::var_os("PATH").unwrap_or_default()),
+        std::env::split_paths(operator_tool_path()),
         &workspace,
         &root,
     );
@@ -832,32 +835,31 @@ fn environment_python(environment: &Path) -> PathBuf {
 }
 
 pub(super) fn sanitized_helper_directories(
-    path: &std::ffi::OsStr,
+    directories: impl Iterator<Item = PathBuf>,
     workspace: &Path,
     runtime_root: &Path,
 ) -> Vec<PathBuf> {
-    let workspace = workspace
-        .canonicalize()
-        .unwrap_or_else(|_| workspace.to_path_buf());
-    let runtime_root = runtime_root
-        .canonicalize()
-        .unwrap_or_else(|_| runtime_root.to_path_buf());
+    let workspace = PathBuf::from(directory_key(workspace));
+    let runtime_root = PathBuf::from(directory_key(runtime_root));
+    let mut seen = HashSet::new();
     let mut safe = Vec::new();
-    for directory in std::env::split_paths(path) {
+    for directory in directories {
         if !directory.is_absolute() || has_project_shim_component(&directory) {
             continue;
         }
         let Ok(canonical) = directory.canonicalize() else {
             continue;
         };
-        if !canonical.is_dir()
-            || directory_is_within(&canonical, &workspace)
-            || directory_is_within(&canonical, &runtime_root)
+        let key = canonical_directory_key(&canonical);
+        if Path::new(&key).starts_with(&workspace)
+            || Path::new(&key).starts_with(&runtime_root)
             || has_project_shim_component(&canonical)
+            || !canonical.is_dir()
+            || !seen.insert(key)
         {
             continue;
         }
-        append_unique_directories(&mut safe, &[canonical]);
+        safe.push(canonical);
     }
     safe
 }
@@ -870,14 +872,17 @@ fn has_project_shim_component(path: &Path) -> bool {
     })
 }
 fn directory_key(path: &Path) -> std::ffi::OsString {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let canonical = path.canonicalize().ok();
+    canonical_directory_key(canonical.as_deref().unwrap_or(path))
+}
+fn canonical_directory_key(path: &Path) -> std::ffi::OsString {
     #[cfg(windows)]
     {
         path.as_os_str().to_string_lossy().to_lowercase().into()
     }
     #[cfg(not(windows))]
     {
-        path.into_os_string()
+        path.as_os_str().to_owned()
     }
 }
 pub(super) fn directory_is_within(path: &Path, root: &Path) -> bool {
@@ -1496,10 +1501,10 @@ pub(super) async fn launch_invocation(
     }
     #[cfg(not(windows))]
     append_unique_directories(&mut path, helper_dirs);
-    native.env(
-        "PATH",
-        std::env::join_paths(path).map_err(|_| "Python runtime path is invalid")?,
-    );
+    let path = std::env::join_paths(path).map_err(|_| "Python runtime path is invalid")?;
+    #[cfg(windows)]
+    let path = crate::windows_cmd::search_path(executable, path);
+    native.env("PATH", path);
     require_authority(authority, deadline, cancel, call).await?;
     ensure_operation_live(deadline, cancel, call)?;
     physical.settled.store(false, Ordering::Release);

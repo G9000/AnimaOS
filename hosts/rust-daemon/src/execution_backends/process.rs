@@ -55,6 +55,12 @@ pub(super) fn clean_environment(command: &mut tokio::process::Command) {
         "LC_ALL",
     ] {
         if let Some(value) = std::env::var_os(name) {
+            #[cfg(windows)]
+            let value = if name == "PATH" {
+                crate::windows_cmd::search_path(Path::new(command.as_std().get_program()), value)
+            } else {
+                value
+            };
             command.env(name, value);
         }
     }

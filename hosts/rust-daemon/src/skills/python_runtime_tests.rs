@@ -100,10 +100,13 @@ fn helper_path_keeps_installed_tools_and_excludes_project_shims_and_duplicates()
     let workspace = temporary.path().join("workspace");
     let runtime = temporary.path().join("runtimes");
     let installed = temporary.path().join("installed-node");
+    let second = temporary.path().join("workspace-other");
     let nested = workspace.join("bin");
     let managed = runtime.join("r-example/venv/Scripts");
     let shims = temporary.path().join("project/node_modules/.bin");
-    for path in [&workspace, &runtime, &installed, &nested, &managed, &shims] {
+    for path in [
+        &workspace, &runtime, &installed, &second, &nested, &managed, &shims,
+    ] {
         std::fs::create_dir_all(path).unwrap();
     }
     let path = std::env::join_paths([
@@ -115,12 +118,18 @@ fn helper_path_keeps_installed_tools_and_excludes_project_shims_and_duplicates()
         runtime.clone(),
         managed,
         shims,
+        second.clone(),
+        installed.clone(),
+        second.join("."),
         temporary.path().join("missing-tool-dir"),
     ])
     .unwrap();
     assert_eq!(
-        sanitized_helper_directories(&path, &workspace, &runtime),
-        vec![installed.canonicalize().unwrap()]
+        sanitized_helper_directories(std::env::split_paths(&path), &workspace, &runtime),
+        vec![
+            installed.canonicalize().unwrap(),
+            second.canonicalize().unwrap()
+        ]
     );
     let first = installed.canonicalize().unwrap();
     let mut merged = vec![first.clone(), workspace.clone()];

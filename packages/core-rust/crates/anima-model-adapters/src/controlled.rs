@@ -1,4 +1,6 @@
 //! Physical-attempt custody shared by native transports. No retry is free.
+use std::borrow::Cow;
+
 use anima_core::execution_limits::{
     ExecutionPermit, ExecutionStreamSink, ModelCallContext, ModelDispatchState, SettlementOutcome,
 };
@@ -7,26 +9,26 @@ use anima_core::{
 };
 use async_trait::async_trait;
 
-pub(crate) struct PreparedAttempt {
-    pub request: ModelGenerateRequest,
+pub(crate) struct PreparedAttempt<'a> {
+    pub request: Cow<'a, ModelGenerateRequest>,
     permit: Option<ExecutionPermit>,
     context: Option<ModelCallContext>,
     dispatch: ModelDispatchState,
 }
 
-impl PreparedAttempt {
+impl<'a> PreparedAttempt<'a> {
     pub async fn new(
         context: Option<&ModelCallContext>,
         config: &AgentConfig,
-        request: &ModelGenerateRequest,
+        request: &'a ModelGenerateRequest,
     ) -> Result<Self, String> {
         let (request, permit) = match context {
             Some(context) => {
-                let (request, permit) = context.reserve_prepared(config, request).await?;
+                let (request, permit) = context.reserve_prepared_view(config, request).await?;
                 permit.revalidate().await?;
                 (request, Some(permit))
             }
-            None => (request.clone(), None),
+            None => (Cow::Borrowed(request), None),
         };
         Ok(Self {
             request,
@@ -44,7 +46,7 @@ impl PreparedAttempt {
             None => work.await,
         }
     }
-    pub fn sink<'a>(&self, downstream: &'a dyn ModelStreamSink) -> AttemptSink<'a> {
+    pub fn sink<'s>(&self, downstream: &'s dyn ModelStreamSink) -> AttemptSink<'s> {
         match &self.permit {
             Some(permit) => AttemptSink::Observed(permit.stream_sink(downstream)),
             None => AttemptSink::Direct(downstream),

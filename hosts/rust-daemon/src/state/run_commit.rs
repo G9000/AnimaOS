@@ -1,5 +1,6 @@
 //! Per-run isolation and exact change-set commit/rollback (spec §4.4 items 1–5).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 #[path = "run_commit/pruning.rs"]
@@ -447,6 +448,41 @@ impl DaemonState {
         })
     }
 
+    fn retention_runs(&self) -> impl Iterator<Item = &crate::runs::RunRecord> {
+        self.runs
+            .records()
+            .filter(|run| self.agents.contains_key(&run.agent_id))
+    }
+
+    fn retention_sessions(&self) -> Vec<&crate::sessions::SessionRecord> {
+        let mut sessions: Vec<_> = self
+            .sessions
+            .records()
+            .filter(|s| !s.chat_goals.is_empty() && self.agents.contains_key(&s.agent_id))
+            .collect();
+        // Match snapshot order when multiple goals link to the same job.
+        sessions.sort_unstable_by_key(|s| (&s.agent_id, &s.id));
+        sessions
+    }
+
+    pub(crate) fn origin_pins(&self) -> HashSet<String> {
+        crate::runs::origin_pins_for(
+            self.jobs.values(),
+            self.retention_runs(),
+            self.clarifications.records(),
+            &self.published_files,
+        )
+    }
+
+    fn retention_pins(&self) -> HashSet<String> {
+        crate::sessions::goals::tracking::retention_pins_for(
+            self.origin_pins(),
+            self.retention_sessions(),
+            self.jobs.values(),
+            self.retention_runs(),
+        )
+    }
+
     /// Merges a finished run into its agent's canonical record and finalizes
     /// its ledger record. Returns `false`, merging nothing, when the agent was
     /// deleted while the run executed: that commit is discarded.
@@ -485,7 +521,7 @@ impl DaemonState {
             .entry(change_set.agent_id.clone())
             .or_insert_with(|| {
                 let mut prior = crate::usage::UsageCoverage::default();
-                if runtime.state().token_usage.total_tokens > 0 {
+                if runtime.state_ref().token_usage.total_tokens > 0 {
                     prior.record(anima_core::TokenUsageStatus::Known);
                 } else if !runtime.messages().is_empty() {
                     prior.record(anima_core::TokenUsageStatus::Unknown);
@@ -537,7 +573,7 @@ impl DaemonState {
             record.seal_turn_terminal();
         }
         self.runs.settle_helper_origin(&change_set.run_id);
-        let pins = crate::sessions::goals::tracking::retention_pins(&self.control_plane_snapshot());
+        let pins = self.retention_pins();
         self.runs.prune_with_pins(now_ms, &pins);
         true
     }
@@ -605,11 +641,17 @@ impl DaemonState {
         snapshot
     }
 
-    /// `with_derived_status` for an agent's state alone.
-    pub(super) fn with_derived_state(&self, mut state: AgentState) -> AgentState {
+    pub(crate) fn current_status(&self, state: &AgentState) -> AgentStatus {
         if self.in_flight_runs(&state.id) > 0 {
-            state.status = AgentStatus::Running;
+            AgentStatus::Running
+        } else {
+            state.status
         }
+    }
+
+    /// `with_derived_status` for an agent's state alone.
+    pub(crate) fn with_derived_state(&self, mut state: AgentState) -> AgentState {
+        state.status = self.current_status(&state);
         state
     }
 }
@@ -747,6 +789,106 @@ mod tests {
         let run_id = record.id.clone();
         state.runs.insert(record);
         run_id
+    }
+
+    fn ask(state: &mut DaemonState, agent: &str, room: &str, run: &str) {
+        use anima_core::interaction::{normalize_questions, ClarificationQuestionInput};
+
+        let questions = normalize_questions(vec![ClarificationQuestionInput {
+            question: "Which day?".into(),
+            choices: vec!["Monday".into(), "Tuesday".into()],
+            multi_select: false,
+        }])
+        .unwrap();
+        state
+            .clarifications
+            .open(agent, room, run, "ask", questions, 1)
+            .unwrap();
+    }
+
+    #[test]
+    fn live_retention_matches_snapshot_for_goals_questions_and_removed_agents() {
+        use crate::sessions::{goals, SessionKind, SessionOrigin, SessionRecord, TitleSource};
+
+        let (mut state, agent) = state_with_agent();
+        let mut expected = HashSet::new();
+        for (owner, room) in [
+            (agent.as_str(), "chat:z"),
+            ("removed", "chat:missing"),
+            (agent.as_str(), "chat:a"),
+        ] {
+            let mut session = SessionRecord::new(
+                owner,
+                room,
+                SessionKind::Chat,
+                SessionOrigin::Web,
+                "Current work".into(),
+                TitleSource::System,
+                1,
+            );
+            let goal_run = start_run(&mut state, owner, &session.id);
+            let record = state.runs.get_mut(&goal_run).unwrap();
+            record.finish(RunStatus::Completed, None, record.created_at_ms);
+            record.mirrored = true;
+            session.chat_goals.push(
+                serde_json::from_value(serde_json::json!({
+                    "id": uuid::Uuid::new_v4().to_string(), "revision": 1,
+                    "status": "waiting", "objective": "Check the delivery", "nextStep": "",
+                    "updatedByRunId": goal_run, "updatedAtMs": 1, "binding": "a".repeat(64)
+                }))
+                .unwrap(),
+            );
+            let question_run = start_run(&mut state, owner, &session.id);
+            ask(&mut state, owner, &session.id, &question_run);
+            state.sessions.insert(session);
+            if owner == agent {
+                expected.extend([goal_run, question_run]);
+            }
+        }
+        let snapshot = state.control_plane_snapshot();
+        let ordered = state.retention_sessions();
+        assert_eq!(
+            ordered,
+            snapshot
+                .sessions
+                .iter()
+                .filter(|s| !s.chat_goals.is_empty())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(goals::tracking::retention_pins(&snapshot), expected);
+        assert_eq!(state.retention_pins(), expected);
+    }
+
+    #[test]
+    fn live_origin_pins_preserve_only_unresolved_evidence_in_the_exact_scope() {
+        let (mut state, agent) = state_with_agent();
+        let room = "chat:delivery";
+        let run = start_run(&mut state, &agent, room);
+        ask(&mut state, &agent, room, &run);
+        let record = state.runs.get_mut(&run).unwrap();
+        record.finish(RunStatus::Completed, None, record.created_at_ms);
+        assert!(state.origin_pins().is_empty());
+        for (status, owner, session, pinned) in [
+            ("applying", agent.as_str(), room, true),
+            ("recovery_required", agent.as_str(), room, true),
+            ("prepared", agent.as_str(), room, false),
+            ("applying", "another", room, false),
+            ("applying", agent.as_str(), "chat:another", false),
+        ] {
+            state.published_files = serde_json::from_value(serde_json::json!({
+                "drafts": {"proposal": {
+                    "status": {"state": status},
+                    "draft": {"scope": {"run_id": run, "agent_id": owner, "session_id": session}}
+                }},
+                "publications": {}, "reservations": {}
+            }))
+            .unwrap();
+            assert_eq!(
+                state.origin_pins().contains(&run),
+                pinned,
+                "{status} {owner} {session}"
+            );
+        }
     }
 
     async fn execute(
@@ -998,6 +1140,23 @@ mod tests {
     }
 
     #[test]
+    fn borrowed_run_reply_matches_the_snapshot_while_another_room_is_active() {
+        use crate::routes::AgentRuntimeSnapshotResponse;
+        let (mut state, agent) = state_with_agent();
+        let message = history_message(&agent, "room-a", "user", MessageRole::User, "hello", false);
+        seed_history(&mut state, &agent, vec![message]);
+        start_run(&mut state, &agent, "room-b");
+        let snapshot = state.get_agent(&agent).unwrap();
+        let expected = AgentRuntimeSnapshotResponse::new(&snapshot, &state);
+        let actual = AgentRuntimeSnapshotResponse::from_runtime(&state.agents[&agent], &state);
+        assert_eq!(actual.state.status, AgentStatus::Running.as_str());
+        assert_eq!(
+            serde_json::to_value(actual).unwrap(),
+            serde_json::to_value(expected).unwrap()
+        );
+    }
+
+    #[test]
     fn a_saved_snapshot_marks_agents_with_in_flight_runs_as_running() {
         let (mut state, agent_id) = state_with_agent();
         start_run(&mut state, &agent_id, "room-a");
@@ -1055,6 +1214,58 @@ mod tests {
                 last_task: None,
                 status: AgentStatus::Idle,
             });
+    }
+
+    #[test]
+    #[ignore = "manual offline retention cost comparison"]
+    fn measure_retention_with_history() {
+        use std::time::Instant;
+        let (mut state, agent) = state_with_agent();
+        let room = "chat:history";
+        for _ in 0..50 {
+            let id = start_run(&mut state, &agent, room);
+            let run = state.runs.get_mut(&id).unwrap();
+            run.finish(RunStatus::Completed, None, run.created_at_ms);
+            run.mirrored = true;
+        }
+        let pending = start_run(&mut state, &agent, room);
+        ask(&mut state, &agent, room, &pending);
+        let text = "x".repeat(1024);
+        let history = (0..1024)
+            .map(|index| {
+                let role = if index % 2 == 0 {
+                    MessageRole::User
+                } else {
+                    MessageRole::Assistant
+                };
+                history_message(&agent, room, &index.to_string(), role, &text, false)
+            })
+            .collect();
+        seed_history(&mut state, &agent, history);
+        for snapshot in [true, false] {
+            let mut samples = Vec::new();
+            for i in 0..24 {
+                let start = Instant::now();
+                let pins = if snapshot {
+                    crate::sessions::goals::tracking::retention_pins(
+                        &state.control_plane_snapshot(),
+                    )
+                } else {
+                    state.retention_pins()
+                };
+                let elapsed = start.elapsed().as_nanos();
+                assert_eq!(pins.len(), 1);
+                assert!(pins.contains(&pending));
+                if i >= 3 {
+                    samples.push(elapsed);
+                }
+            }
+            samples.sort_unstable();
+            eprintln!(
+                "retention snapshot={snapshot} ns p50={} p95={} samples={samples:?}",
+                samples[10], samples[19]
+            );
+        }
     }
 
     /// The agent's budget with a 10-token reply reserve.

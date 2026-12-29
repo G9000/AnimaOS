@@ -382,6 +382,176 @@ impl Wake for WakeCount {
     }
 }
 
+struct PendingRead;
+
+#[async_trait]
+impl crate::RunToolRefresher for PendingRead {
+    async fn refresh_tools(
+        &self,
+        _: &crate::AgentState,
+    ) -> Result<Option<Vec<ToolDescriptor>>, String> {
+        std::future::pending().await
+    }
+}
+
+#[async_trait]
+impl crate::Provider for PendingRead {
+    fn name(&self) -> &str {
+        "pending"
+    }
+    fn description(&self) -> &str {
+        "pending read"
+    }
+    async fn get(&self, _: &AgentRuntime, _: &Message) -> Result<crate::ProviderResult, String> {
+        std::future::pending().await
+    }
+}
+
+#[async_trait]
+impl super::prompt_context::PromptContextSource for PendingRead {
+    async fn current(&self, _: &crate::AgentState) -> super::prompt_context::PromptContext {
+        std::future::pending().await
+    }
+}
+
+#[async_trait]
+impl crate::ModelToolSelector for PendingRead {
+    fn visible_tool_names(&self) -> std::collections::BTreeSet<String> {
+        panic!("must use live visibility")
+    }
+    async fn visible_tool_names_for_request(&self) -> std::collections::BTreeSet<String> {
+        std::future::pending().await
+    }
+}
+
+#[test]
+fn stop_wakes_pending_preparation_reads_without_dispatching_or_leaving_an_open_step() {
+    let reads: [fn(&mut AgentRuntime); 4] = [
+        |runtime| runtime.set_tool_refresher(Some(Arc::new(PendingRead))),
+        |runtime| runtime.register_provider(Arc::new(PendingRead)),
+        |runtime| runtime.set_prompt_context(Arc::new(PendingRead)),
+        |runtime| runtime.set_model_tool_selector(Some(Arc::new(PendingRead))),
+    ];
+    for (index, install) in reads.into_iter().enumerate() {
+        let model = Arc::new(ScriptedModel::new(&[]));
+        let control = RunControl::new();
+        let (mut runtime, frames) = controlled(model.clone(), &control);
+        install(&mut runtime);
+        let task = Arc::new(WakeCount::default());
+        let waker = Waker::from(task.clone());
+        let mut cx = Context::from_waker(&waker);
+        {
+            let mut run = std::pin::pin!(runtime.run(text("check")));
+            assert!(run.as_mut().poll(&mut cx).is_pending());
+            control.cancel.cancel();
+            assert!(
+                task.0.load(Ordering::SeqCst) > 0,
+                "read {index} missed stop"
+            );
+            let std::task::Poll::Ready(result) = run.as_mut().poll(&mut cx) else {
+                panic!("read {index} kept waiting after stop");
+            };
+            assert_eq!(result.error.as_deref(), Some(RUN_STOPPED_ERROR));
+        }
+        assert_eq!(runtime.state().status, AgentStatus::Idle);
+        assert_eq!(model.calls(), 0);
+        assert_eq!(runtime.messages().len(), 1);
+        let frames = frames.0.lock_recover();
+        assert!(
+            frames.is_empty()
+                || matches!(frames.as_slice(), [
+            RunFrame::StepStarted { step_id: start },
+            RunFrame::StepFinished { step_id: end, message_id: None }
+        ] if start == end),
+            "{frames:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stop_during_request_metering_closes_the_step_before_model_dispatch() {
+    struct StopWhileCounting(CancelSignal);
+    impl crate::ContextTokenEstimator for StopWhileCounting {
+        fn message_tokens(&self, _: &Message) -> u64 {
+            self.0.cancel();
+            1
+        }
+        fn text_tokens(&self, _: &str) -> u64 {
+            1
+        }
+    }
+
+    let model = Arc::new(ScriptedModel::new(&[]));
+    let control = RunControl::new();
+    let (mut runtime, frames) = controlled(model.clone(), &control);
+    runtime.set_request_budget(crate::request_budget::RequestBudget::new(
+        100_000,
+        StopWhileCounting(control.cancel.clone()),
+    ));
+    let result = block_on(runtime.run(text("check")));
+    assert_eq!(result.error.as_deref(), Some(RUN_STOPPED_ERROR));
+    assert_eq!(model.calls(), 0);
+    assert_eq!(runtime.state().status, AgentStatus::Idle);
+    assert!(matches!(frames.0.lock_recover().as_slice(), [
+        RunFrame::StepStarted { step_id: start },
+        RunFrame::StepFinished { step_id: end, message_id: None }
+    ] if start == end));
+}
+
+#[test]
+fn pending_prompt_read_uses_the_existing_execution_deadline() {
+    use crate::execution_limits::{ExecutionContext, ExecutionLimits};
+    struct Clock(CancelSignal);
+    #[async_trait]
+    impl crate::ExecutionClock for Clock {
+        fn now_ms(&self) -> u64 {
+            if self.0.is_cancelled() {
+                200
+            } else {
+                100
+            }
+        }
+        async fn wait_until_ms(&self, deadline: u64) {
+            assert_eq!(deadline, 200);
+            self.0.cancelled().await;
+        }
+    }
+    let model = Arc::new(ScriptedModel::new(&[]));
+    let mut runtime = AgentRuntime::new(config(), model.clone());
+    let deadline = CancelSignal::new();
+    let mut execution = ExecutionContext::ephemeral(
+        "run".into(),
+        ExecutionLimits::default(),
+        CancelSignal::new(),
+    )
+    .unwrap();
+    execution.clock = Arc::new(Clock(deadline.clone()));
+    execution.deadline_at_ms = 200;
+    runtime.set_execution_context(execution).unwrap();
+    runtime.set_prompt_context(Arc::new(PendingRead));
+    let task = Arc::new(WakeCount::default());
+    let waker = Waker::from(task.clone());
+    let mut cx = Context::from_waker(&waker);
+    {
+        let mut run = std::pin::pin!(runtime.run(text("check")));
+        assert!(run.as_mut().poll(&mut cx).is_pending());
+        deadline.cancel();
+        assert!(
+            task.0.load(Ordering::SeqCst) > 0,
+            "deadline must wake the pending read"
+        );
+        let std::task::Poll::Ready(result) = run.as_mut().poll(&mut cx) else {
+            panic!("prompt source outlived the shared deadline");
+        };
+        assert_eq!(
+            result.error.as_deref(),
+            Some(super::EXECUTION_DEADLINE_ERROR)
+        );
+    }
+    assert_eq!(runtime.state().status, AgentStatus::Failed);
+    assert_eq!(model.calls(), 0);
+}
+
 #[test]
 fn cancellation_only_wakes_the_latest_task_for_each_live_wait() {
     let signal = CancelSignal::new();

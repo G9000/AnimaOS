@@ -5,9 +5,9 @@ use crate::permissions::{PermissionMode, MODE_KEY};
 use crate::state::DaemonState;
 
 use anima_core::{
-    AgentConfig, AgentConfigUpdate, AgentRuntimeSnapshot, AgentSettings, DataValue,
-    DelegationPolicy, DelegationRoute, Message, MessageRole, ModelChoice, PluginDescriptor,
-    ToolDescriptor, ToolExample,
+    AgentConfig, AgentConfigUpdate, AgentRuntime, AgentRuntimeSnapshot, AgentSettings, AgentState,
+    AgentStatus, DataValue, DelegationPolicy, DelegationRoute, Message, MessageRole, ModelChoice,
+    PluginDescriptor, ToolDescriptor, ToolExample,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -156,12 +156,32 @@ pub(crate) struct AgentSummariesEnvelope {
 }
 
 impl AgentSummaryResponse {
-    pub(crate) fn new(value: &AgentRuntimeSnapshot, state: &DaemonState) -> Self {
+    fn new(value: &AgentRuntimeSnapshot, state: &DaemonState) -> Self {
         Self {
-            state: AgentStateResponse::new(value, state),
+            state: AgentStateResponse::new(
+                &value.state,
+                value.state.status,
+                value.message_count > 0 || value.last_task.is_some(),
+                state,
+            ),
             message_count: value.message_count,
             event_count: value.event_count,
             last_task: value.last_task.as_ref().map(TaskResultResponse::from),
+        }
+    }
+
+    pub(crate) fn from_runtime(runtime: &AgentRuntime, state: &DaemonState) -> Self {
+        let value = runtime.state_ref();
+        Self {
+            state: AgentStateResponse::new(
+                value,
+                state.current_status(value),
+                !runtime.messages().is_empty() || runtime.last_task().is_some(),
+                state,
+            ),
+            message_count: runtime.messages().len(),
+            event_count: runtime.event_count(),
+            last_task: runtime.last_task().map(TaskResultResponse::from),
         }
     }
 }
@@ -891,21 +911,24 @@ impl From<&AgentConfig> for AgentConfigResponse {
 }
 
 impl AgentStateResponse {
-    fn new(snapshot: &AgentRuntimeSnapshot, state: &DaemonState) -> Self {
-        let value = &snapshot.state;
+    fn new(
+        value: &AgentState,
+        current: AgentStatus,
+        has_activity: bool,
+        state: &DaemonState,
+    ) -> Self {
         let status = state
             .agent_usage
             .get(&value.id)
             .and_then(|coverage| coverage.status())
             .or_else(|| {
-                (value.token_usage == Default::default()
-                    && (snapshot.message_count > 0 || snapshot.last_task.is_some()))
-                .then_some(anima_core::TokenUsageStatus::Unknown)
+                (value.token_usage == Default::default() && has_activity)
+                    .then_some(anima_core::TokenUsageStatus::Unknown)
             });
         Self {
             id: value.id.clone(),
             name: value.name.clone(),
-            status: value.status.as_str().to_string(),
+            status: current.as_str().to_string(),
             config: AgentConfigResponse::from(&value.config),
             created_at_ms: value.created_at_ms,
             token_usage: TokenUsageResponse::with_status(&value.token_usage, status),
@@ -915,16 +938,23 @@ impl AgentStateResponse {
 
 impl AgentRuntimeSnapshotResponse {
     pub(crate) fn new(value: &AgentRuntimeSnapshot, state: &DaemonState) -> Self {
+        Self::with_messages(AgentSummaryResponse::new(value, state), &value.messages)
+    }
+
+    pub(crate) fn from_runtime(runtime: &AgentRuntime, state: &DaemonState) -> Self {
+        Self::with_messages(
+            AgentSummaryResponse::from_runtime(runtime, state),
+            runtime.messages(),
+        )
+    }
+
+    fn with_messages(summary: AgentSummaryResponse, messages: &[Message]) -> Self {
         Self {
-            state: AgentStateResponse::new(value, state),
-            message_count: value.message_count,
-            messages: value
-                .messages
-                .iter()
-                .map(AgentMessageResponse::from)
-                .collect(),
-            event_count: value.event_count,
-            last_task: value.last_task.as_ref().map(TaskResultResponse::from),
+            state: summary.state,
+            message_count: summary.message_count,
+            messages: messages.iter().map(AgentMessageResponse::from).collect(),
+            event_count: summary.event_count,
+            last_task: summary.last_task,
         }
     }
 }

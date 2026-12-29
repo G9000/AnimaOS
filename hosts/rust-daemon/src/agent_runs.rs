@@ -73,6 +73,31 @@ pub(crate) use self::stop::AGENT_BEING_DELETED;
 
 pub(crate) struct AgentRunPermit(OwnedSemaphorePermit);
 
+/// Queued callers consume live events. Only synchronous callers need a second
+/// copy of the transcript and the serialized task result at commit.
+trait RunReply: Send + 'static {
+    fn capture(state: &DaemonState, agent_id: &str, result: &TaskResult<Content>) -> Self;
+}
+
+impl RunReply for () {
+    fn capture(_: &DaemonState, _: &str, _: &TaskResult<Content>) {}
+}
+
+impl RunReply for TaskResultResponse {
+    fn capture(_: &DaemonState, _: &str, result: &TaskResult<Content>) -> Self {
+        Self::from(result)
+    }
+}
+
+impl RunReply for AgentRunEnvelope {
+    fn capture(state: &DaemonState, agent_id: &str, result: &TaskResult<Content>) -> Self {
+        Self {
+            agent: AgentRuntimeSnapshotResponse::from_runtime(&state.agents[agent_id], state),
+            result: TaskResultResponse::from(result),
+        }
+    }
+}
+
 /// Default for interactive sessions when the owner has no explicit round limit.
 pub(crate) const INTERACTIVE_TOOL_ROUNDS: usize = 24;
 const MAX_HELPER_RUN_MS: u64 = 120_000;
@@ -415,14 +440,18 @@ impl AgentRunCoordinator {
         name: Option<&str>,
     ) -> Result<AgentState, String> {
         let guard = self.state.read().await;
-        let mut matches = guard.agent_states().into_iter().filter(|agent| {
-            id.map_or_else(
-                || name.is_some_and(|name| agent.name == name),
-                |id| agent.id == id,
-            )
-        });
+        let mut matches = guard
+            .agents
+            .values()
+            .map(|agent| agent.state_ref())
+            .filter(|agent| {
+                id.map_or_else(
+                    || name.is_some_and(|name| agent.name == name),
+                    |id| agent.id == id,
+                )
+            });
         match (matches.next(), matches.next()) {
-            (Some(agent), None) => Ok(agent),
+            (Some(agent), None) => Ok(guard.with_derived_state(agent.clone())),
             _ => Err("Peer not found or name is ambiguous; use an agent ID from the roster".into()),
         }
     }
@@ -432,10 +461,10 @@ impl AgentRunCoordinator {
         self.state
             .read()
             .await
-            .agent_states()
+            .ordered_runtimes()
             .into_iter()
-            .filter(|agent| agent.id != sender && talks_with_agents(&agent.config))
-            .map(|agent| agent.id)
+            .filter(|agent| agent.id() != sender && talks_with_agents(agent.config()))
+            .map(|agent| agent.id().to_owned())
             .collect()
     }
 
@@ -490,8 +519,8 @@ impl AgentRunCoordinator {
         agent_id: &str,
     ) -> Option<std::path::PathBuf> {
         let state = self.state.read().await;
-        let agent = state.get_agent(agent_id)?;
-        if !agent.state.config.allows_tool("read_tool_result") {
+        let agent = state.agents.get(agent_id)?;
+        if !agent.config().allows_tool("read_tool_result") {
             return None;
         }
         state
@@ -504,12 +533,13 @@ impl AgentRunCoordinator {
         self.state
             .read()
             .await
-            .get_agent(source_id)
+            .agents
+            .get(source_id)
             .is_some_and(|source| {
                 matches!(
                     tool,
                     "list_workspace_agents" | "send_message" | "broadcast_message"
-                ) || source.state.config.allows_tool(tool)
+                ) || source.config().allows_tool(tool)
             })
     }
     pub(crate) async fn team_roster(&self, viewer: &str) -> String {
@@ -523,26 +553,26 @@ impl AgentRunCoordinator {
         let guard = self.state.read().await;
         let identity_parent = persona_agent
             .and_then(|id| guard.agents.get(id))
-            .and_then(|agent| helper_parent(&agent.state()).map(str::to_owned));
-        let identity_owner = identity_parent.as_deref().or(persona_agent);
+            .and_then(|agent| config_helper_parent(agent.config()));
+        let identity_owner = identity_parent.or(persona_agent);
         let owner = guard
             .agents
             .get(viewer)
-            .and_then(|agent| helper_parent(&agent.state()).map(str::to_owned))
-            .unwrap_or_else(|| viewer.to_owned());
+            .and_then(|agent| config_helper_parent(agent.config()))
+            .unwrap_or(viewer);
         let owner_talks = guard
             .agents
-            .get(&owner)
+            .get(owner)
             .is_some_and(|agent| talks_with_agents(agent.config()));
         // The steward looks after the workspace, so it sees every agent.
         let owner_is_steward = guard
             .agents
-            .get(&owner)
+            .get(owner)
             .is_some_and(|agent| crate::steward::is_steward_config(agent.config()));
-        let agents: Vec<_> = guard.agent_states().iter().filter(|agent| {
+        let agents: Vec<_> = guard.ordered_runtimes().into_iter().map(|runtime| runtime.state_ref()).filter(|agent| {
             agent.id == viewer
                 || agent.id == owner
-                || helper_parent(agent) == Some(owner.as_str())
+                || helper_parent(agent) == Some(owner)
                 || (owner_is_steward && is_standalone_config(&agent.config))
                 || (owner_talks && talks_with_agents(&agent.config))
         }).map(|agent| {
@@ -556,7 +586,7 @@ impl AgentRunCoordinator {
             } else {
                 "agent"
             };
-            serde_json::json!({"id": agent.id, "name": agent.name, "role": role, "parentAgentId": helper_parent(agent), "talksWithAgents": talks_with_agents(&agent.config), "description": if uses_identity { None } else { agent.config.bio.as_ref() }, "status": agent.status.as_str()})
+            serde_json::json!({"id": agent.id, "name": agent.name, "role": role, "parentAgentId": helper_parent(agent), "talksWithAgents": talks_with_agents(&agent.config), "description": if uses_identity { None } else { agent.config.bio.as_ref() }, "status": guard.current_status(agent).as_str()})
         }).collect();
         serde_json::json!({"totalAgents": agents.len(), "agents": agents}).to_string()
     }
@@ -565,9 +595,10 @@ impl AgentRunCoordinator {
         self.state
             .read()
             .await
-            .get_agent(parent_id)
+            .agents
+            .get(parent_id)
             .is_some_and(|parent| {
-                is_standalone(&parent.state) && parent.state.config.allows_tool(tool)
+                is_standalone_config(parent.config()) && parent.config().allows_tool(tool)
             })
     }
 
@@ -589,17 +620,17 @@ impl AgentRunCoordinator {
             }
             {
                 let guard = coordinator.state.read().await;
-                let Some(peer) = guard.get_agent(&target) else {
+                let Some(peer) = guard.agents.get(&target) else {
                     return Err("Agent not found; use an agent ID from the roster".into());
                 };
-                if helper_parent(&peer.state).is_some() {
+                if config_helper_parent(peer.config()).is_some() {
                     return Err("Use spawn_helper to reuse your own helpers within the run's start allowance".into());
                 }
-                if !talks_with_agents(&peer.state.config) {
+                if !talks_with_agents(peer.config()) {
                     return Err("That agent does not take requests from other agents".into());
                 }
             }
-            let result = coordinator.run(AgentRunRequest {
+            let result: TaskResultResponse = coordinator.run_spawned(AgentRunRequest {
                 agent_id: target.clone(),
                 content: Content { text: format!("Task requested by agent {} ({}). Return the result and any blockers. Do not pass it on.\n\n{}", caller.name, caller.id, task), attachments: None, metadata: None },
                 room: RunRoom::Delegated { parent_id: caller.id },
@@ -607,8 +638,8 @@ impl AgentRunCoordinator {
                 source: RunSource::Delegation,
                 source_ref: None,
                 parent,
-            }).await.map_err(|_| "Agent unavailable, busy, or outside your tool permissions".to_string())?;
-            Ok(serde_json::json!({"agentId": target, "status": result.result.status, "result": result.result.data, "error": result.result.error}).to_string())
+            }, PermitMode::TryNow, None, |_, _| Ok(()), None, None).await.map_err(|_| "Agent unavailable, busy, or outside your tool permissions".to_string())?;
+            Ok(serde_json::json!({"agentId": target, "status": result.status, "result": result.data, "error": result.error}).to_string())
         })
     }
 
@@ -626,9 +657,10 @@ impl AgentRunCoordinator {
                 .state
                 .read()
                 .await
-                .get_agent(&parent_id)
+                .agents
+                .get(&parent_id)
                 .ok_or("Companion no longer exists")?
-                .state;
+                .state();
             coordinator
                 .spawn_helper_with_options(caller, name, task, parent_run, None, Default::default())
                 .await
@@ -648,8 +680,8 @@ impl AgentRunCoordinator {
             .agents
             .get(owner)
             .ok_or("Companion no longer exists")?
-            .state();
-        if !is_standalone(&parent) {
+            .state_ref();
+        if !is_standalone(parent) {
             return Err("Helpers cannot spawn helpers".into());
         }
         let policy = parent
@@ -659,7 +691,7 @@ impl AgentRunCoordinator {
             .and_then(|s| s.delegation.clone())
             .unwrap_or_default();
         policy.validate().map_err(str::to_owned)?;
-        let mut config = helper_config_base(&parent, "preflight".into());
+        let mut config = helper_config_base(parent, "preflight".into());
         options.apply(&parent.config, &mut config)?;
         Ok(policy.max_starts_per_run)
     }
@@ -752,75 +784,47 @@ impl AgentRunCoordinator {
             None => task,
         };
         let transaction = coordinator.control_plane_transaction().await;
-        let (helper, baseline, persist_request, slot, permit) = {
+        let (helper_id, baseline, persist_request, slot, permit) = {
             let mut guard = coordinator.state.write().await;
             let parent = guard
-                .get_agent(&parent_id)
-                .ok_or("Companion no longer exists")?;
-            if !is_standalone(&parent.state) {
+                .agents
+                .get(&parent_id)
+                .ok_or("Companion no longer exists")?
+                .state_ref();
+            if !is_standalone(parent) {
                 return Err("Helpers cannot spawn helpers".to_string());
             }
-            if !crate::permissions::PermissionMode::permits(&parent.state.config, "spawn_helper") {
+            if !crate::permissions::PermissionMode::permits(&parent.config, "spawn_helper") {
                 return Err("Helper launches require more than read-only permissions".into());
             }
             // Reserve shared run capacity before creating any durable agent.
             let permit = coordinator
                 .try_admit()
                 .map_err(|error| error.message().to_string())?;
-            let helpers: Vec<_> = guard
-                .list_agents()
-                .into_iter()
-                .filter(|agent| helper_parent(&agent.state) == Some(parent_id.as_str()))
-                .collect();
-            // A helper is idle when its single run slot is free; taking that
-            // slot is the reservation (spec §4.4 item 7). Only the
-            // non-waiting slot helpers may run under this `state.write()`:
-            // never call `admit()` here, because its `slot_capacity` takes
-            // `state.read()` and would deadlock.
             let policy = parent
-                .state
                 .config
                 .settings
                 .as_ref()
                 .and_then(|s| s.delegation.clone())
                 .unwrap_or_default();
             policy.validate().map_err(str::to_owned)?;
-            let active = helpers
-                .iter()
-                .filter(|h| {
-                    guard.runs.has_active_assignment(&h.state.id) || self.is_agent_busy(&h.state.id)
-                })
-                .count();
+            let (helpers, active) = self.helper_candidates(&guard, &parent_id);
             if active >= policy.max_concurrent {
                 return Err(
                     "The configured helper concurrency limit has been reached; helpers are busy"
                         .into(),
                 );
             }
-            let mut config = helper_config_in(&parent.state, &caller.config, name, worktree);
-            options.apply(&parent.state.config, &mut config)?;
+            let mut config = helper_config_in(parent, &caller.config, name, worktree);
+            options.apply(&parent.config, &mut config)?;
             if options.route.is_none() {
                 inherit_launch_model(&guard, parent_run.as_ref(), &mut config);
             }
-            let available = helpers.iter().find_map(|helper| {
-                if guard.runs.has_active_assignment(&helper.state.id) {
-                    return None;
-                }
-                let slot = coordinator
-                    .admission
-                    .try_slot_lease(&helper.state.id, HELPER_MAX_RUNS)?;
-                Some((helper.clone(), slot))
-            });
-            let (helper, baseline, slot) = if let Some((helper, slot)) = available {
-                let baseline = helper.state.config.clone();
-                guard.restore_agent_config(&helper.state.id, config);
-                (
-                    guard
-                        .get_agent(&helper.state.id)
-                        .expect("reserved helper exists"),
-                    Some(baseline),
-                    slot,
-                )
+            let (helper_id, baseline, slot) = if let Some((id, previous, slot)) =
+                self.try_reuse_helper(&guard, &helpers)
+            {
+                guard.restore_agent_config(&id, config);
+                (id, Some(previous), slot)
             } else {
                 if helpers.len() >= policy.max_concurrent {
                     return Err("The configured helper concurrency limit has been reached; helpers are busy; wait for a result".to_string());
@@ -830,13 +834,13 @@ impl AgentRunCoordinator {
                     .admission
                     .try_slot_lease(&helper.state.id, HELPER_MAX_RUNS)
                     .expect("a new helper has a free slot");
-                (helper, None, slot)
+                (helper.state.id, None, slot)
             };
             if let Some(worktree) = worktree {
                 worktrees::remember_repo(&mut guard.helper_worktree_repos, worktree);
             }
             (
-                helper,
+                helper_id,
                 baseline,
                 guard.control_plane_persist_request(),
                 slot,
@@ -846,15 +850,15 @@ impl AgentRunCoordinator {
         if let Err(error) = persist_request.save().await {
             let mut guard = coordinator.state.write().await;
             if let Some(config) = baseline {
-                guard.restore_agent_config(&helper.state.id, config);
+                guard.restore_agent_config(&helper_id, config);
             } else {
-                guard.remove_agent(&helper.state.id);
+                guard.remove_agent(&helper_id);
             }
             return Err(format!("Could not persist helper creation: {error}"));
         }
         drop(transaction);
         let request = AgentRunRequest {
-            agent_id: helper.state.id.clone(),
+            agent_id: helper_id.clone(),
             content: Content {
                 text: task,
                 ..Content::default()
@@ -877,18 +881,53 @@ impl AgentRunCoordinator {
             _reservation: RunReservation::new(session, slot),
             permit,
         };
-        let result = coordinator
+        let result: TaskResultResponse = coordinator
             .run_locked(request, ticket, |_, _| Ok(()), None, None)
             .await
             .map_err(|error| error.message().to_string())?;
-        let mut answer = serde_json::json!({"agentId": helper.state.id, "status": result.result.status, "result": result.result.data, "error": result.result.error});
-        if let Some(content) = result.result.data.as_ref().map(|v| v.text.as_str()) {
+        let mut answer = serde_json::json!({"agentId": helper_id, "status": result.status, "result": result.data, "error": result.error});
+        if let Some(content) = result.data.as_ref().map(|v| v.text.as_str()) {
             if let Some(validation) = helper_options::result_validation(Some(&options), content) {
                 answer["outputValidation"] = validation;
             }
         }
         Ok(answer.to_string())
     }
+
+    fn helper_candidates<'a>(
+        &self,
+        state: &'a DaemonState,
+        owner: &str,
+    ) -> (Vec<&'a AgentState>, usize) {
+        let helpers: Vec<_> = state
+            .ordered_runtimes()
+            .into_iter()
+            .map(|agent| agent.state_ref())
+            .filter(|agent| helper_parent(agent) == Some(owner))
+            .collect();
+        let active = helpers
+            .iter()
+            .filter(|h| state.runs.has_active_assignment(&h.id) || self.is_agent_busy(&h.id))
+            .count();
+        (helpers, active)
+    }
+
+    // The write lock protects the roster. Only a non-waiting lease can reserve
+    // an idle helper here. Waiting on admission would re-enter the state lock.
+    fn try_reuse_helper(
+        &self,
+        state: &DaemonState,
+        helpers: &[&AgentState],
+    ) -> Option<(String, AgentConfig, admission::SlotLease)> {
+        helpers.iter().find_map(|helper| {
+            if state.runs.has_active_assignment(&helper.id) {
+                return None;
+            }
+            let slot = self.admission.try_slot_lease(&helper.id, HELPER_MAX_RUNS)?;
+            Some((helper.id.clone(), helper.config.clone(), slot))
+        })
+    }
+
     pub(crate) fn new(state: SharedDaemonState, run_limiter: Arc<Semaphore>) -> Self {
         crate::memory_provider::bind_legacy_dispatch_state(&state);
         let control_plane_transactions = Arc::new(Mutex::new(()));
@@ -1221,7 +1260,7 @@ impl AgentRunCoordinator {
         &self,
         request: AgentRunRequest,
         run_id: String,
-    ) -> Result<AgentRunEnvelope, ApiError> {
+    ) -> Result<(), ApiError> {
         self.run_spawned(
             request,
             PermitMode::Wait,
@@ -1238,7 +1277,7 @@ impl AgentRunCoordinator {
         run_id: String,
         ticket: RunTicket,
         prepared: crate::browser::PreparedBrowserSelection,
-    ) -> Result<AgentRunEnvelope, ApiError> {
+    ) -> Result<(), ApiError> {
         let coordinator = self.clone();
         tokio::spawn(async move {
             coordinator.prevalidate(&request).await?;
@@ -1282,7 +1321,7 @@ impl AgentRunCoordinator {
         .await
     }
 
-    async fn run_spawned<F>(
+    async fn run_spawned<F, R: RunReply>(
         &self,
         request: AgentRunRequest,
         permit_mode: PermitMode,
@@ -1290,7 +1329,7 @@ impl AgentRunCoordinator {
         commit: F,
         rollback: Option<AgentRunRollback>,
         accepted: Option<String>,
-    ) -> Result<AgentRunEnvelope, ApiError>
+    ) -> Result<R, ApiError>
     where
         F: FnOnce(&mut DaemonState, &RunOutcome) -> Result<(), ApiError> + Send + 'static,
     {
@@ -1524,14 +1563,14 @@ impl AgentRunCoordinator {
         }
     }
 
-    async fn run_locked<F>(
+    async fn run_locked<F, R: RunReply>(
         &self,
         request: AgentRunRequest,
         ticket: RunTicket,
         commit: F,
         rollback: Option<AgentRunRollback>,
         accepted: Option<String>,
-    ) -> Result<AgentRunEnvelope, ApiError>
+    ) -> Result<R, ApiError>
     where
         F: FnOnce(&mut DaemonState, &RunOutcome) -> Result<(), ApiError> + Send,
     {
@@ -1619,7 +1658,7 @@ impl AgentRunCoordinator {
         let helper_name = guard
             .agents
             .get(&run.agent_id)
-            .map(|agent| agent.state().name.clone())
+            .map(|agent| agent.state_ref().name.clone())
             .unwrap_or_else(|| "Helper".into());
         let input = crate::chat_results::SaveResultInput {
             id: None,
@@ -1660,7 +1699,7 @@ impl AgentRunCoordinator {
         }
     }
 
-    async fn run_locked_inner<F>(
+    async fn run_locked_inner<F, R: RunReply>(
         &self,
         request: AgentRunRequest,
         ticket: RunTicket,
@@ -1669,7 +1708,7 @@ impl AgentRunCoordinator {
         accepted: Option<String>,
         browser_selection: Option<crate::browser::PreparedBrowserSelection>,
         system_followup: Option<SystemFollowup>,
-    ) -> Result<AgentRunEnvelope, ApiError>
+    ) -> Result<R, ApiError>
     where
         F: FnOnce(&mut DaemonState, &RunOutcome) -> Result<(), ApiError> + Send,
     {
@@ -2351,7 +2390,7 @@ impl AgentRunCoordinator {
             && !is_reminder_verification
             && delegated_parent.is_none()
             && peer_sources.is_empty()
-            && is_standalone(&runtime.state());
+            && is_standalone(runtime.state_ref());
         let ready_mcp = if delegated_parent.is_none() && !is_helper_config(&original_config) {
             self.mcp
                 .as_ref()
@@ -2431,7 +2470,7 @@ impl AgentRunCoordinator {
                     crate::workspace_context::WorkspaceRunContext::load_for_query(
                         self.state.clone(),
                         self.mcp_manager(),
-                        &runtime.state(),
+                        runtime.state_ref(),
                         &crate::runs::RunLink {
                             agent_id: agent_id.clone(),
                             session_id: session_id.clone(),
@@ -2658,7 +2697,7 @@ impl AgentRunCoordinator {
             runtime.register_provider(Arc::new(
                 crate::tools::todo::context::CanonicalTaskProvider {
                     root: tool_context.workspace_root.clone(),
-                    owner_id: tool_context.todo_owner_id(&runtime.state()).to_string(),
+                    owner_id: tool_context.todo_owner_id(runtime.state_ref()).to_string(),
                 },
             ));
         }
@@ -2708,7 +2747,7 @@ impl AgentRunCoordinator {
                 },
                 live_run.control().cancel,
                 &original_config,
-                &runtime.state(),
+                runtime.state_ref(),
                 mcp_for_run.clone(),
             )
             .with_origins(delegated_parent.clone(), peer_sources.clone())
@@ -2951,7 +2990,8 @@ impl AgentRunCoordinator {
             .map_err(ApiError::service_unavailable)?;
         let transaction = self.control_plane_transaction().await;
         let (
-            snapshot,
+            reply,
+            agent_name,
             change_set,
             finished,
             counted_turn,
@@ -3105,10 +3145,8 @@ impl AgentRunCoordinator {
             let helper_result_undo = result.data.as_ref().and_then(|reply| {
                 Self::stage_helper_result_in_main_chat(&mut guard, &run_id, &reply.text)
             });
-            let snapshot = guard
-                .get_agent(&agent_id)
-                .expect("a committed agent stays registered");
-            let snapshot = AgentRuntimeSnapshotResponse::new(&snapshot, &guard);
+            let agent_name = guard.agents[&agent_id].state_ref().name.clone();
+            let reply = R::capture(&guard, &agent_id, &result);
             let finished = guard.runs.get(&run_id).cloned();
             let previous_skills = guard.skills.clone();
             if let Some(run) = &finished {
@@ -3139,7 +3177,8 @@ impl AgentRunCoordinator {
                 }
             }
             (
-                snapshot,
+                reply,
+                agent_name,
                 change_set,
                 finished,
                 counted_turn,
@@ -3261,17 +3300,20 @@ impl AgentRunCoordinator {
         {
             self.clear_main_chat_locked(&agent_id, &session_id).await?;
             let guard = self.state.read().await;
-            let snapshot = guard.get_agent(&agent_id).ok_or_else(ApiError::not_found)?;
-            return Ok(AgentRunEnvelope {
-                agent: AgentRuntimeSnapshotResponse::new(&snapshot, &guard),
-                result: TaskResultResponse::from(&TaskResult::success(
+            if !guard.agents.contains_key(&agent_id) {
+                return Err(ApiError::not_found());
+            }
+            return Ok(R::capture(
+                &guard,
+                &agent_id,
+                &TaskResult::success(
                     Content {
                         text: main_chat_clear::CLEAR_DONE.into(),
                         ..Default::default()
                     },
                     result.duration_ms,
-                )),
-            });
+                ),
+            ));
         }
 
         // Both launching-parent and child settlement use the same durable,
@@ -3288,8 +3330,8 @@ impl AgentRunCoordinator {
         if !silent_checkin && !workspace_primary_memory {
             persist_task_result_memory(
                 &result,
-                &snapshot.state.id,
-                &snapshot.state.name,
+                &agent_id,
+                &agent_name,
                 memory,
                 memory_embeddings,
                 memory_store,
@@ -3351,10 +3393,7 @@ impl AgentRunCoordinator {
             });
         }
 
-        Ok(AgentRunEnvelope {
-            agent: snapshot,
-            result: TaskResultResponse::from(&result),
-        })
+        Ok(reply)
     }
 
     pub(crate) fn try_admit(&self) -> Result<AgentRunPermit, ApiError> {

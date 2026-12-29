@@ -104,6 +104,10 @@ impl ModelTokenEstimator {
 }
 
 impl ContextTokenEstimator for ModelTokenEstimator {
+    fn stable_message_costs(&self) -> bool {
+        true
+    }
+
     fn message_tokens(&self, message: &Message) -> u64 {
         let content = &message.content;
         let extra = match message.role {

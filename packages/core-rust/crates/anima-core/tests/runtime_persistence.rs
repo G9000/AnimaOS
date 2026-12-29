@@ -17,6 +17,7 @@ use serde_json::json;
 enum Fault {
     Lookup,
     StoppedLookup,
+    StalledLookup,
     WrongAgent,
     WrongKey,
     WrongType,
@@ -58,6 +59,7 @@ impl DatabaseAdapter for FaultDatabase {
         }
         let (status, output) = match &self.fault {
             Fault::Lookup => return Err(PersistenceError::Query("injected lookup failure".into())),
+            Fault::StalledLookup => return std::future::pending().await,
             Fault::PendingWrite | Fault::StoppedLookup => return Ok(None),
             Fault::WrongAgent | Fault::WrongKey | Fault::WrongType => (
                 StepStatus::Done,
@@ -341,6 +343,14 @@ async fn owner_stop_during_failed_lookup_wins_over_persistence_failure() {
 #[tokio::test]
 async fn owner_stop_during_successful_lookup_prevents_pending_writes() {
     assert_stopped_lookup(Fault::StoppedLookup).await;
+}
+
+#[tokio::test]
+async fn owner_stop_abandons_a_stalled_lookup_before_writing_any_pending_step() {
+    use futures::FutureExt;
+    assert_stopped_lookup(Fault::StalledLookup)
+        .now_or_never()
+        .expect("the second lookup signals stop on its first poll");
 }
 
 async fn assert_stopped_lookup(fault: Fault) {

@@ -592,7 +592,6 @@ impl ToolExecutionContext {
                     .collect(),
             );
         }
-        let name = tool_call.name.clone();
         let projection = (
             self.tool_results.clone(),
             agent.id.clone(),
@@ -605,7 +604,7 @@ impl ToolExecutionContext {
         self.observed_file = observed_file.clone();
         let completion = self.completion_review.clone().map(|review| {
             let prepared = review.prepare(self.workspace_root.as_deref(), &tool_call);
-            (review, prepared, tool_call.clone())
+            (review, prepared)
         });
         let budget = self.execution_budget.clone();
         let cancel = self.cancel.clone();
@@ -670,7 +669,7 @@ impl ToolExecutionContext {
         // execute_tool_inner acknowledges the action journal before returning.
         // An actual effect with an uncertain outcome save is an error here and
         // cannot be converted into successful completion evidence.
-        if let Some((review, prepared, call)) = completion {
+        if let Some((review, prepared)) = completion {
             review.settle(prepared, &call, &result);
         }
         if let Some(evidence) = evidence {
@@ -689,7 +688,7 @@ impl ToolExecutionContext {
             &call,
             result,
         );
-        web_search::project_result(&name, result)
+        web_search::project_result(&call.name, result)
     }
 
     async fn execute_tool_inner(

@@ -160,8 +160,8 @@ fn session_cwd(context: &ToolExecutionContext, call: &ToolCall) -> Result<PathBu
     )
 }
 
-fn session_env(terminal: bool) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = shell_env()
+fn session_env(shell: &str, terminal: bool) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = shell_env(shell)
         .into_iter()
         .filter(|(name, _)| !terminal || *name != "TERM")
         .map(|(name, value)| (name.to_string(), value.to_string_lossy().into_owned()))
@@ -231,7 +231,7 @@ async fn app_start(
     let mut args = flags.clone();
     args.push(command.clone());
     let mut config = AppSessionConfig::new(shell.clone(), args, &cwd);
-    config.env = session_env(true);
+    config.env = session_env(&shell, true);
     config.cols = cols;
     config.rows = rows;
     let binding = context.command_binding.as_deref().ok_or_else(|| {
@@ -542,7 +542,7 @@ async fn acp_start(
         program: PathBuf::from(&shell),
         args,
         cwd: cwd.clone(),
-        env: session_env(false),
+        env: session_env(&shell, false),
         env_clear: true,
         resume_session_id: resume,
         ask_modes: vec!["default".to_string()],

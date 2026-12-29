@@ -778,6 +778,10 @@ pub(crate) struct RunLedger {
 }
 
 impl RunLedger {
+    pub(crate) fn records(&self) -> impl Iterator<Item = &RunRecord> {
+        self.records.values()
+    }
+
     pub(super) fn records_for_helpers(&self) -> Vec<RunRecord> {
         self.records
             .values()

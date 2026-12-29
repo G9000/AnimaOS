@@ -1170,7 +1170,9 @@ mod tests {
             guard.control_plane_snapshot().agents[0].messages.len(),
             HOT_TAIL_MESSAGES
         );
-        assert_eq!(guard.agent_summaries()[0].message_count, HOT_TAIL_MESSAGES);
+        drop(guard);
+        let summaries = crate::routes::agents::handle_list_agent_summaries(&state).await;
+        assert_eq!(summaries.agents[0].message_count, HOT_TAIL_MESSAGES);
     }
 
     #[tokio::test]

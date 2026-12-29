@@ -989,6 +989,68 @@ async fn fixture(
 }
 
 #[tokio::test]
+async fn attachment_model_borrows_plain_turns_but_still_sanitizes_metadata_and_checks_scope() {
+    let lease = anima_core::CancelSignal::new();
+    let adapter = fixture(&[], None)
+        .await
+        .with_workspace_scope_lease(lease.clone());
+    let config = config("gpt-4o");
+    let mut input = request(
+        "agent",
+        "chat:session",
+        Content {
+            text: "ordinary chat".repeat(512),
+            metadata: Some(BTreeMap::from([(
+                "runId".into(),
+                DataValue::String("r".into()),
+            )])),
+            ..Content::default()
+        },
+    );
+    let plain = adapter.request_for_model(&config, &input).await.unwrap();
+    assert!(matches!(plain, Cow::Borrowed(_)));
+    assert_eq!(
+        plain.as_ref(),
+        &adapter.prepare_request(&config, &input).await.unwrap()
+    );
+
+    for key in [
+        ATTACHMENT_RECORDS_KEY,
+        ATTACHMENT_INPUT_TEXT_KEY,
+        anima_service_adapters::document_content::DOCUMENT_EXTRACTS_METADATA_KEY,
+        anima_service_adapters::document_visuals::DOCUMENT_VISUALS_KEY,
+        super::super::documents::pages::WORKSPACE_VISUALS_KEY,
+    ] {
+        let mut original = input.clone();
+        original.messages[0]
+            .content
+            .metadata
+            .as_mut()
+            .unwrap()
+            .insert(key.into(), DataValue::String("private".into()));
+        let prepared = adapter.request_for_model(&config, &original).await.unwrap();
+        assert_eq!(prepared.as_ref(), &input, "private field {key}");
+        assert!(original.messages[0]
+            .content
+            .metadata
+            .as_ref()
+            .unwrap()
+            .contains_key(key));
+    }
+    input.messages[0].content.metadata = Some(BTreeMap::new());
+    input.messages[0].content.attachments = Some(Vec::new());
+    let normalized = adapter.request_for_model(&config, &input).await.unwrap();
+    assert_eq!(
+        normalized.as_ref(),
+        &adapter.prepare_request(&config, &input).await.unwrap()
+    );
+    input.messages[0].content.metadata = None;
+    input.messages[0].content.attachments = None;
+    lease.cancel();
+    assert!(adapter.request_for_model(&config, &input).await.is_err());
+}
+
+#[tokio::test]
 async fn attachment_model_nonvision_unknown_and_legacy_never_read_files() {
     let temp = Temp::new();
     let row = record(&temp, "agent", "chat:session", "photo");

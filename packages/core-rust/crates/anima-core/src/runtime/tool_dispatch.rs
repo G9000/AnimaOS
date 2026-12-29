@@ -12,8 +12,8 @@ use crate::{
     ToolCall,
 };
 
-pub(super) struct FinishedToolStep {
-    pub(super) tool_call: ToolCall,
+pub(super) struct FinishedToolStep<'a> {
+    pub(super) tool_call: &'a ToolCall,
     pub(super) idempotency_key: String,
     step_index: i32,
     pub(super) recovered: bool,
@@ -21,7 +21,7 @@ pub(super) struct FinishedToolStep {
     pub(super) duration_ms: u64,
 }
 
-impl FinishedToolStep {
+impl FinishedToolStep<'_> {
     pub(super) fn finished_frame(&self, step_id: &str) -> RunFrame {
         RunFrame::ToolFinished {
             step_id: step_id.to_owned(),
@@ -36,14 +36,14 @@ impl FinishedToolStep {
 }
 
 impl AgentRuntime {
-    pub(super) async fn execute_tool_step<F, Fut>(
+    pub(super) async fn execute_tool_step<'a, F, Fut>(
         &self,
-        mut step: PreparedToolStep,
+        mut step: PreparedToolStep<'a>,
         step_id: &str,
         message: &Message,
         execute_tool: &F,
         budget_failure: &OnceLock<String>,
-    ) -> FinishedToolStep
+    ) -> FinishedToolStep<'a>
     where
         F: Fn(AgentState, Message, ToolCall) -> Fut,
         Fut: Future<Output = TaskResult<Content>>,
@@ -76,7 +76,7 @@ impl AgentRuntime {
 
     async fn dispatch_tool<F, Fut>(
         &self,
-        step: &mut PreparedToolStep,
+        step: &mut PreparedToolStep<'_>,
         step_id: &str,
         message: &Message,
         execute_tool: &F,
@@ -100,7 +100,7 @@ impl AgentRuntime {
         if let Some(observer) = &self.observer {
             observer.on_frame(RunFrame::ToolStarted {
                 step_id: step_id.to_owned(),
-                tool_call: observer.recorded_tool_call(&step.tool_call).into_owned(),
+                tool_call: observer.recorded_tool_call(step.tool_call).into_owned(),
             });
         }
         if let Some(result) = step.recovered_result.take() {
@@ -142,7 +142,7 @@ impl AgentRuntime {
         result
     }
 
-    pub(super) async fn persist_tool_results(&mut self, results: &[FinishedToolStep]) {
+    pub(super) async fn persist_tool_results(&mut self, results: &[FinishedToolStep<'_>]) {
         let Some(db) = self.db.clone() else { return };
         for step in results.iter().filter(|step| !step.recovered) {
             let terminal = Step {
@@ -156,7 +156,7 @@ impl AgentRuntime {
                     TaskStatus::Error => StepStatus::Failed,
                 },
                 input: Some(tool_step_input_json(
-                    &self.recorded_tool_call(&step.tool_call),
+                    &self.recorded_tool_call(step.tool_call),
                 )),
                 output: Some(tool_step_output_json(&step.result)),
             };

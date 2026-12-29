@@ -601,12 +601,11 @@ async fn execute_owned(
             runtime::require_authority(&authority, deadline, &cancel, &call).await?;
             // Invalidation is durable before any child can execute, including failed launches.
             write_manifest(&held, &name, Some(&previous), &manifest)?;
-            let helpers = runtime::sanitized_helper_directories(
-                runtime::OPERATOR_TOOL_PATH
-                    .get_or_init(|| std::env::var_os("PATH").unwrap_or_default()),
-                &workspace,
-                &root,
-            );
+            #[cfg(windows)]
+            let directories = crate::windows_cmd::helper_paths(runtime::operator_tool_path());
+            #[cfg(not(windows))]
+            let directories = std::env::split_paths(runtime::operator_tool_path());
+            let helpers = runtime::sanitized_helper_directories(directories, &workspace, &root);
             let observer = Arc::new(StorageObserver::new(
                 &environment,
                 limits,

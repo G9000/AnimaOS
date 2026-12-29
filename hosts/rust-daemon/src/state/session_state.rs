@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use anima_core::{AgentConfigUpdate, AgentRuntimeSnapshot};
+use anima_core::AgentConfigUpdate;
 use tracing::warn;
 
 use super::DaemonState;
@@ -195,27 +195,5 @@ impl DaemonState {
         }
         self.sessions.insert(record);
         true
-    }
-
-    /// Agents without their transcripts or events, ordered like `list_agents`
-    /// (`GET /api/agents?view=summary`, spec §3.3).
-    pub(crate) fn agent_summaries(&self) -> Vec<AgentRuntimeSnapshot> {
-        let mut summaries = self
-            .agents
-            .values()
-            .map(|runtime| {
-                self.with_derived_status(AgentRuntimeSnapshot {
-                    message_count: runtime.messages().len(),
-                    ..runtime.run_snapshot(Vec::new())
-                })
-            })
-            .collect::<Vec<_>>();
-        summaries.sort_by(|left, right| {
-            left.state
-                .created_at_ms
-                .cmp(&right.state.created_at_ms)
-                .then_with(|| left.state.id.cmp(&right.state.id))
-        });
-        summaries
     }
 }

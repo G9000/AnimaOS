@@ -548,6 +548,40 @@ fn seeded_request(agent_id: &str, room_id: &str) -> super::AgentRunRequest {
 }
 
 #[tokio::test]
+async fn queued_turn_commits_the_same_history_seen_by_a_later_synchronous_caller() {
+    let model = ScriptedModel::new(vec![
+        Step::Text(vec!["queued reply"]),
+        Step::Text(vec!["direct reply"]),
+    ]);
+    let (coordinator, agent) = coordinator_with(model).await;
+    let room = "chat:receipt";
+    add_chat(&coordinator, &agent, room).await;
+    let id = accept_web(&coordinator, &agent, room, "first").await;
+    wait_for(&coordinator, &id, RunStatus::Completed).await;
+    let reply = coordinator
+        .run(chat_request(&agent, room, "second"))
+        .await
+        .unwrap();
+    assert_eq!(reply.result.data.as_ref().unwrap().text, "direct reply");
+    assert_eq!(reply.agent.message_count, reply.agent.messages.len());
+    let texts = reply
+        .agent
+        .messages
+        .iter()
+        .filter(|m| m.room_id == room)
+        .map(|m| m.content.text.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(texts, ["first", "queued reply", "second", "direct reply"]);
+    let state = coordinator.state.read().await;
+    let queued = state.runs.get(&id).unwrap();
+    assert!(queued.terminal_published);
+    assert_eq!(
+        queued.reply_message_id.as_deref(),
+        Some(reply.agent.messages[1].id.as_str())
+    );
+}
+
+#[tokio::test]
 async fn an_accepted_run_that_is_not_waiting_or_was_stopped_is_refused_before_it_waits() {
     let model = ScriptedModel::new(vec![]);
     let (coordinator, agent_id) = coordinator_with(model.clone()).await;

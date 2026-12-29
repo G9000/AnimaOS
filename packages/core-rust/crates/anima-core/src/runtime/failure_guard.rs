@@ -14,42 +14,81 @@ use crate::primitives::{Content, DataValue, TaskResult, TaskStatus};
 const EXACT_FAILURE_HINT: &str = "This same tool call has returned the same error three times. Inspect the latest error, change the inputs or approach, or explain the blocker.";
 const VARIED_FAILURE_HINT: &str = "Three attempts with this tool failed despite different calls or errors. Check for a shared missing prerequisite. Respect denials and reconcile possible effects before trying another authorized approach. If blocked, explain what remains.";
 const BATCH_FAILURE_HINT: &str = "The same batch of tool calls has failed three times with the same errors. Inspect the latest results, change the inputs or approach, or explain the blocker.";
-pub(super) const REPEATED_SUCCESS_HINT: &str = "This same tool call has returned the same result three times. If that result is sufficient, use it; otherwise change the inputs or approach, or continue necessary polling.";
-pub(super) const REPEATED_TOOL_CYCLE_HINT: &str = "The same sequence of tool calls has returned the same results three times. If those results are sufficient, use them; otherwise change the inputs or approach, or continue necessary polling.";
+const REPEATED_SUCCESS_HINT: &str = "This same tool call has returned the same result three times. If that result is sufficient, use it; otherwise change the inputs or approach, or continue necessary polling.";
+const REPEATED_TOOL_CYCLE_HINT: &str = "The same sequence of tool calls has returned the same results three times. If those results are sufficient, use them; otherwise change the inputs or approach, or continue necessary polling.";
+const BATCH_SUCCESS_HINT: &str = "The same batch of tool calls has returned the same results three times. Use the evidence if it is sufficient. If tools are still available, change the inputs or approach, or continue necessary polling.";
 
-#[derive(Default)]
-pub(super) struct SuccessfulToolCycle {
-    history: Vec<[u8; 32]>,
-    warned: bool,
+#[derive(PartialEq, Eq)]
+enum RoundSignature {
+    Single([u8; 32]),
+    Batch([u8; 32]),
 }
 
-impl SuccessfulToolCycle {
-    pub(super) fn reset_history(&mut self) {
+#[derive(Default)]
+pub(super) struct SuccessfulRounds {
+    signature: Option<RoundSignature>,
+    count: u8,
+    history: Vec<[u8; 32]>,
+    cycle_warned: bool,
+}
+
+impl SuccessfulRounds {
+    pub(super) fn reset(&mut self) {
+        self.signature = None;
+        self.count = 0;
         self.history.clear();
     }
 
-    pub(super) fn observe(
+    pub(super) fn observe_round(&mut self, steps: &[FinishedToolStep<'_>]) -> Option<&'static str> {
+        if let [step] = steps {
+            return self.observe_single(step.tool_call, &step.result, step.recovered);
+        }
+        let signature = batch_fingerprint(steps, TaskStatus::Success).map(RoundSignature::Batch);
+        self.record(signature)
+    }
+
+    fn observe_single(
         &mut self,
         call: &ToolCall,
         result: &TaskResult<Content>,
         recovered: bool,
-    ) -> bool {
-        let Some(signature) = (!recovered)
+    ) -> Option<&'static str> {
+        let signature = (!recovered)
             .then(|| success_fingerprint(call, result))
             .flatten()
-        else {
-            self.reset_history();
-            return false;
+            .map(RoundSignature::Single);
+        self.record(signature)
+    }
+
+    fn record(&mut self, signature: Option<RoundSignature>) -> Option<&'static str> {
+        let Some(signature) = signature else {
+            self.reset();
+            return None;
         };
-        if self.history.len() == 12 {
-            self.history.remove(0);
+        let hint = match &signature {
+            RoundSignature::Single(pair) => {
+                if self.history.len() == 12 {
+                    self.history.remove(0);
+                }
+                self.history.push(*pair);
+                REPEATED_SUCCESS_HINT
+            }
+            RoundSignature::Batch(_) => {
+                self.history.clear();
+                BATCH_SUCCESS_HINT
+            }
+        };
+        if self.signature.as_ref() != Some(&signature) {
+            self.signature = Some(signature);
+            self.count = 0;
         }
-        self.history.push(signature);
-        if !self.warned && repeated_period(&self.history).is_some() {
-            self.warned = true;
-            return true;
+        let third = self.count == 2;
+        self.count = (self.count + 1).min(3);
+        if !self.cycle_warned && repeated_period(&self.history).is_some() {
+            self.cycle_warned = true;
+            return Some(REPEATED_TOOL_CYCLE_HINT);
         }
-        false
+        third.then_some(hint)
     }
 }
 
@@ -74,46 +113,6 @@ fn repeated_period(history: &[[u8; 32]]) -> Option<usize> {
     None
 }
 
-#[derive(Default)]
-pub(super) struct SuccessfulResultStreak {
-    signature: Option<[u8; 32]>,
-    count: u8,
-    warned: bool,
-}
-
-impl SuccessfulResultStreak {
-    pub(super) fn reset(&mut self) {
-        *self = Self::default();
-    }
-
-    pub(super) fn observe(
-        &mut self,
-        call: &ToolCall,
-        result: &TaskResult<Content>,
-        recovered: bool,
-    ) -> bool {
-        let Some(signature) = (!recovered)
-            .then(|| success_fingerprint(call, result))
-            .flatten()
-        else {
-            self.reset();
-            return false;
-        };
-        if self.signature == Some(signature) {
-            self.count = self.count.saturating_add(1).min(3);
-        } else {
-            self.signature = Some(signature);
-            self.count = 1;
-            self.warned = false;
-        }
-        if self.count == 3 && !self.warned {
-            self.warned = true;
-            return true;
-        }
-        false
-    }
-}
-
 fn success_fingerprint(call: &ToolCall, result: &TaskResult<Content>) -> Option<[u8; 32]> {
     if result.status != TaskStatus::Success || result.error.is_some() {
         return None;
@@ -132,6 +131,10 @@ fn success_fingerprint(call: &ToolCall, result: &TaskResult<Content>) -> Option<
     {
         return None;
     }
+    let scope = match content.metadata.as_ref().filter(|meta| !meta.is_empty()) {
+        Some(meta) => Some(complete_output_scope(meta, &call.id)?),
+        None => None,
+    };
     let arguments = bounded_arguments(&call.args)?;
     let mut digest = Sha256::new();
     digest.update(b"anima/repeated-success/v1\0");
@@ -143,8 +146,8 @@ fn success_fingerprint(call: &ToolCall, result: &TaskResult<Content>) -> Option<
         digest.update((bytes.len() as u64).to_be_bytes());
         digest.update(bytes);
     }
-    if let Some(meta) = content.metadata.as_ref().filter(|m| !m.is_empty()) {
-        for field in complete_output_scope(meta, &call.id)? {
+    if let Some(scope) = scope {
+        for field in scope {
             digest.update((field.len() as u64).to_be_bytes());
             digest.update(field.as_bytes());
         }
@@ -186,15 +189,9 @@ fn complete_output_scope<'a>(
     Some([workspace, field("agentId")?, field("runId")?])
 }
 
-#[derive(PartialEq, Eq)]
-enum FailureSignature {
-    Single([u8; 32]),
-    Batch([u8; 32]),
-}
-
 #[derive(Default)]
 pub(super) struct ExactFailureStreak {
-    signature: Option<FailureSignature>,
+    signature: Option<RoundSignature>,
     count: u8,
     last_tool: Option<[u8; 32]>,
     same_tool_failures: u8,
@@ -209,9 +206,9 @@ impl ExactFailureStreak {
         *self = Self::default();
     }
 
-    pub(super) fn observe_round(&mut self, steps: &[FinishedToolStep]) -> Option<&'static str> {
+    pub(super) fn observe_round(&mut self, steps: &[FinishedToolStep<'_>]) -> Option<&'static str> {
         if let [step] = steps {
-            let exact = self.observe(&step.tool_call, &step.result, step.recovered);
+            let exact = self.observe(step.tool_call, &step.result, step.recovered);
             self.signature.as_ref()?;
             let tool = Sha256::digest(step.tool_call.name.as_bytes()).into();
             if self.last_tool != Some(tool) {
@@ -226,16 +223,16 @@ impl ExactFailureStreak {
             };
         }
         self.last_tool = None;
-        self.record(batch_fingerprint(steps).map(FailureSignature::Batch))
+        self.record(batch_fingerprint(steps, TaskStatus::Error).map(RoundSignature::Batch))
             .then_some(BATCH_FAILURE_HINT)
     }
 
     fn observe(&mut self, call: &ToolCall, result: &TaskResult<Content>, recovered: bool) -> bool {
         let signature = (!recovered).then(|| fingerprint(call, result)).flatten();
-        self.record(signature.map(FailureSignature::Single))
+        self.record(signature.map(RoundSignature::Single))
     }
 
-    fn record(&mut self, signature: Option<FailureSignature>) -> bool {
+    fn record(&mut self, signature: Option<RoundSignature>) -> bool {
         let Some(signature) = signature else {
             self.reset();
             return false;
@@ -250,21 +247,24 @@ impl ExactFailureStreak {
     }
 }
 
-fn batch_fingerprint(steps: &[FinishedToolStep]) -> Option<[u8; 32]> {
+fn batch_fingerprint(steps: &[FinishedToolStep<'_>], status: TaskStatus) -> Option<[u8; 32]> {
     // Bound the temporary sort buffer and never compare a partial batch.
     const MAX_PAIRS: usize = MAX_CAPABILITY_ARGUMENT_BYTES / std::mem::size_of::<[u8; 32]>();
     if !(2..=MAX_PAIRS).contains(&steps.len())
         || steps
             .iter()
-            .any(|step| step.recovered || step.result.status != TaskStatus::Error)
+            .any(|step| step.recovered || step.result.status != status)
     {
         return None;
     }
     let mut pairs = Vec::with_capacity(steps.len());
     for step in steps {
-        pairs.push(fingerprint(&step.tool_call, &step.result)?);
+        pairs.push(match status {
+            TaskStatus::Success => success_fingerprint(step.tool_call, &step.result)?,
+            TaskStatus::Error => fingerprint(step.tool_call, &step.result)?,
+        });
     }
-    // Each digest binds a call to its own error. Sorting preserves duplicates and
+    // Each digest binds a call to its own result. Sorting preserves duplicates and
     // leaves the original call/result order untouched for persistence and delivery.
     pairs.sort_unstable();
     let mut digest = Sha256::new();
@@ -401,32 +401,56 @@ mod tests {
     }
 
     #[test]
+    fn repeated_tool_cycle_prefers_one_cycle_hint_when_a_streak_also_matches() {
+        let mut guard = SuccessfulRounds::default();
+        for (index, value) in ["A", "B", "B", "B"]
+            .into_iter()
+            .cycle()
+            .take(16)
+            .enumerate()
+        {
+            let hint = guard.observe_single(&call(), &success(value), false);
+            let expected = match index {
+                3 | 7 | 15 => Some(REPEATED_SUCCESS_HINT),
+                11 => Some(REPEATED_TOOL_CYCLE_HINT),
+                _ => None,
+            };
+            assert_eq!(hint, expected, "index {index}");
+        }
+    }
+
+    #[test]
     fn repeated_tool_cycle_bounds_history_and_warns_once_even_after_reset_or_changed_cycle() {
-        let mut guard = SuccessfulToolCycle::default();
+        let mut guard = SuccessfulRounds::default();
         for index in 0..30 {
             let mut call = call();
             call.id = format!("fresh-{index}");
             let mut result = success(&format!("result-{}", index % 2));
             result.duration_ms = index;
-            assert_eq!(guard.observe(&call, &result, false), index == 5);
+            assert_eq!(
+                guard.observe_single(&call, &result, false),
+                (index == 5).then_some(REPEATED_TOOL_CYCLE_HINT)
+            );
             assert!(guard.history.len() <= 12);
         }
         assert_eq!(guard.history.len(), 12);
-        assert!(!guard.observe(&call(), &error(), false));
+        assert!(guard.observe_single(&call(), &error(), false).is_none());
         assert!(guard.history.is_empty());
-        assert!(guard.warned);
+        assert!(guard.cycle_warned);
         for index in 0..12 {
-            assert!(!guard.observe(
-                &call(),
-                &success(&format!("different-{}", index % 3)),
-                false
-            ));
+            assert!(guard
+                .observe_single(
+                    &call(),
+                    &success(&format!("different-{}", index % 3)),
+                    false
+                )
+                .is_none());
         }
-        let mut fresh = SuccessfulToolCycle::default();
+        let mut fresh = SuccessfulRounds::default();
         for index in 0..6 {
             assert_eq!(
-                fresh.observe(&call(), &success(&format!("result-{}", index % 2)), false),
-                index == 5
+                fresh.observe_single(&call(), &success(&format!("result-{}", index % 2)), false),
+                (index == 5).then_some(REPEATED_TOOL_CYCLE_HINT)
             );
         }
     }
@@ -446,16 +470,24 @@ mod tests {
             (invalid_args, success("result-0"), false),
             (call(), success("result-0"), true),
         ] {
-            let mut guard = SuccessfulToolCycle::default();
+            let mut guard = SuccessfulRounds::default();
             for index in 0..5 {
-                assert!(!guard.observe(&call(), &success(&format!("result-{}", index % 2)), false));
+                assert!(guard
+                    .observe_single(&call(), &success(&format!("result-{}", index % 2)), false)
+                    .is_none());
             }
-            assert!(!guard.observe(&boundary_call, &boundary_result, recovered));
+            assert!(guard
+                .observe_single(&boundary_call, &boundary_result, recovered)
+                .is_none());
             assert!(guard.history.is_empty());
             for index in 0..6 {
                 assert_eq!(
-                    guard.observe(&call(), &success(&format!("result-{}", index % 2)), false),
-                    index == 5
+                    guard.observe_single(
+                        &call(),
+                        &success(&format!("result-{}", index % 2)),
+                        false
+                    ),
+                    (index == 5).then_some(REPEATED_TOOL_CYCLE_HINT)
                 );
             }
         }
@@ -472,17 +504,21 @@ mod tests {
             (changed_args, success("result-1")),
             (call(), success("result-X")),
         ] {
-            let mut guard = SuccessfulToolCycle::default();
+            let mut guard = SuccessfulRounds::default();
             for index in 0..5 {
-                assert!(!guard.observe(&call(), &success(&format!("result-{}", index % 2)), false));
+                assert!(guard
+                    .observe_single(&call(), &success(&format!("result-{}", index % 2)), false)
+                    .is_none());
             }
-            assert!(!guard.observe(&changed_call, &changed_result, false));
+            assert!(guard
+                .observe_single(&changed_call, &changed_result, false)
+                .is_none());
         }
     }
 
     #[test]
     fn repeated_success_result_streak_warns_once_with_canonical_args_and_empty_containers() {
-        let mut guard = SuccessfulResultStreak::default();
+        let mut guard = SuccessfulRounds::default();
         for index in 0..10 {
             let mut call = call();
             call.id = format!("fresh-{index}");
@@ -496,13 +532,23 @@ mod tests {
                 result.data.as_mut().unwrap().metadata = Some(BTreeMap::new());
                 result.data.as_mut().unwrap().attachments = Some(Vec::new());
             }
-            assert_eq!(guard.observe(&call, &result, false), index == 2);
+            assert_eq!(
+                guard.observe_single(&call, &result, false),
+                (index == 2).then_some(REPEATED_SUCCESS_HINT)
+            );
         }
         assert_eq!(guard.count, 3);
         guard.reset();
-        assert!(!guard.observe(&call(), &success("polling unchanged"), false));
-        assert!(!guard.observe(&call(), &success("polling unchanged"), false));
-        assert!(guard.observe(&call(), &success("polling unchanged"), false));
+        assert!(guard
+            .observe_single(&call(), &success("polling unchanged"), false)
+            .is_none());
+        assert!(guard
+            .observe_single(&call(), &success("polling unchanged"), false)
+            .is_none());
+        assert_eq!(
+            guard.observe_single(&call(), &success("polling unchanged"), false),
+            Some(REPEATED_SUCCESS_HINT)
+        );
     }
 
     #[test]
@@ -520,17 +566,22 @@ mod tests {
             (changed_name, success(&original)),
             (changed_args, success(&original)),
         ] {
-            let mut guard = SuccessfulResultStreak::default();
+            let mut guard = SuccessfulRounds::default();
             for index in 0..3 {
                 assert_eq!(
-                    guard.observe(&call(), &success(&original), false),
-                    index == 2
+                    guard.observe_single(&call(), &success(&original), false),
+                    (index == 2).then_some(REPEATED_SUCCESS_HINT)
                 );
             }
-            assert!(!guard.observe(&next_call, &next_result, false));
-            assert!(!guard.observe(&next_call, &next_result, false));
-            assert!(
-                guard.observe(&next_call, &next_result, false),
+            assert!(guard
+                .observe_single(&next_call, &next_result, false)
+                .is_none());
+            assert!(guard
+                .observe_single(&next_call, &next_result, false)
+                .is_none());
+            assert_eq!(
+                guard.observe_single(&next_call, &next_result, false),
+                Some(REPEATED_SUCCESS_HINT),
                 "changed evidence starts a new exact streak"
             );
         }
@@ -554,13 +605,16 @@ mod tests {
             )]));
             result
         };
-        let mut guard = SuccessfulResultStreak::default();
+        let mut guard = SuccessfulRounds::default();
         for (i, id) in ["first", "second", "third", "fourth"].iter().enumerate() {
             let call = ToolCall {
                 id: id.to_string(),
                 ..call()
             };
-            assert_eq!(guard.observe(&call, &scoped(id), false), i == 2);
+            assert_eq!(
+                guard.observe_single(&call, &scoped(id), false),
+                (i == 2).then_some(REPEATED_SUCCESS_HINT)
+            );
         }
         let call = call();
         let result = scoped(&call.id);
@@ -659,13 +713,18 @@ mod tests {
             (empty_name, good.clone(), false),
             (call(), good.clone(), true),
         ] {
-            let mut guard = SuccessfulResultStreak::default();
-            assert!(!guard.observe(&call(), &good, false));
-            assert!(!guard.observe(&call(), &good, false));
-            assert!(!guard.observe(&invalid_call, &invalid_result, recovered));
-            assert!(!guard.observe(&call(), &good, false));
-            assert!(!guard.observe(&call(), &good, false));
-            assert!(guard.observe(&call(), &good, false));
+            let mut guard = SuccessfulRounds::default();
+            assert!(guard.observe_single(&call(), &good, false).is_none());
+            assert!(guard.observe_single(&call(), &good, false).is_none());
+            assert!(guard
+                .observe_single(&invalid_call, &invalid_result, recovered)
+                .is_none());
+            assert!(guard.observe_single(&call(), &good, false).is_none());
+            assert!(guard.observe_single(&call(), &good, false).is_none());
+            assert_eq!(
+                guard.observe_single(&call(), &good, false),
+                Some(REPEATED_SUCCESS_HINT)
+            );
         }
     }
 

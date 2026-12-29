@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const BATCH_HINT: &str =
     "The same batch of tool calls has failed three times with the same errors.";
+const BATCH_SUCCESS_HINT: &str =
+    "The same batch of tool calls has returned the same results three times.";
 
 fn parallel_reads(round: usize) -> ModelGenerateResponse {
     let mut response = cycle_round(&format!("left-{round}"), 0);
@@ -34,6 +36,91 @@ fn read_script(
             ))])
             .collect(),
     )
+}
+
+#[test]
+fn repeated_parallel_success_warns_once_without_interrupting_polling_or_reordering_results() {
+    let rounds: Vec<_> = (1..=7).map(parallel_reads).collect();
+    let expected: Vec<_> = rounds
+        .iter()
+        .flat_map(|round| round.tool_calls.iter().flatten())
+        .map(|call| DataValue::String(call.id.clone()))
+        .collect();
+    let model = read_script(rounds);
+    let config = budget_config(8);
+    let mut runtime = AgentRuntime::new(config.clone(), model.clone());
+    let calls = AtomicUsize::new(0);
+    let result = block_on(runtime.run_with_context_and_tools(
+        Vec::new(),
+        text("Poll both files"),
+        |_, _, call| {
+            let duration = calls.fetch_add(1, Ordering::SeqCst) as u64;
+            let data = text(&format!("private-result-{:?}", call.args["position"]));
+            async move { TaskResult::success(data, duration) }
+        },
+    ));
+    assert_eq!(result.status, TaskStatus::Success);
+    assert_eq!(calls.load(Ordering::SeqCst), expected.len());
+    let requests = model.requests.lock().unwrap();
+    assert_eq!(requests.len(), 8);
+    for (i, (sent, request)) in requests.iter().enumerate() {
+        assert_eq!(sent, &config);
+        assert_eq!(
+            request.system.matches(BATCH_SUCCESS_HINT).count(),
+            usize::from(i == 3),
+            "request {i}"
+        );
+        assert!(!request.system.contains(REPEATED_SUCCESS_HINT));
+        assert!(!request.system.contains(REPEATED_TOOL_CYCLE_HINT));
+        assert!(!request.system.contains("private-argument-sentinel"));
+        assert!(!request.system.contains("private-result-"));
+    }
+    assert!(requests[3].1.system.contains("continue necessary polling"));
+    let ids: Vec<_> = requests[7]
+        .1
+        .messages
+        .iter()
+        .filter(|message| message.role == MessageRole::Tool)
+        .map(|message| message.content.metadata.as_ref().unwrap()["toolCallId"].clone())
+        .collect();
+    assert_eq!(ids, expected);
+    assert!(!serde_json::to_string(&runtime.snapshot())
+        .unwrap()
+        .contains(BATCH_SUCCESS_HINT));
+}
+
+#[test]
+fn repeated_parallel_success_skips_incomplete_or_oversized_evidence() {
+    let mut partial = text("same visible preview");
+    partial.metadata = Some(BTreeMap::from([(
+        "toolResultArtifact".into(),
+        DataValue::Null,
+    )]));
+    for hidden in [
+        partial,
+        text(&"x".repeat(MAX_CAPABILITY_ARGUMENT_BYTES + 1)),
+    ] {
+        let model = read_script((1..=4).map(parallel_reads));
+        let mut runtime = AgentRuntime::new(budget_config(8), model.clone());
+        let result = block_on(runtime.run_with_context_and_tools(
+            Vec::new(),
+            text("Poll both files"),
+            |_, _, call| {
+                let data = if call.id.starts_with("right") {
+                    hidden.clone()
+                } else {
+                    text("unchanged")
+                };
+                std::future::ready(TaskResult::success(data, 1))
+            },
+        ));
+        assert_eq!(result.status, TaskStatus::Success);
+        let requests = model.requests.lock().unwrap();
+        assert_eq!(requests.len(), 5);
+        assert!(requests
+            .iter()
+            .all(|(_, request)| !request.system.contains(BATCH_SUCCESS_HINT)));
+    }
 }
 
 #[test]
@@ -149,7 +236,11 @@ fn one_oversized_error_makes_the_whole_batch_ineligible() {
     }
 }
 
-fn seed_third_round_replay(runtime: &mut AgentRuntime, input: &mut Content) {
+fn seed_third_round_replay(
+    runtime: &mut AgentRuntime,
+    input: &mut Content,
+    replay: TaskResult<Content>,
+) {
     input.metadata = Some(BTreeMap::from([(
         "retryKey".into(),
         DataValue::String("parallel-retry".into()),
@@ -165,7 +256,7 @@ fn seed_third_round_replay(runtime: &mut AgentRuntime, input: &mut Content) {
     let seeded = block_on(previous.run_with_context_and_tools(
         Vec::new(),
         input.clone(),
-        |_, _, _| async { TaskResult::error("right", 1) },
+        |_, _, _| std::future::ready(replay.clone()),
     ));
     assert_eq!(seeded.status, TaskStatus::Success);
     runtime.set_database(db);
@@ -173,11 +264,24 @@ fn seed_third_round_replay(runtime: &mut AgentRuntime, input: &mut Content) {
 
 #[test]
 fn require_uninterrupted_fresh_matching_pairs() {
+    check_matching_pairs(TaskStatus::Error, BATCH_HINT);
+}
+
+#[test]
+fn repeated_parallel_success_requires_uninterrupted_fresh_matching_pairs() {
+    check_matching_pairs(TaskStatus::Success, BATCH_SUCCESS_HINT);
+}
+
+fn check_matching_pairs(status: TaskStatus, hint: &str) {
+    let result_for = |value: &str| match status {
+        TaskStatus::Error => TaskResult::error(value, 1),
+        TaskStatus::Success => TaskResult::success(text(value), 1),
+    };
     #[derive(Debug, Clone, Copy)]
     enum Change {
-        MixedSuccess,
-        Error,
-        SwappedErrors,
+        MixedStatus,
+        Result,
+        SwappedResults,
         Argument,
         Duplicate,
         Single,
@@ -185,9 +289,9 @@ fn require_uninterrupted_fresh_matching_pairs() {
         Recovered,
     }
     for change in [
-        Change::MixedSuccess,
-        Change::Error,
-        Change::SwappedErrors,
+        Change::MixedStatus,
+        Change::Result,
+        Change::SwappedResults,
         Change::Argument,
         Change::Duplicate,
         Change::Single,
@@ -216,20 +320,25 @@ fn require_uninterrupted_fresh_matching_pairs() {
         runtime.set_run_control(control.clone());
         let mut input = text("Read both files");
         if matches!(change, Change::Recovered) {
-            seed_third_round_replay(&mut runtime, &mut input);
+            seed_third_round_replay(&mut runtime, &mut input, result_for("right"));
         }
         let result =
             block_on(
                 runtime.run_with_context_and_tools(Vec::new(), input, |_, _, call| {
                     let mut right = call.id.starts_with("right");
-                    if matches!(change, Change::SwappedErrors) && call.id.ends_with("-3") {
+                    if matches!(change, Change::SwappedResults) && call.id.ends_with("-3") {
                         right = !right;
                     }
-                    let mut result = TaskResult::error(if right { "right" } else { "left" }, 1);
+                    let mut result = result_for(if right { "right" } else { "left" });
                     if call.id == "right-3" {
                         match change {
-                            Change::MixedSuccess => result = TaskResult::success(text("found"), 1),
-                            Change::Error => result = TaskResult::error("changed", 1),
+                            Change::MixedStatus => {
+                                result = match status {
+                                    TaskStatus::Success => TaskResult::error("failed", 1),
+                                    TaskStatus::Error => TaskResult::success(text("found"), 1),
+                                }
+                            }
+                            Change::Result => result = result_for("changed"),
                             Change::Steering => control
                                 .steering
                                 .push(text("Check the repaired files"))
@@ -247,7 +356,7 @@ fn require_uninterrupted_fresh_matching_pairs() {
         for (i, (config, request)) in requests.iter().enumerate() {
             assert!(!config.tools.as_ref().unwrap().is_empty(), "{change:?}");
             assert_eq!(
-                request.system.contains(BATCH_HINT),
+                request.system.contains(hint),
                 i == 6,
                 "{change:?} on request {i}"
             );
@@ -257,6 +366,18 @@ fn require_uninterrupted_fresh_matching_pairs() {
 
 #[test]
 fn respect_explicit_round_limits_and_stop() {
+    check_round_limits(TaskResult::error("unavailable", 1), BATCH_HINT);
+}
+
+#[test]
+fn repeated_parallel_success_respects_explicit_round_limits_and_stop() {
+    check_round_limits(
+        TaskResult::success(text("unchanged"), 1),
+        BATCH_SUCCESS_HINT,
+    );
+}
+
+fn check_round_limits(outcome: TaskResult<Content>, hint: &str) {
     for (rounds, stop) in [(2, false), (3, false), (6, true)] {
         let model = read_script((1..=rounds).map(parallel_reads));
         let mut runtime = AgentRuntime::new(budget_config(rounds), model.clone());
@@ -272,7 +393,7 @@ fn respect_explicit_round_limits_and_stop() {
                 if stop && count == 2 * rounds {
                     control.cancel.cancel();
                 }
-                async { TaskResult::error("unavailable", 1) }
+                std::future::ready(outcome.clone())
             },
         ));
         assert_eq!(calls.load(Ordering::SeqCst), 2 * rounds);
@@ -295,7 +416,7 @@ fn respect_explicit_round_limits_and_stop() {
                 .1
                 .system
                 .contains("Tool-round budget exhausted"));
-            assert_eq!(requests[rounds].1.system.contains(BATCH_HINT), rounds == 3);
+            assert_eq!(requests[rounds].1.system.contains(hint), rounds == 3);
             let metadata = result.data.unwrap().metadata.unwrap();
             assert_eq!(metadata["budgetWrapup"], DataValue::Bool(true));
             assert!(!metadata.contains_key("noProgressWrapup"));

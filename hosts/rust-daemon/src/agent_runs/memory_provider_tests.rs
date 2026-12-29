@@ -200,8 +200,15 @@ async fn workspace_context_helpers_never_inherit_binding_or_remote_tools() {
         .acquire_ticket(&request, super::PermitMode::TryNow, None, None)
         .await
         .unwrap();
-    let future =
-        coordinator.run_locked_inner(request, ticket, |_, _| Ok(()), None, None, None, None);
+    let future = coordinator.run_locked_inner::<_, super::AgentRunEnvelope>(
+        request,
+        ticket,
+        |_, _| Ok(()),
+        None,
+        None,
+        None,
+        None,
+    );
     let bytes = std::mem::size_of_val(&future);
     println!("ordinary run coordinator future: {bytes} bytes; MCP manager: {} bytes; tool context: {} bytes",std::mem::size_of::<crate::mcp::McpManager>(),std::mem::size_of::<crate::tools::ToolExecutionContext>());
     assert!(bytes<2*1024*1024,"ordinary run future must fit within a default worker stack before accounting for call frames");

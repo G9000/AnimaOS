@@ -239,12 +239,11 @@ pub(crate) async fn handle_list_agents(
     state: &SharedDaemonState,
 ) -> Result<AgentsEnvelope, ApiError> {
     let guard = state.read().await;
-    let snapshots = guard.list_agents();
-
     Ok(AgentsEnvelope {
-        agents: snapshots
-            .iter()
-            .map(|snapshot| AgentRuntimeSnapshotResponse::new(snapshot, &guard))
+        agents: guard
+            .ordered_runtimes()
+            .into_iter()
+            .map(|runtime| AgentRuntimeSnapshotResponse::from_runtime(runtime, &guard))
             .collect(),
     })
 }
@@ -253,11 +252,11 @@ pub(crate) async fn handle_list_agent_summaries(
     state: &SharedDaemonState,
 ) -> AgentSummariesEnvelope {
     let guard = state.read().await;
-    let summaries = guard.agent_summaries();
     AgentSummariesEnvelope {
-        agents: summaries
-            .iter()
-            .map(|snapshot| AgentSummaryResponse::new(snapshot, &guard))
+        agents: guard
+            .ordered_runtimes()
+            .into_iter()
+            .map(|runtime| AgentSummaryResponse::from_runtime(runtime, &guard))
             .collect(),
     }
 }
@@ -267,11 +266,9 @@ pub(crate) async fn handle_get_agent(
     state: &SharedDaemonState,
 ) -> Result<AgentEnvelope, ApiError> {
     let guard = state.read().await;
-    let snapshot = guard.get_agent(agent_id);
-
-    match snapshot {
-        Some(snapshot) => Ok(AgentEnvelope {
-            agent: AgentRuntimeSnapshotResponse::new(&snapshot, &guard),
+    match guard.agents.get(agent_id) {
+        Some(runtime) => Ok(AgentEnvelope {
+            agent: AgentRuntimeSnapshotResponse::from_runtime(runtime, &guard),
         }),
         None => Err(ApiError::not_found()),
     }

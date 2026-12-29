@@ -79,11 +79,15 @@ const SHELL_ENV_FIXED: &[(&str, &str)] = &[("PAGER", "cat"), ("GIT_PAGER", "cat"
 
 /// The whole environment of a `bash` or `bg_start` child; callers apply it
 /// after `env_clear`.
-pub(super) fn shell_env() -> Vec<(&'static str, OsString)> {
+pub(super) fn shell_env(_executable: &str) -> Vec<(&'static str, OsString)> {
     let mut env = SHELL_ENV_ALLOWLIST
         .iter()
         .filter_map(|name| std::env::var_os(name).map(|value| (*name, value)))
         .collect::<Vec<_>>();
+    #[cfg(windows)]
+    if let Some((_, value)) = env.iter_mut().find(|(name, _)| *name == "PATH") {
+        *value = crate::windows_cmd::search_path(Path::new(_executable), std::mem::take(value));
+    }
     env.extend(
         SHELL_ENV_FIXED
             .iter()
@@ -357,7 +361,7 @@ async fn run_unix_shell(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env_clear()
-        .envs(shell_env());
+        .envs(shell_env(&executable));
     // A Linux namespace starts a suspended launcher, then calls us again
     // before releasing it. Let the owner revoke during that setup delay.
     let launching =
@@ -647,7 +651,7 @@ fn execute_windows_from_root_owned(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env_clear()
-        .envs(shell_env());
+        .envs(shell_env(&executable));
     use process_wrap::std::{CommandWrap, CreationFlags, JobObject};
     let mut wrapped = CommandWrap::from(builder);
     let mut creation = CreationFlags(Default::default());
@@ -1113,7 +1117,7 @@ mod env_tests {
         for key in keys {
             std::env::set_var(key, "secret");
         }
-        let env = shell_env();
+        let env = shell_env("cmd.exe");
         for key in keys {
             std::env::remove_var(key);
         }

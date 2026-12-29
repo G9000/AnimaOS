@@ -71,6 +71,8 @@ mod tool_rpc;
 mod tools;
 mod usage;
 mod voice;
+#[cfg(windows)]
+mod windows_cmd;
 mod worker_dispatch;
 mod workspace_context;
 mod workspace_file_preview;

@@ -18,9 +18,9 @@ pub(crate) use async_helper::{
 };
 pub(crate) use delegation_origin::sha256 as committed_output_sha256;
 pub(crate) use delegation_origin::{
-    ensure_origin_evidence_capacity, origin_pins, validate_origin_snapshot, DelegationDisposition,
-    DelegationEvidence, DelegationFinalOutput, DelegationOrigin, DelegationOutput,
-    DelegationOutputBinding, PendingDelegations,
+    ensure_origin_evidence_capacity, origin_pins, origin_pins_for, validate_origin_snapshot,
+    DelegationDisposition, DelegationEvidence, DelegationFinalOutput, DelegationOrigin,
+    DelegationOutput, DelegationOutputBinding, PendingDelegations,
 };
 
 #[allow(unused_imports)] // Later M1 tasks consume the remaining names.

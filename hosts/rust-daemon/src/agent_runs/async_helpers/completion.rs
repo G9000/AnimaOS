@@ -15,7 +15,7 @@ fn unavailable(state: &DaemonState, child: &RunRecord) -> Option<&'static str> {
     let Some(owner) = state.agents.get(&helper.owner_agent_id) else {
         return Some("The owning agent is missing");
     };
-    if !super::super::is_standalone(&owner.state())
+    if !super::super::is_standalone(owner.state_ref())
         || !owner.config().allows_tool("spawn_helper_async")
     {
         return Some("The agent no longer grants automatic helper work");

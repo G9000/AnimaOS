@@ -262,7 +262,7 @@ impl super::AgentRunCoordinator {
                 d.agent_id == agent_id && d.session_id.as_deref().is_none_or(|id| id == session_id)
             });
         let scope = Scope {
-            can_delegate: super::is_standalone(&runtime.state()),
+            can_delegate: super::is_standalone(runtime.state_ref()),
             owner_chat,
             owner_main: owner_chat && session.main_chat && session.has_main_chat_identity(),
             mcp_available: self.mcp.is_some(),
@@ -299,7 +299,7 @@ impl super::AgentRunCoordinator {
             }
             None => ("next_owner_turn", None, false, current.clone(), None),
         };
-        let agent = runtime.state();
+        let agent = runtime.state_ref();
         let running = active.is_none_or(|r| {
             r.stop.is_none()
                 && state
@@ -319,7 +319,7 @@ impl super::AgentRunCoordinator {
                 && catalog.as_ref().is_none_or(|catalog| catalog.as_ref()
                     .is_some_and(|captured| captured.still_permitted(&state, &tool.name)));
             let risk = crate::approvals::policy::risk_class(&tool.name);
-            let verdict = state.approval_policy_verdict(&agent, session_id, &anima_core::ToolCall {
+            let verdict = state.approval_policy_verdict(agent, session_id, &anima_core::ToolCall {
                 id: "capabilities".into(), name: tool.name.clone(), args: Default::default(),
             });
             let approval = match verdict {

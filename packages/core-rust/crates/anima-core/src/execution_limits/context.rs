@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::{
@@ -549,12 +550,22 @@ impl ModelCallContext {
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateRequest, String> {
+        let (prepared, _) = self.prepare_view(config, request).await?;
+        Ok(prepared.into_owned())
+    }
+
+    async fn prepare_view<'a>(
+        &self,
+        config: &AgentConfig,
+        request: &'a ModelGenerateRequest,
+    ) -> Result<(Cow<'a, ModelGenerateRequest>, ReservationInput), String> {
         self.check_live()?;
         let allowance = self
             .execution
             .check_authority_for(Some(&self.request_cancel))
             .await?;
-        let input = reservation_input(config, request, &allowance)?;
+        let charge = reservation_input(config, request)?;
+        let input = charge.tokens(&allowance);
         let output = u64::from(
             request
                 .max_tokens
@@ -566,11 +577,13 @@ impl ModelCallContext {
         if input == 0 || input > allowance.remaining_input_tokens || output == 0 {
             return Err("Shared execution token allowance exhausted".into());
         }
-        let mut prepared = request.clone();
-        prepared.max_tokens =
-            Some(u32::try_from(output).map_err(|_| "Invalid model output allowance")?);
+        let cap = Some(u32::try_from(output).map_err(|_| "Invalid model output allowance")?);
+        let mut prepared = Cow::Borrowed(request);
+        if request.max_tokens != cap {
+            prepared.to_mut().max_tokens = cap;
+        }
         self.check_live()?;
-        Ok(prepared)
+        Ok((prepared, charge))
     }
 
     pub async fn reserve_model_attempt(
@@ -600,12 +613,26 @@ impl ModelCallContext {
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<(ModelGenerateRequest, ExecutionPermit), String> {
-        let prepared = self.prepare_request(config, request).await?;
+        let (prepared, permit) = self.reserve_prepared_view(config, request).await?;
+        Ok((prepared.into_owned(), permit))
+    }
+
+    /// Borrow a request whose output cap already fits. Every physical attempt
+    /// still checks fresh authority, reserves capacity and requires settlement.
+    pub async fn reserve_prepared_view<'a>(
+        &self,
+        config: &AgentConfig,
+        request: &'a ModelGenerateRequest,
+    ) -> Result<(Cow<'a, ModelGenerateRequest>, ExecutionPermit), String> {
+        let (prepared, charge) = self.prepare_view(config, request).await?;
         let allowance = self
             .execution
             .check_authority_for(Some(&self.request_cancel))
             .await?;
-        let input = reservation_input(config, &prepared, &allowance)?;
+        let input = charge.tokens(&allowance);
+        if input == 0 || input > allowance.remaining_input_tokens {
+            return Err("Shared execution token allowance exhausted".into());
+        }
         let permit = self
             .reserve_model_attempt(
                 input,
@@ -686,11 +713,24 @@ impl ModelCallContext {
     }
 }
 
+enum ReservationInput {
+    Text(u64),
+    OpaqueMedia,
+}
+
+impl ReservationInput {
+    fn tokens(&self, allowance: &ExecutionAllowance) -> u64 {
+        match self {
+            Self::Text(tokens) => *tokens,
+            Self::OpaqueMedia => allowance.remaining_input_tokens,
+        }
+    }
+}
+
 fn reservation_input(
     config: &AgentConfig,
     request: &ModelGenerateRequest,
-    allowance: &ExecutionAllowance,
-) -> Result<u64, String> {
+) -> Result<ReservationInput, String> {
     if request.messages.iter().any(|m| {
         m.content
             .attachments
@@ -699,14 +739,31 @@ fn reservation_input(
     }) {
         // Opaque media has no portable tokenizer bound. Reserve all remaining
         // input allowance so two concurrent calls cannot assume it is free.
-        return Ok(allowance.remaining_input_tokens);
+        return Ok(ReservationInput::OpaqueMedia);
     }
-    let bytes = serde_json::to_vec(&(&request.system, &request.messages, &config.tools))
-        .map_err(|_| "Model request cannot be reserved")?
-        .len();
-    u64::try_from(bytes)
+    struct Size(usize);
+    impl std::io::Write for Size {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 = self
+                .0
+                .checked_add(bytes.len())
+                .ok_or_else(|| std::io::Error::other("Model request reservation overflow"))?;
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut bytes = Size(0);
+    serde_json::to_writer(
+        &mut bytes,
+        &(&request.system, &request.messages, &config.tools),
+    )
+    .map_err(|_| "Model request cannot be reserved")?;
+    u64::try_from(bytes.0)
         .ok()
         .and_then(|n| n.checked_add(256))
+        .map(ReservationInput::Text)
         .ok_or("Model request reservation overflow".into())
 }
 
@@ -1001,6 +1058,61 @@ mod tests {
             .await
             .is_err());
         assert_eq!(adapter.calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn prepared_view_charges_exact_json_bytes_and_preserves_the_caller_cap() {
+        let mut config = config();
+        config.tools = Some(vec![crate::ToolDescriptor {
+            name: "read".into(),
+            description: "line one\nline two".into(),
+            parameters_schema: BTreeMap::from([(
+                "type".into(),
+                crate::DataValue::String("object".into()),
+            )]),
+            examples: None,
+        }]);
+        let mut request = request();
+        request.system = "Quoted \"text\" and 東京".into();
+        request.messages.push(crate::Message {
+            id: "m".into(),
+            agent_id: "a".into(),
+            room_id: "r".into(),
+            created_at_ms: 1,
+            role: crate::MessageRole::User,
+            content: Content {
+                text: "line\n\t\\💡".repeat(2048),
+                ..Default::default()
+            },
+        });
+        request.max_tokens = Some(123);
+        let expected = serde_json::to_vec(&(&request.system, &request.messages, &config.tools))
+            .unwrap()
+            .len() as u64
+            + 256;
+        let ctx = context();
+        let before = ctx.execution.check_authority().await.unwrap();
+        let (prepared, mut permit) = ctx.reserve_prepared_view(&config, &request).await.unwrap();
+        assert!(matches!(prepared, Cow::Borrowed(_)));
+        let reserved = ctx.execution.check_authority().await.unwrap();
+        assert_eq!(
+            reserved.remaining_input_tokens,
+            before.remaining_input_tokens - expected
+        );
+        assert_eq!(
+            reserved.remaining_output_tokens,
+            before.remaining_output_tokens - 123
+        );
+        permit
+            .finish(SettlementOutcome::ProvenNeverSent)
+            .await
+            .unwrap();
+        assert_eq!(ctx.execution.check_authority().await.unwrap(), before);
+        request.max_tokens = Some(u32::MAX);
+        let (prepared, _) = ctx.prepare_view(&config, &request).await.unwrap();
+        assert!(matches!(prepared, Cow::Owned(_)));
+        assert!(prepared.max_tokens.unwrap() < u32::MAX);
+        assert_eq!(request.max_tokens, Some(u32::MAX));
     }
 
     #[tokio::test]

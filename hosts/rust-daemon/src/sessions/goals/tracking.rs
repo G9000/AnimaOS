@@ -256,11 +256,24 @@ pub(crate) fn link_new_workflow(
 pub(crate) fn retention_pins(
     snapshot: &crate::control_plane_store::ControlPlaneSnapshot,
 ) -> HashSet<String> {
-    let mut pins = crate::runs::origin_pins(snapshot);
+    retention_pins_for(
+        crate::runs::origin_pins(snapshot),
+        &snapshot.sessions,
+        &snapshot.jobs,
+        &snapshot.runs,
+    )
+}
+
+pub(crate) fn retention_pins_for<'a>(
+    mut pins: HashSet<String>,
+    sessions: impl IntoIterator<Item = &'a SessionRecord>,
+    jobs: impl IntoIterator<Item = &'a crate::jobs::AgentJobRecord>,
+    runs: impl IntoIterator<Item = &'a RunRecord>,
+) -> HashSet<String> {
     let mut goals = std::collections::HashMap::new();
     let mut linked_jobs = std::collections::HashMap::new();
     let mut linked_workflows = std::collections::HashMap::new();
-    for session in &snapshot.sessions {
+    for session in sessions {
         if session.archived || session.pending_clear_run_id.is_some() {
             continue;
         }
@@ -285,7 +298,7 @@ pub(crate) fn retention_pins(
     if goals.is_empty() && linked_jobs.is_empty() && linked_workflows.is_empty() {
         return pins;
     }
-    for job in &snapshot.jobs {
+    for job in jobs {
         if let Some(open) = job.workflow.as_ref().and_then(|binding| {
             linked_workflows.get(&(job.agent_id.as_str(), binding.workflow_id.as_str()))
         }) {
@@ -293,7 +306,7 @@ pub(crate) fn retention_pins(
         }
     }
     let mut retained = std::collections::HashMap::<_, Vec<_>>::new();
-    for run in &snapshot.runs {
+    for run in runs {
         if !run.mirrored || !run.status.is_terminal() || pins.contains(&run.id) {
             continue;
         }

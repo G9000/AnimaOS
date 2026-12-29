@@ -110,6 +110,40 @@ fn close_for_review(snapshot: &mut ControlPlaneSnapshot) {
 }
 
 #[tokio::test]
+async fn live_origin_pins_match_snapshot_for_job_attempts_and_removed_helpers() {
+    let snapshot = pending_source().await;
+    let helper = child(&snapshot).clone();
+    let mut job = snapshot.jobs[0].clone();
+    let expected = crate::runs::origin_pins(&snapshot);
+    assert_eq!(expected.len(), 3);
+    let mut state = DaemonState::new();
+    state.restore_control_plane_snapshot(snapshot).unwrap();
+    let check = |state: &DaemonState, expected: &HashSet<String>| {
+        let live = state.origin_pins();
+        assert_eq!(
+            live,
+            crate::runs::origin_pins(&state.control_plane_snapshot())
+        );
+        assert_eq!(&live, expected);
+    };
+    check(&state, &expected);
+
+    // Before the parent commits, only the running attempt and its child
+    // witness establish the relationship.
+    job.pending_delegations = None;
+    job.status = crate::jobs::AgentJobStatus::Running;
+    let id = job.id.clone();
+    state.jobs.insert(id.clone(), job);
+    state.runs.insert(helper.clone());
+    check(&state, &expected);
+    state.jobs.get_mut(&id).unwrap().attempt += 1;
+    check(&state, &HashSet::new());
+    state.jobs.get_mut(&id).unwrap().attempt -= 1;
+    state.agents.remove(&helper.agent_id);
+    check(&state, &HashSet::new());
+}
+
+#[tokio::test]
 async fn fp05_origin_authority_typed_witness_is_closed_and_preserves_claim_revision() {
     let snapshot = pending_source().await;
     let original = serde_json::to_value(child(&snapshot)).unwrap();

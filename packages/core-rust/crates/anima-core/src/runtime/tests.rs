@@ -1118,6 +1118,131 @@ fn run_remains_the_empty_context_compatibility_wrapper() {
 }
 
 #[test]
+fn persisted_tool_keys_keep_the_original_argument_encoding_in_every_scope() {
+    let mut input = host_message("message", MessageRole::User, "search");
+    let call = ToolCall {
+        name: "search".into(),
+        id: "call".into(),
+        args: BTreeMap::from([
+            ("z".into(), DataValue::String("two\nlines".into())),
+            (
+                "a".into(),
+                DataValue::Array(vec![DataValue::Number(-0.0), DataValue::Null]),
+            ),
+        ]),
+    };
+    let suffix = "\n2\n3\nsearch\n{\"a\":[-0.0,null],\"z\":\"two\\nlines\"}";
+    for (run, retry, scope) in [
+        (None, false, "agent\nmessage\nhost-room"),
+        (Some("run"), false, "agent\nrun\nmessage\nhost-room"),
+        (Some("run"), true, "agent\nretry"),
+    ] {
+        if retry {
+            input.content.metadata = Some(BTreeMap::from([(
+                "retryKey".into(),
+                DataValue::String("retry".into()),
+            )]));
+        }
+        let expected = uuid::Uuid::new_v5(
+            &uuid::Uuid::NAMESPACE_OID,
+            format!("{scope}{suffix}").as_bytes(),
+        );
+        assert_eq!(
+            super::tool_step_idempotency_key("agent", run, &input, 2, 3, &call),
+            expected.to_string()
+        );
+    }
+}
+
+#[test]
+fn trimmed_history_returns_for_the_tool_free_reply_without_copying_message_payloads() {
+    struct Meter;
+    impl crate::ContextTokenEstimator for Meter {
+        fn message_tokens(&self, _: &Message) -> u64 {
+            1
+        }
+        fn text_tokens(&self, _: &str) -> u64 {
+            0
+        }
+        fn tool_tokens(&self, tools: &[ToolDescriptor]) -> u64 {
+            if tools.is_empty() {
+                0
+            } else {
+                4
+            }
+        }
+    }
+
+    struct InspectHistory {
+        retained_text: usize,
+        recorder: RecordingToolCallingModelAdapter,
+    }
+    #[async_trait]
+    impl ModelAdapter for InspectHistory {
+        fn provider(&self) -> &str {
+            "history-probe"
+        }
+
+        async fn generate(
+            &self,
+            config: &AgentConfig,
+            request: &ModelGenerateRequest,
+        ) -> Result<ModelGenerateResponse, String> {
+            let retained = request.messages.iter().find(|m| m.id == "recent").unwrap();
+            assert_eq!(retained.content.text.as_ptr() as usize, self.retained_text);
+            self.recorder.generate(config, request).await
+        }
+    }
+    let history = vec![
+        host_message("first", MessageRole::User, "first question"),
+        host_message("answer", MessageRole::Assistant, "first answer"),
+        host_message("recent", MessageRole::User, &"history ".repeat(4096)),
+        host_message("latest", MessageRole::Assistant, "last answer"),
+    ];
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let model = InspectHistory {
+        retained_text: history[2].content.text.as_ptr() as usize,
+        recorder: RecordingToolCallingModelAdapter {
+            messages: captured.clone(),
+        },
+    };
+    let mut config = tool_config();
+    config
+        .settings
+        .get_or_insert_with(Default::default)
+        .max_tool_iterations = Some(1);
+    let mut runtime = AgentRuntime::new(config, Arc::new(model));
+    runtime.set_request_budget(crate::request_budget::RequestBudget::new(7, Meter));
+    let result = block_on(runtime.run_with_context_and_tools(
+        history,
+        Content {
+            text: "check".into(),
+            ..Default::default()
+        },
+        |_, _, _| async {
+            TaskResult::success(
+                Content {
+                    text: "evidence".into(),
+                    ..Default::default()
+                },
+                0,
+            )
+        },
+    ));
+    assert_eq!(result.status, TaskStatus::Success);
+    assert_eq!(
+        runtime.first_request_estimate().unwrap().omitted_messages,
+        2
+    );
+    assert_eq!(runtime.last_request_estimate().unwrap().omitted_messages, 0);
+    let messages = captured.lock().unwrap();
+    assert_eq!(messages.len(), 7);
+    assert_eq!(messages[0].id, "first");
+    assert_eq!(messages[6].role, MessageRole::Tool);
+    assert_eq!(runtime.messages().len(), 4);
+}
+
+#[test]
 fn run_with_context_and_tools_keeps_history_before_tool_loop_messages() {
     let captured = Arc::new(Mutex::new(Vec::new()));
     let mut runtime = AgentRuntime::new(

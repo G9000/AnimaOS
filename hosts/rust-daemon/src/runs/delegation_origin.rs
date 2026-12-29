@@ -383,13 +383,31 @@ fn validate_job_references(
 pub(crate) fn origin_pins(
     snapshot: &crate::control_plane_store::ControlPlaneSnapshot,
 ) -> HashSet<String> {
+    origin_pins_for(
+        snapshot.jobs.iter(),
+        snapshot.runs.iter(),
+        snapshot.clarifications.iter(),
+        &snapshot.published_files,
+    )
+}
+
+pub(crate) fn origin_pins_for<'a>(
+    jobs: impl Iterator<Item = &'a crate::jobs::AgentJobRecord>,
+    runs: impl Iterator<Item = &'a super::RunRecord>,
+    clarifications: impl Iterator<Item = &'a crate::clarifications::ClarificationRequest>,
+    published_files: &crate::published_files::PublishedFiles,
+) -> HashSet<String> {
     let mut pins = HashSet::new();
     let mut add = |refs: &PendingDelegations| {
         pins.insert(refs.launch_run_id.clone());
         pins.extend(refs.child_run_ids.iter().cloned());
         pins.extend(refs.completion_run_ids.iter().cloned());
     };
-    for job in &snapshot.jobs {
+    let mut running = HashSet::new();
+    for job in jobs {
+        if job.status == crate::jobs::AgentJobStatus::Running {
+            running.insert((job.id.as_str(), job.attempt));
+        }
         if let Some(refs) = &job.pending_delegations {
             add(refs);
         }
@@ -402,10 +420,42 @@ pub(crate) fn origin_pins(
             }
         }
     }
-    // The current running source owns children admitted before its terminal
-    // source commit publishes Pending. Closed orphan metadata never self-pins.
-    for child in &snapshot.runs {
-        let Some(helper) = &child.async_helper else {
+    let questions: HashSet<_> = clarifications
+        .filter(|q| q.status != crate::clarifications::ClarificationStatus::Cancelled)
+        .map(|q| {
+            (
+                q.run_id.as_str(),
+                q.agent_id.as_str(),
+                q.session_id.as_str(),
+            )
+        })
+        .collect();
+    let publications: HashSet<_> = published_files.pending_native_scopes().collect();
+    if running.is_empty() && questions.is_empty() && publications.is_empty() {
+        return pins;
+    }
+    for run in runs {
+        let scope = (
+            run.id.as_str(),
+            run.agent_id.as_str(),
+            run.session_id.as_str(),
+        );
+        // Publications keep their evidence even after completion. Questions
+        // only need a source that can still be answered or continued.
+        if publications.contains(&scope)
+            || (questions.contains(&scope)
+                && run.recovery.is_none()
+                && run.stop.is_none()
+                && !matches!(
+                    run.status,
+                    super::RunStatus::Completed | super::RunStatus::Cancelled
+                ))
+        {
+            pins.insert(run.id.clone());
+        }
+        // Before the source publishes Pending, only its running attempt
+        // owns these children. Closed orphan metadata never self-pins.
+        let Some(helper) = &run.async_helper else {
             continue;
         };
         let Some(DelegationOrigin::JobAttempt {
@@ -414,46 +464,12 @@ pub(crate) fn origin_pins(
         else {
             continue;
         };
-        if snapshot.jobs.iter().any(|job| {
-            job.id == *job_id
-                && job.attempt == *attempt
-                && job.status == crate::jobs::AgentJobStatus::Running
-        }) {
+        if running.contains(&(job_id.as_str(), *attempt)) {
             pins.insert(helper.parent_run_id.clone());
-            pins.insert(child.id.clone());
+            pins.insert(run.id.clone());
             if let Some(id) = helper.completion.run_id() {
                 pins.insert(id.into());
             }
-        }
-    }
-    // A saved question must keep its interrupted source available for an answer
-    // and reviewed continuation, even after ordinary terminal-history retention.
-    for question in &snapshot.clarifications {
-        if question.status == crate::clarifications::ClarificationStatus::Cancelled {
-            continue;
-        }
-        if let Some(source) = snapshot.runs.iter().find(|run| {
-            run.id == question.run_id
-                && run.agent_id == question.agent_id
-                && run.session_id == question.session_id
-        }) {
-            if source.recovery.is_none()
-                && source.stop.is_none()
-                && !matches!(
-                    source.status,
-                    crate::runs::RunStatus::Completed | crate::runs::RunStatus::Cancelled
-                )
-            {
-                pins.insert(source.id.clone());
-            }
-        }
-    }
-    // Preserve native intent evidence for unresolved publications in old profiles.
-    for (run_id, agent_id, session_id) in snapshot.published_files.pending_native_scopes() {
-        if let Some(source) = snapshot.runs.iter().find(|run| {
-            run.id == run_id && run.agent_id == agent_id && run.session_id == session_id
-        }) {
-            pins.insert(source.id.clone());
         }
     }
     pins

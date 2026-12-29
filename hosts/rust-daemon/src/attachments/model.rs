@@ -1,5 +1,6 @@
 //! Hydrates only verified, budgeted user attachment data at the model boundary.
 use std::{
+    borrow::Cow,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -26,6 +27,22 @@ const MAX_ENCODED_IMAGE_BYTES: usize = 4 * MAX_IMAGE_BYTES.div_ceil(3);
 /// Current input first, then newest history. Older snapshots remain saved and
 /// accounted conservatively, but do not trigger more source reads this request.
 const MAX_CONTEXT_DOCUMENTS: usize = 4;
+
+const PRIVATE_FIELDS: [&str; 4] = [
+    ATTACHMENT_INPUT_TEXT_KEY,
+    anima_service_adapters::document_content::DOCUMENT_EXTRACTS_METADATA_KEY,
+    anima_service_adapters::document_visuals::DOCUMENT_VISUALS_KEY,
+    super::documents::pages::WORKSPACE_VISUALS_KEY,
+];
+
+fn needs_projection(message: &Message) -> bool {
+    message.content.attachments.is_some()
+        || message.content.metadata.as_ref().is_some_and(|metadata| {
+            metadata.is_empty()
+                || metadata.contains_key(ATTACHMENT_RECORDS_KEY)
+                || PRIVATE_FIELDS.iter().any(|key| metadata.contains_key(*key))
+        })
+}
 type AttachmentReader =
     Arc<dyn Fn(&Path, &AttachmentRecord) -> Result<Vec<u8>, AttachmentError> + Send + Sync>;
 
@@ -99,6 +116,26 @@ impl AttachmentModelAdapter {
         self
     }
 
+    fn check_workspace(&self) -> Result<(), String> {
+        if self.workspace_scope_lease.is_cancelled() {
+            return Err("Workspace changed during document preparation".into());
+        }
+        Ok(())
+    }
+
+    async fn request_for_model<'a>(
+        &self,
+        config: &AgentConfig,
+        request: &'a ModelGenerateRequest,
+    ) -> Result<Cow<'a, ModelGenerateRequest>, String> {
+        if request.messages.iter().any(needs_projection) {
+            self.prepare_request(config, request).await.map(Cow::Owned)
+        } else {
+            self.check_workspace()?;
+            Ok(Cow::Borrowed(request))
+        }
+    }
+
     pub(crate) async fn prepare_request(
         &self,
         config: &AgentConfig,
@@ -114,9 +151,7 @@ impl AttachmentModelAdapter {
         request: &ModelGenerateRequest,
         reader: AttachmentReader,
     ) -> Result<ModelGenerateRequest, String> {
-        if self.workspace_scope_lease.is_cancelled() {
-            return Err("Workspace changed during document preparation".into());
-        }
+        self.check_workspace()?;
         let mut prepared = request.clone();
         let supports_images = model_supports_images(
             config.provider.as_deref().unwrap_or(self.inner.provider()),
@@ -208,12 +243,9 @@ impl AttachmentModelAdapter {
                 .as_mut()
                 .and_then(|metadata| metadata.remove(ATTACHMENT_RECORDS_KEY));
             if let Some(metadata) = &mut message.content.metadata {
-                metadata.remove(ATTACHMENT_INPUT_TEXT_KEY);
-                metadata.remove(
-                    anima_service_adapters::document_content::DOCUMENT_EXTRACTS_METADATA_KEY,
-                );
-                metadata.remove(anima_service_adapters::document_visuals::DOCUMENT_VISUALS_KEY);
-                metadata.remove(super::documents::pages::WORKSPACE_VISUALS_KEY);
+                for field in PRIVATE_FIELDS {
+                    metadata.remove(field);
+                }
                 if metadata.is_empty() {
                     message.content.metadata = None;
                 }
@@ -262,9 +294,7 @@ impl AttachmentModelAdapter {
             retained.extend(page_images);
             message.content.attachments = (!retained.is_empty()).then_some(retained);
         }
-        if self.workspace_scope_lease.is_cancelled() {
-            return Err("Workspace changed during document preparation".into());
-        }
+        self.check_workspace()?;
         Ok(prepared)
     }
 
@@ -595,7 +625,7 @@ impl ModelAdapter for AttachmentModelAdapter {
         context: &anima_core::execution_limits::ModelCallContext,
     ) -> Result<ModelGenerateResponse, String> {
         let prepared = context
-            .bounded(self.prepare_request(config, request))
+            .bounded(self.request_for_model(config, request))
             .await?;
         self.inner
             .generate_controlled(config, &prepared, context)
@@ -610,7 +640,7 @@ impl ModelAdapter for AttachmentModelAdapter {
         context: &anima_core::execution_limits::ModelCallContext,
     ) -> Result<(), String> {
         let prepared = context
-            .bounded(self.prepare_request(config, request))
+            .bounded(self.request_for_model(config, request))
             .await?;
         self.inner
             .stream_controlled(config, &prepared, sink, context)
@@ -622,7 +652,7 @@ impl ModelAdapter for AttachmentModelAdapter {
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<ModelGenerateResponse, String> {
-        let prepared = self.prepare_request(config, request).await?;
+        let prepared = self.request_for_model(config, request).await?;
         self.inner.generate(config, &prepared).await
     }
 
@@ -632,7 +662,7 @@ impl ModelAdapter for AttachmentModelAdapter {
         request: &ModelGenerateRequest,
         sink: &dyn ModelStreamSink,
     ) -> Result<(), String> {
-        let prepared = self.prepare_request(config, request).await?;
+        let prepared = self.request_for_model(config, request).await?;
         self.inner.stream(config, &prepared, sink).await
     }
 }

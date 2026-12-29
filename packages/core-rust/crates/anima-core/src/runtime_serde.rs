@@ -11,10 +11,13 @@ use crate::persistence::{Step, StepStatus};
 use crate::primitives::{Attachment, AttachmentType, Content, DataValue, TaskResult, TaskStatus};
 
 pub(crate) fn tool_step_input_json(tool_call: &ToolCall) -> serde_json::Value {
-    serde_json::json!({
-        "name": tool_call.name,
-        "args": data_value_to_json(&DataValue::Object(tool_call.args.clone())),
-    })
+    serde_json::Value::Object(serde_json::Map::from_iter([
+        (
+            "name".into(),
+            serde_json::Value::String(tool_call.name.clone()),
+        ),
+        ("args".into(), data_map_to_json(&tool_call.args)),
+    ]))
 }
 
 pub(crate) fn tool_step_output_json(result: &TaskResult<Content>) -> serde_json::Value {
@@ -264,12 +267,16 @@ pub(crate) fn data_value_to_json(value: &DataValue) -> serde_json::Value {
         DataValue::Array(vs) => {
             serde_json::Value::Array(vs.iter().map(data_value_to_json).collect())
         }
-        DataValue::Object(map) => serde_json::Value::Object(
-            map.iter()
-                .map(|(k, v)| (k.clone(), data_value_to_json(v)))
-                .collect(),
-        ),
+        DataValue::Object(map) => data_map_to_json(map),
     }
+}
+
+pub(crate) fn data_map_to_json(map: &BTreeMap<String, DataValue>) -> serde_json::Value {
+    serde_json::Value::Object(
+        map.iter()
+            .map(|(k, v)| (k.clone(), data_value_to_json(v)))
+            .collect(),
+    )
 }
 
 #[cfg(test)]

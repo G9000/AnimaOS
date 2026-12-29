@@ -12,9 +12,7 @@ use anima_core::{primitives::now_millis, AgentState, Content, DataValue, ToolCal
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::{
-    helper_parent, is_standalone, AgentRunCoordinator, AgentRunRequest, RunRoom, HELPER_MAX_RUNS,
-};
+use super::{is_standalone, AgentRunCoordinator, AgentRunRequest, RunRoom, HELPER_MAX_RUNS};
 use crate::live::{run_status_event, LiveEventBody};
 use crate::runs::{
     AsyncHelper, HelperCompletionState, RunLink, RunRecord, RunSource, RunStart, RunStatus,
@@ -72,14 +70,14 @@ fn fingerprint(name: &str, task: &str, completion: &str) -> String {
 /// Current host identity, never caller-selected owner/session IDs. A completed
 /// launching parent is valid for an accepted child, but a management caller
 /// itself must still be the live ordinary companion run executing the tool.
-pub(super) fn active_caller(
-    state: &DaemonState,
+pub(super) fn active_caller<'a>(
+    state: &'a DaemonState,
     owner: &str,
     parent: &RunLink,
     tool: &str,
-) -> Result<AgentState, String> {
+) -> Result<&'a AgentState, String> {
     let unavailable = || "Helper operation requires the current agent run and grant".to_string();
-    let agent = state.agents.get(owner).ok_or_else(unavailable)?.state();
+    let agent = state.agents.get(owner).ok_or_else(unavailable)?.state_ref();
     let run = state.runs.get(&parent.run_id).ok_or_else(unavailable)?;
     if parent.agent_id != owner
         || run.agent_id != owner
@@ -88,7 +86,7 @@ pub(super) fn active_caller(
         || run.stop.is_some()
         || run.async_helper.is_some()
         || run.helper_completion.is_some()
-        || !is_standalone(&agent)
+        || !is_standalone(agent)
         || !agent.config.allows_tool(tool)
         || !crate::permissions::PermissionMode::permits(&agent.config, tool)
         || !state
@@ -419,9 +417,10 @@ impl AgentRunCoordinator {
             .state
             .read()
             .await
-            .get_agent(&owner)
+            .agents
+            .get(&owner)
             .ok_or("Companion no longer exists")?
-            .state;
+            .state();
         self.accept_async_helper_with_options(
             caller,
             parent,
@@ -592,10 +591,7 @@ impl AgentRunCoordinator {
                     crate::jobs::helper_completion::ensure_origin_capacity(&guard)
                         .map_err(|error| format!("{error:?}"))?;
                 }
-                crate::runs::ensure_origin_evidence_capacity(
-                    &crate::runs::origin_pins(&guard.control_plane_snapshot()),
-                    9,
-                )?;
+                crate::runs::ensure_origin_evidence_capacity(&guard.origin_pins(), 9)?;
                 Some(origin)
             } else {
                 None
@@ -608,7 +604,7 @@ impl AgentRunCoordinator {
                 .unwrap_or_default();
             policy.validate().map_err(str::to_owned)?;
             let mut config =
-                super::helper_config_in(&parent_agent, &caller.config, name, worktree.as_ref());
+                super::helper_config_in(parent_agent, &caller.config, name, worktree.as_ref());
             options.apply(&parent_agent.config, &mut config)?;
             if options.route.is_none() {
                 super::inherit_launch_model(&guard, Some(&parent), &mut config);
@@ -634,38 +630,15 @@ impl AgentRunCoordinator {
             if completion == "chat" && session.kind != SessionKind::Chat {
                 return Err("Automatic helper completion requires the saved original Chat; use completion manual here".into());
             }
-            let helpers: Vec<_> = guard
-                .list_agents()
-                .into_iter()
-                .filter(|agent| helper_parent(&agent.state) == Some(owner.as_str()))
-                .collect();
-            let active = helpers
-                .iter()
-                .filter(|h| {
-                    guard.runs.has_active_assignment(&h.state.id) || self.is_agent_busy(&h.state.id)
-                })
-                .count();
+            let (helpers, active) = self.helper_candidates(&guard, &owner);
             if active >= policy.max_concurrent {
                 return Err("The configured helper concurrency limit has been reached".into());
             }
-            let available = helpers.iter().find_map(|helper| {
-                if guard.runs.has_active_assignment(&helper.state.id) {
-                    return None;
-                }
-                self.admission
-                    .try_slot_lease(&helper.state.id, HELPER_MAX_RUNS)
-                    .map(|slot| (helper.clone(), slot))
-            });
-            let (helper, baseline, slot) = if let Some((helper, slot)) = available {
-                let previous = helper.state.config;
-                guard.restore_agent_config(&helper.state.id, config);
-                (
-                    guard
-                        .get_agent(&helper.state.id)
-                        .expect("reserved helper exists"),
-                    Some(previous),
-                    slot,
-                )
+            let (helper_id, baseline, slot) = if let Some((id, previous, slot)) =
+                self.try_reuse_helper(&guard, &helpers)
+            {
+                guard.restore_agent_config(&id, config);
+                (id, Some(previous), slot)
             } else {
                 if helpers.len() >= policy.max_concurrent {
                     return Err(
@@ -677,12 +650,12 @@ impl AgentRunCoordinator {
                     .admission
                     .try_slot_lease(&helper.state.id, HELPER_MAX_RUNS)
                     .expect("new helper has a free slot");
-                (helper, None, slot)
+                (helper.state.id, None, slot)
             };
             let room_id = anima_core::new_room_id();
             let now_ms = now_millis();
             let created = guard.ensure_run_session(crate::state::RunSessionRequest {
-                agent_id: &helper.state.id,
+                agent_id: &helper_id,
                 room_id: &room_id,
                 source: RunSource::Delegation,
                 system_followup_title: None,
@@ -693,16 +666,17 @@ impl AgentRunCoordinator {
                 now_ms,
             });
             debug_assert!(created, "accepted helper room is fresh");
+            let helper_config = guard.agents[&helper_id].config();
             let mut record = RunRecord::queued(
                 RunStart {
-                    agent_id: helper.state.id.clone(),
+                    agent_id: helper_id.clone(),
                     session_id: crate::sessions::session_id_for_room(&room_id),
                     source: RunSource::Delegation,
                     source_ref: None,
                     idempotency_key: None,
                     text: run_text,
-                    model: helper.state.config.model.clone(),
-                    provider: helper.state.config.provider.clone(),
+                    model: helper_config.model.clone(),
+                    provider: helper_config.provider.clone(),
                     parent_run_id: Some(parent.run_id.clone()),
                 },
                 self.acceptance_clock.next(),
@@ -715,9 +689,7 @@ impl AgentRunCoordinator {
                 launch_fingerprint: digest,
                 options: (!options.is_default()).then_some(options),
                 origin,
-                effective_bounds: Some(crate::runs::AsyncHelperBounds::for_config(
-                    &helper.state.config,
-                )),
+                effective_bounds: Some(crate::runs::AsyncHelperBounds::for_config(helper_config)),
                 completion: if completion == "manual" {
                     HelperCompletionState::Manual
                 } else {
@@ -734,9 +706,9 @@ impl AgentRunCoordinator {
                     Err(error) => {
                         guard.sessions.remove(&record.agent_id, &record.session_id);
                         if let Some(config) = baseline {
-                            guard.restore_agent_config(&helper.state.id, config);
+                            guard.restore_agent_config(&helper_id, config);
                         } else {
-                            guard.remove_agent(&helper.state.id);
+                            guard.remove_agent(&helper_id);
                         }
                         return Err(error);
                     }
@@ -748,7 +720,7 @@ impl AgentRunCoordinator {
             guard.runs.insert(record.clone());
             (
                 record,
-                helper.state.id,
+                helper_id,
                 baseline,
                 slot,
                 execution_candidate,

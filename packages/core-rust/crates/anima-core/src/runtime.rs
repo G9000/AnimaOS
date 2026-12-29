@@ -1,4 +1,5 @@
 pub mod prompt_context;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,9 +19,10 @@ use crate::persistence::{DatabaseAdapter, Step, StepStatus};
 use crate::primitives::{
     now_millis, Content, DataValue, Message, MessageRole, TaskResult, TaskStatus,
 };
+use crate::request_budget::RequestProjection;
 use crate::runtime_serde::{
-    data_value_json, persisted_task_result, task_result_data_value, tool_result_text_data_value,
-    tool_step_input_json,
+    data_map_to_json, data_value_json, persisted_task_result, task_result_data_value,
+    tool_result_text_data_value, tool_step_input_json,
 };
 use crate::tool_output_pruning::ToolObservationView;
 
@@ -40,12 +42,12 @@ pub use observer::{
 #[path = "runtime/tool_dispatch.rs"]
 mod tool_dispatch;
 
+#[path = "runtime/request.rs"]
+mod request;
+
 #[path = "runtime/failure_guard.rs"]
 mod failure_guard;
-use failure_guard::{
-    bounded_arguments, ExactFailureStreak, SuccessfulResultStreak, SuccessfulToolCycle,
-    REPEATED_SUCCESS_HINT, REPEATED_TOOL_CYCLE_HINT,
-};
+use failure_guard::{bounded_arguments, ExactFailureStreak, SuccessfulRounds};
 
 #[path = "runtime/repetition_guard.rs"]
 mod repetition_guard;
@@ -159,8 +161,8 @@ pub struct AgentRuntime {
 }
 
 #[derive(Clone, Debug)]
-struct PreparedToolStep {
-    tool_call: ToolCall,
+struct PreparedToolStep<'a> {
+    tool_call: &'a ToolCall,
     step_index: i32,
     idempotency_key: String,
     recovered_result: Option<TaskResult<Content>>,
@@ -444,10 +446,10 @@ impl AgentRuntime {
         self.observer = Some(observer);
     }
 
-    fn recorded_tool_call<'a>(&self, call: &'a ToolCall) -> std::borrow::Cow<'a, ToolCall> {
+    fn recorded_tool_call<'a>(&self, call: &'a ToolCall) -> Cow<'a, ToolCall> {
         self.observer
             .as_ref()
-            .map_or(std::borrow::Cow::Borrowed(call), |observer| {
+            .map_or(Cow::Borrowed(call), |observer| {
                 observer.recorded_tool_call(call)
             })
     }
@@ -606,6 +608,16 @@ impl AgentRuntime {
 
     pub fn state(&self) -> AgentState {
         self.state.clone()
+    }
+
+    /// Inspect the current state without copying the configuration and tool schemas.
+    pub fn state_ref(&self) -> &AgentState {
+        &self.state
+    }
+
+    /// Includes events that have aged out of the retained tail.
+    pub fn event_count(&self) -> usize {
+        self.event_total
     }
 
     pub fn snapshot(&self) -> AgentRuntimeSnapshot {
@@ -775,22 +787,21 @@ impl AgentRuntime {
             }
             None => opening::cue(&self.state.id, &room_id),
         };
-        let mut provider_snapshots = std::collections::BTreeMap::new();
+        let mut provider_snapshots = vec![None; self.providers.len()];
         self.first_request_estimate = None;
         self.last_request_estimate = None;
         let mut conversation = opening::with_cue(history);
         let history_len = conversation.len();
+        let mut request_costs =
+            crate::request_budget::RunCosts::new(history_len, self.request_budget.as_ref());
         let mut views = ObservationHistory::default();
         conversation.push(user_message.clone());
         let mut iterations = 0;
         let mut evaluator_retries = 0;
         let mut model_calls = 0u64;
         let mut exact_failures = ExactFailureStreak::default();
-        let mut failure_hint_pending = None;
-        let mut successful_results = SuccessfulResultStreak::default();
-        let mut success_hint_pending = false;
-        let mut successful_cycle = SuccessfulToolCycle::default();
-        let mut cycle_hint_pending = false;
+        let mut successful_rounds = SuccessfulRounds::default();
+        let mut pending_hint = None;
         let mut unconfigured_tool_refusal_used = false;
         let max_tool_iterations = self
             .state
@@ -811,17 +822,17 @@ impl AgentRuntime {
             }
             if conversation.len() != before_steer {
                 exact_failures.reset();
-                failure_hint_pending = None;
-                successful_results.reset();
-                success_hint_pending = false;
-                successful_cycle.reset_history();
-                cycle_hint_pending = false;
+                successful_rounds.reset();
+                pending_hint = None;
             }
             if self.stop_requested() {
                 return self.finish_stopped(start);
             }
             if let Some(refresher) = &self.tool_refresher {
-                match refresher.refresh_tools(&self.state).await {
+                match self
+                    .read_for_run(refresher.refresh_tools(&self.state))
+                    .await
+                {
                     Ok(Some(tools)) => self.state.config.tools = Some(tools),
                     Ok(None) => {}
                     Err(error) => {
@@ -846,22 +857,12 @@ impl AgentRuntime {
                 .as_ref()
                 .and_then(|selector| selector.final_reply_guidance());
             let wrapup = budget_wrapup || failure_wrapup || host_wrapup.is_some();
-            let mut call_config = if wrapup {
-                let mut config = self.state.config.clone();
-                config.tools = Some(Vec::new());
-                config
-                    .settings
-                    .get_or_insert_with(Default::default)
-                    .max_retries = Some(0);
-                Some(config)
-            } else {
-                None
-            };
             let mut context_parts = match self
                 .build_provider_context(&user_message, &mut provider_snapshots)
                 .await
             {
                 Ok(parts) => parts,
+                Err(_) if self.stop_requested() => return self.finish_stopped(start),
                 Err(error) => {
                     let duration_ms = now_millis().saturating_sub(start);
                     self.mark_failed(error, duration_ms);
@@ -894,45 +895,33 @@ impl AgentRuntime {
             self.emit_frame(RunFrame::StepStarted {
                 step_id: step_id.clone(),
             });
-            let identity = if let Some(source) = &self.prompt_context {
-                let context = source.current(&self.state).await;
-                if !context.reference.is_empty() {
-                    context_parts.push(context.reference);
-                }
-                if !context.withheld_tools.is_empty() {
-                    let config = call_config.get_or_insert_with(|| self.state.config.clone());
-                    if let Some(tools) = &mut config.tools {
-                        tools.retain(|tool| !context.withheld_tools.contains(&tool.name));
-                    }
-                }
-                if self.stop_requested() {
-                    return self.finish_stopped(start);
-                }
-                context.identity
-            } else {
-                None
-            };
-            // Grants can change while assembling context or saving the turn boundary.
-            if let Some(selector) = self.model_tool_selector.as_ref().filter(|_| !wrapup) {
-                let selected = selector.visible_tool_names_for_request().await;
-                if self.stop_requested() {
-                    return self.finish_stopped(start);
-                }
-                let config = call_config.get_or_insert_with(|| self.state.config.clone());
-                if let Some(tools) = &mut config.tools {
-                    tools.retain(|tool| selected.contains(&tool.name));
-                }
+            let prepared = self.read_for_run(self.request_context(wrapup)).await;
+            if self.stop_requested() {
+                self.emit_frame(RunFrame::StepFinished {
+                    step_id,
+                    message_id: None,
+                });
+                return self.finish_stopped(start);
             }
-            if !wrapup && !self.model_tool_descriptors.is_empty() {
-                let config = call_config.get_or_insert_with(|| self.state.config.clone());
-                for tool in config.tools.iter_mut().flatten() {
-                    if let Some(view) = self.model_tool_descriptors.get(&tool.name) {
-                        tool.clone_from(view);
-                    }
+            let (context, call_config) = match prepared {
+                Ok(parts) => parts,
+                Err(error) => {
+                    return self.fail_step(
+                        &room_id,
+                        &step_id,
+                        "",
+                        INCOMPLETE_METADATA_KEY,
+                        error,
+                        start,
+                    )
                 }
+            };
+            if !context.reference.is_empty() {
+                context_parts.push(context.reference.as_str());
             }
             let config = call_config.as_ref().unwrap_or(&self.state.config);
-            let mut system = self.request_instructions(config, &context_parts, identity.as_deref());
+            let mut system =
+                self.request_instructions(config, &context_parts, context.identity.as_deref());
             if let Some(guidance) = host_wrapup {
                 system.push_str("\n\n");
                 system.push_str(guidance);
@@ -951,45 +940,36 @@ impl AgentRuntime {
                 system.push_str("\n\n");
             }
             system.push_str(REPLY_FORMAT_GUIDANCE);
-            if let Some(hint) = failure_hint_pending.take() {
+            if let Some(hint) = pending_hint.take() {
                 system.push_str("\n\n");
                 system.push_str(hint);
             }
-            if success_hint_pending {
-                system.push_str("\n\n");
-                system.push_str(REPEATED_SUCCESS_HINT);
-                success_hint_pending = false;
-            }
-            if cycle_hint_pending {
-                system.push_str("\n\n");
-                system.push_str(REPEATED_TOOL_CYCLE_HINT);
-                cycle_hint_pending = false;
-            }
             let projections = views.for_request(config);
-            let messages = if let Some(budget) = &self.request_budget {
+            let mut projection = if let Some(budget) = &self.request_budget {
                 let (selected, estimate) = budget.project_with_views(
                     &mut system,
                     &conversation,
                     config.tools.as_deref().unwrap_or_default(),
-                    history_len,
+                    &mut request_costs,
                     &self.tool_output_pruning,
                     &projections,
                 );
                 self.first_request_estimate.get_or_insert(estimate);
                 self.last_request_estimate = Some(estimate);
                 selected
-            } else if projections.is_empty() {
-                self.tool_output_pruning.project(&conversation)
+            } else if projections.is_empty() && self.tool_output_pruning.eligible.is_empty() {
+                RequestProjection::default()
             } else {
-                self.tool_output_pruning
-                    .project_with_views(&conversation, &projections)
-                    .into_iter()
-                    .map(std::borrow::Cow::into_owned)
-                    .collect()
+                RequestProjection::from_views(
+                    &conversation,
+                    self.tool_output_pruning
+                        .project_with_views(&conversation, &projections),
+                    0,
+                )
             };
             let request = ModelGenerateRequest {
                 system,
-                messages,
+                messages: projection.take_from(&mut conversation),
                 temperature: self
                     .state
                     .config
@@ -1003,6 +983,13 @@ impl AgentRuntime {
                     .as_ref()
                     .and_then(|settings| settings.max_tokens),
             };
+            if self.stop_requested() {
+                self.emit_frame(RunFrame::StepFinished {
+                    step_id,
+                    message_id: None,
+                });
+                return self.finish_stopped(start);
+            }
             let sink = StepSink::new(self.observer.clone(), step_id.clone());
             let cancel = self.control.as_ref().map(|control| control.cancel.clone());
             let streamed = {
@@ -1038,6 +1025,8 @@ impl AgentRuntime {
                     None => Some(guarded_call.await),
                 }
             };
+            // Even a partial stream or failed attempt must leave canonical evidence intact.
+            projection.restore(&mut conversation, request.messages);
             self.apply_token_usage(&sink.take_retry_usage());
             // An adapter can observe cancellation before the outer select does.
             let Some(streamed) = streamed.filter(|_| !self.stop_requested()) else {
@@ -1218,8 +1207,7 @@ impl AgentRuntime {
                                 );
                             }
                             exact_failures.reset();
-                            successful_results.reset();
-                            successful_cycle.reset_history();
+                            successful_rounds.reset();
                             let evaluation = self
                                 .run_evaluators(&user_message, &response.content, !wrapup)
                                 .await;
@@ -1370,10 +1358,8 @@ impl AgentRuntime {
                                 );
                             }
 
-                            let Some(tool_calls) = response
-                                .tool_calls
-                                .clone()
-                                .filter(|calls| !calls.is_empty())
+                            let Some(tool_calls) =
+                                response.tool_calls.take().filter(|calls| !calls.is_empty())
                             else {
                                 return self.fail_step(
                                     &room_id,
@@ -1400,11 +1386,8 @@ impl AgentRuntime {
                                     unconfigured_tool_refusal_used = true;
                                     iterations += 1;
                                     exact_failures.reset();
-                                    failure_hint_pending = None;
-                                    successful_results.reset();
-                                    success_hint_pending = false;
-                                    successful_cycle.reset_history();
-                                    cycle_hint_pending = false;
+                                    successful_rounds.reset();
+                                    pending_hint = None;
                                     // Pair the refusal without dispatching or persisting a step.
                                     let assistant = self.tag_for_run(
                                         content_with_tool_calls(
@@ -1522,20 +1505,9 @@ impl AgentRuntime {
                             }))
                             .await;
 
-                            failure_hint_pending = exact_failures.observe_round(&tool_results);
-                            if let [step] = tool_results.as_slice() {
-                                let call = &step.tool_call;
-                                let result = &step.result;
-                                success_hint_pending =
-                                    successful_results.observe(call, result, step.recovered);
-                                cycle_hint_pending =
-                                    successful_cycle.observe(call, result, step.recovered);
-                            } else {
-                                successful_results.reset();
-                                success_hint_pending = false;
-                                successful_cycle.reset_history();
-                                cycle_hint_pending = false;
-                            }
+                            let failure_hint = exact_failures.observe_round(&tool_results);
+                            let success_hint = successful_rounds.observe_round(&tool_results);
+                            pending_hint = failure_hint.or(success_hint);
 
                             self.persist_tool_results(&tool_results).await;
                             let mut finished_frames = Vec::new();
@@ -1566,7 +1538,7 @@ impl AgentRuntime {
                                 let build_content = |result| {
                                     self.tag_for_run(
                                         content_from_tool_result(
-                                            &step.tool_call,
+                                            step.tool_call,
                                             result,
                                             step.recovered,
                                         ),
@@ -1948,29 +1920,30 @@ impl AgentRuntime {
             timestamp_ms: now_millis(),
             data,
         };
-        self.events.push(event.clone());
+        self.events.push(event);
         self.event_total += 1;
         if self.events.len() > MAX_RETAINED_EVENTS + EVENT_TRIM_SLACK {
             let excess = self.events.len() - MAX_RETAINED_EVENTS;
             self.events.drain(..excess);
         }
-        if let Some(listener) = &self.event_listener {
-            listener(event);
+        if let (Some(listener), Some(event)) = (&self.event_listener, self.events.last()) {
+            listener(event.clone());
         }
     }
 
     #[cfg(test)]
     fn build_system_prompt(&self, context_parts: &[String]) -> String {
-        self.request_instructions(&self.state.config, context_parts, None)
+        let context = context_parts.iter().map(String::as_str).collect::<Vec<_>>();
+        self.request_instructions(&self.state.config, &context, None)
     }
 
     fn request_instructions(
         &self,
         config: &AgentConfig,
-        context_parts: &[String],
+        context_parts: &[&str],
         identity: Option<&str>,
     ) -> String {
-        let mut parts = Vec::new();
+        let mut parts: Vec<Cow<'_, str>> = Vec::new();
 
         let identity = identity.filter(|text| !text.trim().is_empty()).or_else(|| {
             self.agent_files
@@ -1979,11 +1952,11 @@ impl AgentRuntime {
                 .map(|file| file.text.as_str())
         });
         let after_knowledge = if let Some(voice) = identity {
-            parts.push(voice.to_owned());
+            parts.push(Cow::Borrowed(voice));
             Vec::new()
         } else {
             let (before, after) = config.legacy_personality_parts();
-            parts.extend(before);
+            parts.extend(before.into_iter().map(Cow::Owned));
             after
         };
         if let Some(knowledge) = config
@@ -1991,58 +1964,66 @@ impl AgentRuntime {
             .as_ref()
             .filter(|values| !values.is_empty())
         {
-            parts.push(format!(
-                "## What You Know\n{}",
-                knowledge
-                    .iter()
-                    .map(|entry| format!("- {entry}"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            ));
+            let mut text = String::from("## What You Know");
+            for entry in knowledge {
+                text.push_str("\n- ");
+                text.push_str(entry);
+            }
+            parts.push(Cow::Owned(text));
         }
-        parts.extend(after_knowledge);
+        parts.extend(after_knowledge.into_iter().map(Cow::Owned));
         if !self.agent_files.project_context.is_empty() {
-            parts.push(self.agent_files.project_context.clone());
+            parts.push(Cow::Borrowed(&self.agent_files.project_context));
         }
         if !self.host_guidance.is_empty() {
-            parts.push(self.host_guidance.clone());
+            parts.push(Cow::Borrowed(&self.host_guidance));
         }
         if config.tools.as_ref().is_some_and(|tools| !tools.is_empty()) {
-            parts.push(TOOL_USE_GUIDANCE.to_owned());
+            parts.push(Cow::Borrowed(TOOL_USE_GUIDANCE));
             for (names, guidance) in &self.tool_guidance {
                 if names.iter().any(|name| config.allows_tool(name)) {
-                    parts.push(guidance.clone());
+                    parts.push(Cow::Borrowed(guidance));
                 }
             }
         }
+        let mut system = parts.join("\n\n");
         if !context_parts.is_empty() {
-            parts.push(format!("## Context\n{}", context_parts.join("\n")));
+            if !parts.is_empty() {
+                system.push_str("\n\n");
+            }
+            system.push_str("## Context");
+            for part in context_parts {
+                system.push('\n');
+                system.push_str(part);
+            }
         }
-
-        parts.join("\n\n")
+        system
     }
 
-    async fn build_provider_context(
+    async fn build_provider_context<'a>(
         &self,
         message: &Message,
-        snapshots: &mut std::collections::BTreeMap<usize, String>,
-    ) -> Result<Vec<String>, String> {
-        let mut context_parts = Vec::new();
-        let mut providers = self.providers.iter().enumerate().collect::<Vec<_>>();
-        providers.sort_by_key(|(_, provider)| std::cmp::Reverse(provider.priority()));
+        snapshots: &'a mut [Option<String>],
+    ) -> Result<Vec<&'a str>, String> {
+        let mut context_parts = Vec::with_capacity(self.providers.len());
+        let mut providers = self.providers.iter().zip(snapshots).collect::<Vec<_>>();
+        providers.sort_by_key(|(provider, _)| std::cmp::Reverse(provider.priority()));
 
-        for (index, provider) in providers {
-            if provider.refresh_each_model_request() || !snapshots.contains_key(&index) {
-                let result = provider.get(self, message).await?;
+        for (provider, snapshot) in providers {
+            if provider.refresh_each_model_request() || snapshot.is_none() {
+                let result = self.read_for_run(provider.get(self, message)).await?;
+                if let Some(stop) = self.winning_cancel() {
+                    return Err(stop.run_error().into());
+                }
                 let part = if result.text.trim().is_empty() {
                     String::new()
                 } else {
                     format!("[{}]: {}", provider.name(), result.text)
                 };
-                snapshots.insert(index, part);
+                *snapshot = Some(part);
             }
-            if !snapshots[&index].is_empty() {
-                context_parts.push(snapshots[&index].clone());
+            if let Some(part) = snapshot.as_deref().filter(|part| !part.is_empty()) {
+                context_parts.push(part);
             }
         }
         Ok(context_parts)
@@ -2077,12 +2058,12 @@ impl AgentRuntime {
         Ok(EvaluatorDecision::Accept)
     }
 
-    async fn prepare_tool_steps(
+    async fn prepare_tool_steps<'a>(
         &mut self,
         user_message: &Message,
         iteration: usize,
-        tool_calls: &[ToolCall],
-    ) -> Result<Vec<PreparedToolStep>, String> {
+        tool_calls: &'a [ToolCall],
+    ) -> Result<Vec<PreparedToolStep<'a>>, String> {
         if let Some(cancel) = self.winning_cancel() {
             return Err(cancel.tool_result().into());
         }
@@ -2094,26 +2075,26 @@ impl AgentRuntime {
         let mut prepared_steps = Vec::with_capacity(tool_calls.len());
         let persistence_agent_id = self.persistence_agent_id();
 
-        for (i, tool_call) in tool_calls.iter().cloned().enumerate() {
+        for (i, tool_call) in tool_calls.iter().enumerate() {
             let idempotency_key = tool_step_idempotency_key(
                 persistence_agent_id,
                 self.run_id.as_deref(),
                 user_message,
                 iteration,
                 i,
-                &tool_call,
+                tool_call,
             );
             let recovered_result = if let Some(db) = &self.db {
-                let stored = db
-                    .get_step_by_idempotency_key(persistence_agent_id, &idempotency_key)
-                    .await
-                    .map_err(|error| format!(
+                let stored = self.read_for_run(async {
+                    db.get_step_by_idempotency_key(persistence_agent_id, &idempotency_key)
+                    .await.map_err(|error| format!(
                         "Tool batch not executed: failed to load persisted step {idempotency_key}: {error}. Prior effects are unknown; reconcile before retrying."
-                    ))?;
+                    ))
+                }).await;
                 if let Some(cancel) = self.winning_cancel() {
                     return Err(cancel.tool_result().into());
                 }
-                match stored {
+                match stored? {
                     Some(step) if step.agent_id != persistence_agent_id
                         || step.idempotency_key != idempotency_key
                         || step.step_type != "tool" => {
@@ -2156,7 +2137,7 @@ impl AgentRuntime {
                     step_type: "tool".to_string(),
                     status: StepStatus::Pending,
                     input: Some(tool_step_input_json(
-                        &self.recorded_tool_call(&prepared_step.tool_call),
+                        &self.recorded_tool_call(prepared_step.tool_call),
                     )),
                     output: None,
                 };
@@ -2331,7 +2312,11 @@ impl ObservationHistory {
         }
         let view = |content| Message {
             content,
-            ..original.clone()
+            id: original.id.clone(),
+            agent_id: original.agent_id.clone(),
+            room_id: original.room_id.clone(),
+            created_at_ms: original.created_at_ms,
+            role: original.role,
         };
         self.latest = shorter.map(|content| (index, view(content)));
         self.hint = hint.map(|(tool, content)| (tool, index, view(content)));
@@ -2375,21 +2360,19 @@ fn content_from_tool_result(
         metadata.insert("recoveredFromPersistence".into(), DataValue::Bool(true));
     }
     let task_result = task_result_data_value(&result);
-    metadata.insert("taskResult".into(), task_result.clone());
-
-    if result.status == TaskStatus::Success {
-        if let Some(mut content) = result.data {
-            let content_metadata = content.metadata.get_or_insert_with(BTreeMap::new);
-            content_metadata.extend(metadata);
-            return content;
-        }
-    }
-
-    Content {
-        text: data_value_json(&task_result),
-        attachments: None,
-        metadata: Some(metadata),
-    }
+    let mut content = match (result.status, result.data) {
+        (TaskStatus::Success, Some(content)) => content,
+        _ => Content {
+            text: data_value_json(&task_result),
+            ..Default::default()
+        },
+    };
+    metadata.insert("taskResult".into(), task_result);
+    content
+        .metadata
+        .get_or_insert_with(BTreeMap::new)
+        .extend(metadata);
+    content
 }
 
 fn tool_before_event_data(tool_call: &ToolCall) -> DataValue {
@@ -2425,30 +2408,17 @@ fn tool_step_idempotency_key(
     tool_position: usize,
     tool_call: &ToolCall,
 ) -> String {
-    let step_seed = format!(
-        "{}\n{}\n{}\n{}",
-        iteration,
-        tool_position,
-        tool_call.name,
-        data_value_json(&DataValue::Object(tool_call.args.clone())),
-    );
-
-    if let Some(retry_key) = message_retry_key(message) {
-        // Omit the run ID so a retry can recover the original steps after a restart.
-        let seed = format!("{}\n{}\n{}", agent_id, retry_key, step_seed);
-        return Uuid::new_v5(&Uuid::NAMESPACE_OID, seed.as_bytes()).to_string();
-    }
-
-    let seed = match run_id {
-        Some(run_id) => format!(
-            "{}\n{}\n{}\n{}\n{}",
-            agent_id, run_id, message.id, message.room_id, step_seed,
-        ),
-        None => format!(
-            "{}\n{}\n{}\n{}",
-            agent_id, message.id, message.room_id, step_seed,
-        ),
+    // A durable retry key keeps its original scope even after a restart.
+    let scope = match (message_retry_key(message), run_id) {
+        (Some(key), _) => format!("{agent_id}\n{key}"),
+        (None, Some(run)) => format!("{agent_id}\n{run}\n{}\n{}", message.id, message.room_id),
+        (None, None) => format!("{agent_id}\n{}\n{}", message.id, message.room_id),
     };
+    let seed = format!(
+        "{scope}\n{iteration}\n{tool_position}\n{}\n{}",
+        tool_call.name,
+        data_map_to_json(&tool_call.args)
+    );
     Uuid::new_v5(&Uuid::NAMESPACE_OID, seed.as_bytes()).to_string()
 }
 

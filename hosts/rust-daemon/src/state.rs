@@ -4621,46 +4621,38 @@ impl DaemonState {
             .insert(agent_id.clone(), uuid::Uuid::new_v4());
         let mut runtime = AgentRuntime::from_snapshot(snapshot, self.profile_model_adapter());
         self.wire_runtime(&mut runtime);
-        if runtime.state().status == AgentStatus::Running {
+        if runtime.state_ref().status == AgentStatus::Running {
             runtime.mark_failed("daemon restarted before task completed", 0);
         }
         self.agents.insert(agent_id, runtime);
         Ok(())
     }
 
+    /// Keep the public ordering even when callers only borrow a few fields.
+    pub(crate) fn ordered_runtimes(&self) -> Vec<&AgentRuntime> {
+        let mut runtimes: Vec<_> = self.agents.values().collect();
+        runtimes.sort_unstable_by_key(|runtime| (runtime.state_ref().created_at_ms, runtime.id()));
+        runtimes
+    }
+
     /// Every agent's snapshot, read from its canonical runtime (Controller
     /// ruling 2, M2 pre-flight audit: no second copy of any transcript is
     /// kept, so pruning and session deletion free what they remove).
     pub(crate) fn list_agents(&self) -> Vec<AgentRuntimeSnapshot> {
-        let mut snapshots: Vec<_> = self
-            .agents
-            .values()
+        self.ordered_runtimes()
+            .into_iter()
             .map(|runtime| self.with_derived_status(runtime.snapshot()))
-            .collect();
-        snapshots.sort_by(|left, right| {
-            left.state
-                .created_at_ms
-                .cmp(&right.state.created_at_ms)
-                .then_with(|| left.state.id.cmp(&right.state.id))
-        });
-        snapshots
+            .collect()
     }
 
     /// Every agent's state, ordered like `list_agents`, without cloning any
     /// transcript or events: the team roster and peer lookups read this on
     /// every run.
     pub(crate) fn agent_states(&self) -> Vec<AgentState> {
-        let mut states: Vec<_> = self
-            .agents
-            .values()
+        self.ordered_runtimes()
+            .into_iter()
             .map(|runtime| self.with_derived_state(runtime.state()))
-            .collect();
-        states.sort_by(|left, right| {
-            left.created_at_ms
-                .cmp(&right.created_at_ms)
-                .then_with(|| left.id.cmp(&right.id))
-        });
-        states
+            .collect()
     }
 
     pub(crate) fn get_agent(&self, agent_id: &str) -> Option<AgentRuntimeSnapshot> {

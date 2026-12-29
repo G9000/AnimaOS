@@ -24,6 +24,11 @@ pub trait ContextTokenEstimator {
     fn message_tokens(&self, message: &Message) -> u64;
     fn text_tokens(&self, text: &str) -> u64;
 
+    /// Opt in only when identical messages have a stable cost for an entire run.
+    fn stable_message_costs(&self) -> bool {
+        false
+    }
+
     /// Implementations that know the provider format can use its actual
     /// schema serialization. The engine fallback counts full descriptors.
     fn tool_tokens(&self, tools: &[crate::ToolDescriptor]) -> u64 {
@@ -126,6 +131,10 @@ impl TokenEstimator {
 }
 
 impl ContextTokenEstimator for TokenEstimator {
+    fn stable_message_costs(&self) -> bool {
+        true
+    }
+
     fn message_tokens(&self, message: &Message) -> u64 {
         TokenEstimator::message_tokens(self, message)
     }
@@ -330,6 +339,133 @@ mod tests {
 
     fn ids(messages: &[Message]) -> Vec<&str> {
         messages.iter().map(|message| message.id.as_str()).collect()
+    }
+
+    #[test]
+    fn request_costs_reuse_only_stable_canonical_messages_in_one_run() {
+        use crate::request_budget::{RequestBudget, RunCosts};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        struct Counts {
+            calls: Arc<AtomicUsize>,
+            stable: bool,
+        }
+        impl ContextTokenEstimator for Counts {
+            fn message_tokens(&self, message: &Message) -> u64 {
+                self.calls.fetch_add(1, Ordering::Relaxed);
+                message.content.text.len() as u64
+            }
+            fn text_tokens(&self, text: &str) -> u64 {
+                text.len() as u64
+            }
+            fn stable_message_costs(&self) -> bool {
+                self.stable
+            }
+        }
+
+        for stable in [false, true] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let budget = RequestBudget::new(
+                256,
+                Counts {
+                    calls: calls.clone(),
+                    stable,
+                },
+            );
+            let mut costs = RunCosts::new(2, Some(&budget));
+            let mut messages = turn(1);
+            messages.push(message("input", MessageRole::User, 10));
+            messages.push(message("tool", MessageRole::Tool, 50));
+            let view = message("tool", MessageRole::Tool, 4);
+            let pruning = Default::default();
+            let mut project = |messages: &[Message], system: &str, views: &[(usize, &Message)]| {
+                calls.store(0, Ordering::Relaxed);
+                let (selected, estimate) = budget.project_with_views(
+                    &mut system.to_owned(),
+                    messages,
+                    &[],
+                    &mut costs,
+                    &pruning,
+                    views,
+                );
+                (
+                    selected.into_owned(messages).len(),
+                    estimate.message_tokens,
+                    calls.load(Ordering::Relaxed),
+                )
+            };
+            assert_eq!(project(&messages, "", &[]), (4, 124, 4));
+            messages.push(message("steering", MessageRole::User, 5));
+            assert_eq!(
+                project(&messages, "", &[(3, &view)]),
+                (5, 83, if stable { 2 } else { 5 })
+            );
+            assert_eq!(
+                project(&messages, &"x".repeat(210), &[]),
+                (3, 65, if stable { 0 } else { 3 })
+            );
+            assert_eq!(
+                project(&messages, "", &[]),
+                (5, 129, if stable { 0 } else { 5 })
+            );
+            assert_eq!(messages[3].content.text.len(), 50);
+            let mut next_run = RunCosts::new(2, Some(&budget));
+            messages[0].content.text = "new".into();
+            let (_, estimate) = budget.project_with_views(
+                &mut String::new(),
+                &messages,
+                &[],
+                &mut next_run,
+                &pruning,
+                &[],
+            );
+            assert_eq!(estimate.message_tokens, 100);
+        }
+    }
+
+    #[test]
+    fn request_views_move_unchanged_rows_and_restore_every_original_after_trimming() {
+        use crate::request_budget::RequestProjection;
+        use std::borrow::Cow;
+
+        let mut messages = turn(1);
+        messages.push(message("one", MessageRole::Tool, 8_192));
+        messages.push(message("input", MessageRole::User, 16_384));
+        messages.push(message("two", MessageRole::Tool, 4_096));
+        let original = messages.clone();
+        let pointers = |rows: &[Message]| {
+            rows.iter()
+                .map(|m| m.content.text.as_ptr())
+                .collect::<Vec<_>>()
+        };
+        let buffers = pointers(&messages);
+        let hint = message("two", MessageRole::Tool, 7);
+        for omitted in [0, 2, 3, 5] {
+            let project = |rows: &[Message]| {
+                let mut views: Vec<_> = rows.iter().map(Cow::Borrowed).collect();
+                views[2] = Cow::Owned(message("one", MessageRole::Tool, 5));
+                views[4] = Cow::Borrowed(&hint);
+                RequestProjection::from_views(rows, views, omitted)
+            };
+            let copied = project(&messages).into_owned(&messages);
+            let mut projection = project(&messages);
+            let rows = projection.take_from(&mut messages);
+            assert_eq!(rows, copied);
+            assert_eq!(messages.as_slice(), &original[..omitted]);
+            for (index, row) in rows.iter().enumerate() {
+                match index + omitted {
+                    2 => assert_eq!(row.content.text.len(), 5),
+                    4 => assert_eq!(row, &hint),
+                    i => assert_eq!(row.content.text.as_ptr(), buffers[i]),
+                }
+            }
+            projection.restore(&mut messages, rows);
+            assert_eq!(messages, original);
+            assert_eq!(pointers(&messages), buffers);
+        }
     }
 
     fn image(name: &str) -> Attachment {

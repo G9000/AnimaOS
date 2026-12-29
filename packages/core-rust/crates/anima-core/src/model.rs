@@ -118,7 +118,7 @@ pub trait ModelAdapter: Send + Sync {
         if !self.single_attempt_contract() {
             return Err("Adapter must explicitly support controlled physical attempts".into());
         }
-        let (request, mut permit) = context.reserve_prepared(config, request).await?;
+        let (request, mut permit) = context.reserve_prepared_view(config, request).await?;
         permit.revalidate().await?;
         let dispatch = crate::execution_limits::ModelDispatchState::default();
         let result = context
@@ -158,7 +158,7 @@ pub trait ModelAdapter: Send + Sync {
         if !self.single_attempt_contract() {
             return Err("Adapter must explicitly support controlled physical attempts".into());
         }
-        let (request, mut permit) = context.reserve_prepared(config, request).await?;
+        let (request, mut permit) = context.reserve_prepared_view(config, request).await?;
         permit.revalidate().await?;
         let observed = permit.stream_sink(sink);
         let dispatch = crate::execution_limits::ModelDispatchState::default();

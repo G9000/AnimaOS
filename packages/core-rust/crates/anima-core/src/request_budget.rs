@@ -47,6 +47,91 @@ pub struct RequestBudget {
     estimator: Box<dyn ContextTokenEstimator + Send + Sync>,
 }
 
+/// Positions are stable only in one run's append-only conversation.
+pub(crate) struct RunCosts {
+    history_len: usize,
+    tokens: Option<Vec<Option<u64>>>,
+}
+
+impl RunCosts {
+    pub(crate) fn new(history_len: usize, budget: Option<&RequestBudget>) -> Self {
+        let tokens = budget
+            .is_some_and(|b| b.estimator.stable_message_costs())
+            .then(Vec::new);
+        Self {
+            history_len,
+            tokens,
+        }
+    }
+}
+
+/// Only the model sees the replacements. All indexes are relative to the
+/// selected suffix, in order, with at most one replacement per row.
+#[derive(Default)]
+pub(crate) struct RequestProjection {
+    omitted: usize,
+    replacements: Vec<(usize, Message)>,
+}
+
+impl RequestProjection {
+    pub(crate) fn from_views(
+        messages: &[Message],
+        views: Vec<Cow<'_, Message>>,
+        omitted: usize,
+    ) -> Self {
+        let replacements = messages
+            .iter()
+            .zip(views)
+            .skip(omitted)
+            .enumerate()
+            .filter_map(|(index, (original, view))| match view {
+                Cow::Borrowed(row) if std::ptr::eq(original, row) => None,
+                _ => Some((index, view.into_owned())),
+            })
+            .collect();
+        Self {
+            omitted,
+            replacements,
+        }
+    }
+
+    pub(crate) fn into_owned(self, messages: &[Message]) -> Vec<Message> {
+        let rows = &messages[self.omitted..];
+        let mut selected = Vec::with_capacity(rows.len());
+        for (index, view) in self.replacements {
+            selected.extend_from_slice(&rows[selected.len()..index]);
+            selected.push(view);
+        }
+        selected.extend_from_slice(&rows[selected.len()..]);
+        selected
+    }
+
+    fn swap_views(&mut self, rows: &mut [Message]) {
+        for (index, view) in &mut self.replacements {
+            std::mem::swap(&mut rows[*index], view);
+        }
+    }
+
+    pub(crate) fn take_from(&mut self, conversation: &mut Vec<Message>) -> Vec<Message> {
+        let mut rows = if self.omitted == 0 {
+            std::mem::take(conversation)
+        } else {
+            conversation.split_off(self.omitted)
+        };
+        self.swap_views(&mut rows);
+        rows
+    }
+
+    pub(crate) fn restore(mut self, conversation: &mut Vec<Message>, mut rows: Vec<Message>) {
+        self.swap_views(&mut rows);
+        if self.omitted == 0 {
+            *conversation = rows;
+        } else {
+            conversation.extend(rows);
+        }
+    }
+}
+
 impl RequestBudget {
     pub fn new(
         input_tokens: u64,
@@ -68,6 +153,19 @@ impl RequestBudget {
         tools: &[ToolDescriptor],
         history_len: usize,
     ) -> RequestEstimate {
+        self.estimate_by(system, messages, tools, history_len, |_, message| {
+            self.estimator.message_tokens(message)
+        })
+    }
+
+    fn estimate_by<M: Borrow<Message>>(
+        &self,
+        system: &str,
+        messages: &[M],
+        tools: &[ToolDescriptor],
+        history_len: usize,
+        mut cost: impl FnMut(usize, &Message) -> u64,
+    ) -> RequestEstimate {
         let estimator = &self.estimator;
         let mut estimate = RequestEstimate {
             system_tokens: if system.is_empty() {
@@ -79,8 +177,8 @@ impl RequestBudget {
             ..Default::default()
         };
         let (history, active) = messages.split_at(history_len.min(messages.len()));
-        estimate.message_tokens = active.iter().fold(0u64, |total, m| {
-            total.saturating_add(estimator.message_tokens(m.borrow()))
+        estimate.message_tokens = active.iter().enumerate().fold(0u64, |total, (i, m)| {
+            total.saturating_add(cost(history.len() + i, m.borrow()))
         });
         let mut end = history.len();
         let mut kept = Vec::new();
@@ -94,8 +192,8 @@ impl RequestBudget {
                 break;
             }
             // Stop tokenizing as soon as one result rules out the entire turn.
-            let Some(tokens) = history[start..end].iter().rev().try_fold(0u64, |total, m| {
-                let next = total.checked_add(estimator.message_tokens(m.borrow()))?;
+            let Some(tokens) = (start..end).rev().try_fold(0u64, |total, i| {
+                let next = total.checked_add(cost(i, history[i].borrow()))?;
                 (next <= remaining).then_some(next)
             }) else {
                 break;
@@ -150,7 +248,15 @@ impl RequestBudget {
         history_len: usize,
         pruning: &ToolOutputPruning,
     ) -> (Vec<Message>, RequestEstimate) {
-        self.project_with_views(system, messages, tools, history_len, pruning, &[])
+        let (selected, estimate) = self.project_with_views(
+            system,
+            messages,
+            tools,
+            &mut RunCosts::new(history_len, None),
+            pruning,
+            &[],
+        );
+        (selected.into_owned(messages), estimate)
     }
 
     pub(crate) fn project_with_views(
@@ -158,21 +264,36 @@ impl RequestBudget {
         system: &mut String,
         messages: &[Message],
         tools: &[ToolDescriptor],
-        history_len: usize,
+        run: &mut RunCosts,
         pruning: &ToolOutputPruning,
         views: &[(usize, &Message)],
-    ) -> (Vec<Message>, RequestEstimate) {
+    ) -> (RequestProjection, RequestEstimate) {
+        if let Some(tokens) = &mut run.tokens {
+            tokens.resize(messages.len(), None);
+        }
+        let cost = |index: usize, message: &Message| {
+            // Projected history, observation hints and shortened views can change
+            // between requests, even when the message ID is unchanged.
+            if let Some(tokens) = &mut run.tokens {
+                if std::ptr::eq(message, &messages[index]) {
+                    return *tokens[index]
+                        .get_or_insert_with(|| self.estimator.message_tokens(message));
+                }
+            }
+            self.estimator.message_tokens(message)
+        };
         let (selected, estimate) = if pruning.eligible.is_empty() && views.is_empty() {
-            let estimate = self.estimate(system, messages, tools, history_len);
-            (messages[estimate.omitted_messages..].to_vec(), estimate)
+            let estimate = self.estimate_by(system, messages, tools, run.history_len, cost);
+            let selected = RequestProjection {
+                omitted: estimate.omitted_messages,
+                ..Default::default()
+            };
+            (selected, estimate)
         } else {
             let projected = pruning.project_with_views(messages, views);
-            let estimate = self.estimate(system, &projected, tools, history_len);
-            let selected = projected
-                .into_iter()
-                .skip(estimate.omitted_messages)
-                .map(Cow::into_owned)
-                .collect();
+            let estimate = self.estimate_by(system, &projected, tools, run.history_len, cost);
+            let selected =
+                RequestProjection::from_views(messages, projected, estimate.omitted_messages);
             (selected, estimate)
         };
         if estimate.omitted_messages > 0 {
