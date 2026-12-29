@@ -55,6 +55,42 @@ describe('isRetryableSendError', () => {
 });
 
 describe('useSessionSends', () => {
+  it('sends a spoken correction with its own key and leaves no Talk flag on recovery', async () => {
+    const start = vi.spyOn(daemon, 'startRun').mockResolvedValue({
+      run: runFixture('running', { status: 'running' }),
+      steer: { status: 'pending' },
+    });
+    const onAccepted = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionSends({ onAccepted, onFailed: vi.fn() }),
+    );
+    act(() =>
+      result.current.send({
+        ...message('spoken-correction'),
+        spoken: true,
+        mode: 'steer',
+        plan: true,
+      }),
+    );
+    expect(start).toHaveBeenCalledWith(
+      'agent-main',
+      'chat:1',
+      {
+        text: 'text spoken-correction',
+        spoken: true,
+        mode: 'steer',
+        plan: true,
+        timeZone: expect.any(String),
+      },
+      'spoken-correction',
+    );
+    expect(
+      JSON.parse(sessionStorage.getItem('animaos.pendingSends') ?? '[]')[0],
+    ).not.toHaveProperty('spoken');
+    await waitFor(() => expect(onAccepted).toHaveBeenCalledOnce());
+    expect(result.current.sends[0].steeringRunId).toBe('running');
+  });
+
   it('offers an outcome send for reload recovery with its exact scope and criteria, without dispatch', () => {
     const outcome = {
       criteria: [

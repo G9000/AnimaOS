@@ -3,6 +3,8 @@ mod assets;
 pub(crate) mod kokoro;
 pub(crate) mod local;
 pub(crate) mod ming;
+mod spoken;
+pub(crate) mod talk;
 
 use local::{LocalModels, LocalVoice, Model};
 
@@ -368,6 +370,27 @@ impl SpeechService {
             return Err(ServiceError::Unavailable);
         }
         let port = self.port.as_ref().ok_or(ServiceError::Unavailable)?;
+        let source = Self::saved_reply(state, agent, session, message, |value| {
+            value == text.as_str()
+        })
+        .await?;
+        self.revalidate(state, agent, session, message, &source, cancel, deadline)
+            .await?;
+        let audio = port
+            .synthesize(text, cancel.clone(), deadline)
+            .await
+            .map_err(speech_error)?;
+        self.revalidate(state, agent, session, message, &source, cancel, deadline)
+            .await?;
+        Ok(audio)
+    }
+    async fn saved_reply(
+        state: &SharedDaemonState,
+        agent: &str,
+        session: &str,
+        message: &str,
+        matches_text: impl Fn(&str) -> bool,
+    ) -> Result<Source, ServiceError> {
         let (root, created, history, store) = {
             let guard = state.read().await;
             check_scope(&guard, agent, session)?;
@@ -387,7 +410,7 @@ impl SpeechService {
                 && reply.agent_id == agent
                 && reply.room_id == session
                 && reply.role == MessageRole::Assistant
-                && reply.content.text == text.as_str()
+                && matches_text(&reply.content.text)
         };
         let mut record = store
             .get_message(agent, session, message)
@@ -417,22 +440,13 @@ impl SpeechService {
         {
             return Err(ServiceError::NotFound);
         }
-        let source = Source {
+        Ok(Source {
             root,
             created,
             history,
             store,
             record,
-        };
-        self.revalidate(state, agent, session, message, &source, cancel, deadline)
-            .await?;
-        let audio = port
-            .synthesize(text, cancel.clone(), deadline)
-            .await
-            .map_err(speech_error)?;
-        self.revalidate(state, agent, session, message, &source, cancel, deadline)
-            .await?;
-        Ok(audio)
+        })
     }
     async fn revalidate(
         &self,

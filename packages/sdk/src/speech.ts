@@ -25,6 +25,11 @@ export interface SpeechGenerateInput {
   text: string;
   consent: true;
 }
+export type TalkVoice = KokoroVoice | MingVoice | 'browser';
+export type TalkFrame =
+  | { type: 'start'; text: string; sampleRate: 44100 | 24000 | null }
+  | { type: 'audio'; pcm: Uint8Array };
+
 export interface SpeechRequestOptions {
   signal?: AbortSignal;
 }
@@ -217,6 +222,122 @@ export class SpeechClient {
     return value as unknown as SpeechCapabilities;
   }
 
+  async warmMing(
+    agentId: string,
+    sessionId: string,
+    operationId: string,
+    options: SpeechRequestOptions = {},
+  ): Promise<void> {
+    assertOperationId(operationId);
+    await this.client.requestNoBody(
+      speechPath(agentId, sessionId, 'talk/warm'),
+      { ...jsonPost({ operationId }, options.signal), redirect: 'error' },
+      204,
+    );
+  }
+
+  /** The daemon derives the spoken opening from a matching, visible, saved reply. */
+  async *talk(
+    agentId: string,
+    sessionId: string,
+    input: SpeechGenerateInput & { voice: TalkVoice },
+    options: SpeechRequestOptions = {},
+  ): AsyncGenerator<TalkFrame> {
+    const { operationId, messageId, text, consent, voice } = input;
+    assertOperationId(operationId);
+    const sampleRate = isMingVoice(voice)
+      ? SAMPLE_RATE.ming
+      : isKokoroVoice(voice)
+        ? SAMPLE_RATE.kokoro
+        : null;
+    if (
+      !closedRecord(input, [
+        'operationId',
+        'messageId',
+        'text',
+        'consent',
+        'voice',
+      ]) ||
+      typeof messageId !== 'string' ||
+      !SAFE_ID.test(messageId) ||
+      typeof text !== 'string' ||
+      !text.trim() ||
+      consent !== true ||
+      (sampleRate === null && voice !== 'browser')
+    )
+      throw new Error('Invalid Talk operation');
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(text),
+    );
+    const textSha256 = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+    const events = this.client.subscribe(
+      speechPath(agentId, sessionId, 'talk'),
+      {
+        ...jsonPost(
+          { operationId, messageId, textSha256, consent, voice },
+          options.signal,
+        ),
+        redirect: 'error',
+        cache: 'no-store',
+      },
+      { maxEventChars: 90 * 1024 },
+    );
+    let started = false;
+    let done = false;
+    let bytes = 0;
+    for await (const { data: frame, event } of events) {
+      if (done || event !== 'message') throw new Error('Invalid Talk stream');
+      if (
+        !started &&
+        closedRecord(frame, ['type', 'text', 'sampleRate']) &&
+        frame.type === 'start' &&
+        frame.sampleRate === sampleRate &&
+        typeof frame.text === 'string' &&
+        speechTextIsValid(frame.text) &&
+        [...frame.text].length <= 320
+      ) {
+        started = true;
+        yield { type: 'start', text: frame.text, sampleRate };
+      } else if (
+        started &&
+        sampleRate &&
+        closedRecord(frame, ['type', 'pcm']) &&
+        frame.type === 'audio' &&
+        typeof frame.pcm === 'string'
+      ) {
+        const decoded = atob(frame.pcm);
+        bytes += decoded.length;
+        if (
+          !decoded.length ||
+          decoded.length % 2 ||
+          decoded.length > 65536 ||
+          bytes > sampleRate * 2 * 120 ||
+          btoa(decoded) !== frame.pcm
+        ) {
+          throw new Error('Invalid Talk audio');
+        }
+        yield {
+          type: 'audio',
+          pcm: Uint8Array.from(decoded, (char) => char.charCodeAt(0)),
+        };
+      } else if (
+        started &&
+        closedRecord(frame, ['type', 'bytes']) &&
+        frame.type === 'done' &&
+        frame.bytes === bytes &&
+        (sampleRate === null || bytes > 0)
+      ) {
+        done = true;
+      } else {
+        throw new Error('Invalid or interrupted Talk stream');
+      }
+    }
+    if (!done) throw new Error('Incomplete Talk stream');
+  }
+
   async generate(
     agentId: string,
     sessionId: string,
@@ -363,7 +484,7 @@ export class SpeechClient {
 function speechPath(
   agentId: string,
   sessionId: string,
-  route: 'speech' | LocalEngine = 'speech',
+  route: 'speech' | 'talk' | 'talk/warm' | LocalEngine = 'speech',
 ): string {
   return `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/voice/${route}`;
 }

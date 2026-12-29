@@ -1,3 +1,86 @@
+.talk-panel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 10px 12px;
+  margin-block-end: 8px;
+  background: var(--ph-raised);
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-radius);
+  color: var(--ph-ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.talk-panel > span {
+  flex: 1 1 150px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.talk-panel .talk-disclosure {
+  flex-basis: 280px;
+}
+
+.talk-disclosure strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.talk-panel a {
+  color: var(--ph-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.talk-panel .talk-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 560;
+}
+
+.talk-state > svg {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: var(--appearance-orb-accent);
+}
+
+.talk-state .voice-level {
+  flex: 1 1 32px;
+  width: auto;
+  height: 28px;
+  max-width: 112px;
+}
+
+.talk-state[data-muted] > svg {
+  color: var(--color-ink-2);
+}
+
+.talk-panel .studio-tool-button {
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+.talk-panel :is(.talk-end, .talk-start) {
+  background: var(--ph-ink);
+  color: var(--ph-raised);
+}
+
+.voice-download-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--control-line);
+}
+
+.voice-download-track [data-slot='progress-indicator'] {
+  height: 100%;
+  background: var(--color-accent);
+}
+
 .voice-capture-bar {
   display: flex;
   flex-wrap: wrap;

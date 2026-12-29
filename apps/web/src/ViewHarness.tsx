@@ -59,6 +59,7 @@ import { companionPersonality } from './lib/companion-personality';
 import { ShareConversationDialog } from './components/sessions/ShareConversationDialog';
 import { useSessionPending } from './hooks/useSessionPending';
 import { useSessionSends } from './hooks/useSessionSends';
+import type { TalkReceipt } from './lib/talk-turn';
 import { useSkillCommands } from './hooks/useSkillCommands';
 import { useAutomations } from './hooks/useAutomations';
 import { useTranscriptActions } from './hooks/useTranscriptActions';
@@ -650,6 +651,7 @@ export function ViewHarness() {
   const pendingSendsRef = useRef(new Set<string>());
   // Messages go to the runs route (spec §4.2): the daemon queues them, so
   // the composer stays usable while the companion works.
+  const [talkReceipt, setTalkReceipt] = useState<TalkReceipt | null>(null);
   const sends = useSessionSends({
     // A send still unaccepted when the page last closed (S3b-A): offered
     // back in that chat's recovery panel, its key reused if it is resent.
@@ -659,6 +661,8 @@ export function ViewHarness() {
       })),
     onAccepted: (item, result) => {
       if (!availableAgentIdsRef.current.has(item.agentId)) return;
+      if (item.spoken)
+        setTalkReceipt({ key: item.key, runId: result.run.id });
       if (item.telegram && !result.steer)
         updateChat(item.conversation, {
           delivery: { runId: result.run.id, queued: false },
@@ -670,6 +674,7 @@ export function ViewHarness() {
     },
     onFailed: (item, caught) => {
       if (!availableAgentIdsRef.current.has(item.agentId)) return;
+      if (item.spoken) setTalkReceipt({ key: item.key, runId: null });
       const recover = () =>
         updateChat(item.conversation, (current) => ({
           failedDrafts: [...current.failedDrafts, recoveredDraft(item)],
@@ -772,6 +777,10 @@ export function ViewHarness() {
     refreshRuns: live.refreshRuns,
     onRecover: (item) => {
       if (!availableAgentIdsRef.current.has(item.agentId)) return;
+      if (item.spoken)
+        setTalkReceipt((latest) =>
+          latest?.key === item.key ? { key: item.key, runId: null } : latest,
+        );
       // A new key when sent again: the steer's may still name its old run.
       updateChat(item.conversation, (current) => ({
         failedDrafts: [...current.failedDrafts, recoveredDraft(item, false)],
@@ -1735,6 +1744,7 @@ export function ViewHarness() {
     cancelPending: (key) => {
       const item = sends.cancel(key);
       if (!item) return;
+      if (item.spoken) setTalkReceipt({ key, runId: null });
       updateChat(item.conversation, (current) => ({
         failedDrafts: [...current.failedDrafts, recoveredDraft(item)],
       }));
@@ -2027,6 +2037,41 @@ export function ViewHarness() {
         literalDraft: chat.literalDraft,
         conversationKey: activeChatKey,
         voiceDisabled: conversationHidden && !settingsShown,
+        talk:
+          activeSession?.kind === 'chat' &&
+          activeSession.origin === 'web' &&
+          activeSession.capabilities.send &&
+          activeChatKey &&
+          !conversationHidden &&
+          !routeMessageId
+            ? {
+                receipt: talkReceipt,
+                epoch: live.state.epoch,
+                send: (key, text) => {
+                  if (
+                    !availableAgentIdsRef.current.has(activeSession.agentId) ||
+                    resetInFlightRef.current !== null ||
+                    connection !== 'online'
+                  )
+                    return false;
+                  sends.send({
+                    key,
+                    text,
+                    agentId: activeSession.agentId,
+                    sessionId: activeSession.id,
+                    conversation: activeChatKey,
+                    mode: canSteer ? 'steer' : 'queue',
+                    ...(planModeRef.current &&
+                    agent?.toolNames.includes('propose_plan')
+                      ? { plan: true }
+                      : {}),
+                    spoken: true,
+                    telegram: false,
+                  });
+                  return true;
+                },
+              }
+            : undefined,
         placeholder: settingsShown
           ? (ASK_ON_PAGE[route.page] ?? 'Ask for help')
           : undefined,

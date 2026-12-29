@@ -55,6 +55,9 @@ pub(super) struct StartRunRequest {
     skill: Option<String>,
     #[serde(default)]
     mode: StartRunMode,
+    /// A text-only Talk turn in an owner web chat. Applies only to this reply.
+    #[serde(default)]
+    spoken: bool,
     /// Plan mode: the agent shows its plan and waits for a go before a job
     /// that changes things. It holds for this session until the next message,
     /// and a message that leaves it out is a Do message.
@@ -120,6 +123,14 @@ async fn start_body(state: &AppState, request: Request) -> Result<StartRunReques
 }
 
 fn validate_input(input: &StartRunRequest) -> Result<Option<OutcomeDefinition>, ApiError> {
+    if input.spoken
+        && (input.outcome.is_some()
+            || input.browser_selection.is_some()
+            || input.skill.is_some()
+            || !input.attachment_ids.is_empty())
+    {
+        return Err(ApiError::bad_request_static("Talk turns accept text only"));
+    }
     let outcome = if let Some(value) = &input.outcome {
         let definition: OutcomeDefinition = serde_json::from_value(value.clone())
             .map_err(|_| ApiError::bad_request_static("Invalid outcome definition"))?;
@@ -212,6 +223,11 @@ pub(super) async fn start_session_run(
         Ok(outcome) => outcome,
         Err(error) => return rejected(error),
     };
+    if input.spoken
+        && crate::voice::check_scope(&*state.daemon.read().await, &agent_id, &session_id).is_err()
+    {
+        return rejected(ApiError::not_found());
+    }
     let mut request = AcceptRun {
         outcome,
         agent_id: agent_id.clone(),
@@ -411,7 +427,13 @@ pub(super) async fn start_session_run(
         None => (
             RunSource::Web,
             None,
-            if let Some(prepared) = &browser {
+            if input.spoken {
+                state.agent_runs.web_start_talk(
+                    agent_id.clone(),
+                    room_id,
+                    request.idempotency_key.clone(),
+                )
+            } else if let Some(prepared) = &browser {
                 state.agent_runs.web_start_with_browser(
                     agent_id.clone(),
                     room_id,

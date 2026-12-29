@@ -46,6 +46,29 @@ separate private directory for five idle minutes. Before reuse it checks the
 file list and each file's SHA-256. If anything changed, it unpacks the verified
 archive again.
 
+### Streaming Talk
+
+[Talk](voice.md#have-a-hands-free-conversation) warms one Ming worker and
+streams its mono 44.1 kHz PCM16 output to the console. The browser queues
+about 220 ms before playback. Interrupting closes the current response.
+The worker retains the model for up to five idle minutes and shares its
+lease with saved playback. Switching back to an offline preview retires it.
+Kokoro produces a complete 24 kHz clip before sending PCM. With a browser
+voice the daemon returns only the spoken opening.
+
+On macOS and Linux, the worker uses a private Unix socket. The Windows
+audio.cpp release listens on a random IPv4 loopback port. Anima disables
+its UI, model management and cross-origin access. The worker has no client
+authentication. Other processes on the same Windows machine could discover
+the port. The console always uses the owner-authorized daemon routes.
+
+Talk checks the full saved reply before extracting its opening and checks
+visibility, conversation identity and content again as each frame goes out.
+Only a completed reply associated with the owner's spoken turn is selected
+by the console. The spoken opening is limited to 50 words and 320 characters.
+It excludes code blocks, link targets and structured output. A mixed or
+technical answer can use a short fallback directing you to the chat.
+
 ### Kokoro
 
 The [Kokoro-82M v1.0 ONNX export](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/tree/1939ad2a8e416c0acfeecc08a694d14ef25f2231)
@@ -104,7 +127,7 @@ retries, custom instructions or provider fallback. See the
 [OpenAI speech guide](https://developers.openai.com/api/docs/guides/text-to-speech)
 for the API and AI voice disclosure.
 
-## Limits and lifecycle
+## Limits and lifecycle for complete clips
 
 - One complete reply of at most 2,048 Unicode scalars and 8,192 UTF-8 bytes.
   Blank or NUL-containing input is refused. All engines check the exact saved
@@ -136,6 +159,11 @@ under **Read aloud with**.
 
 The default tests use synthetic audio, temporary caches and local fixtures.
 The console tests play a short WAV at each model's native sample rate.
+The Talk tests use a synthetic microphone and silent streaming audio.
+The ignored `offline_talk_streams_real_ming_and_kokoro_from_a_saved_reply`
+test uses installed packs to check both routes. The ignored
+`offline_ming_stream_reuses_worker_and_recovers_after_interrupt` test
+checks warm playback, interruption and returning to offline playback.
 
 For the opt-in tests below, set `ANIMAOS_KOKORO_TEST_DIR` and
 `ANIMAOS_MING_TEST_DIR` to separate absolute test directories. Only tests

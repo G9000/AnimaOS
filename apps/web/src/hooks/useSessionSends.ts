@@ -48,6 +48,8 @@ export interface SessionSend {
   browserSelection?: BrowserSelection;
   /** An explicit per-message definition, frozen before the first admission attempt. */
   outcome?: OutcomeDefinition;
+  /** One live Talk turn. A recovery draft must never restart the microphone. */
+  spoken?: boolean;
   /** Plan mode when this message was sent; not restored after a reload. */
   plan?: boolean;
   /** Telegram errors are scrubbed of bot tokens before they are shown. */
@@ -515,6 +517,7 @@ export class SendQueue {
             ? { attachmentIds: send.attachmentIds }
             : {}),
           mode: send.mode,
+          ...(send.spoken ? { spoken: true } : {}),
           ...(send.skill ? { skill: send.skill } : {}),
           ...(send.plan !== undefined ? { plan: send.plan } : {}),
           ...(send.browserSelection

@@ -45,6 +45,14 @@ export interface MicrophoneCaptureController {
   dispose(): void;
 }
 
+interface ContinuousCapture {
+  moduleUrl: string;
+  processorName: string;
+  acquired: (track: MediaStreamTrack) => void;
+  connected: (port: MessagePort) => void;
+  receive: (data: unknown) => void;
+}
+
 const RATE = 16_000;
 const MAX_FRAMES = 1_920_000;
 const ALLOCATION_BYTES = 3_840_044;
@@ -171,8 +179,13 @@ function candidateFromMessage(value: unknown): Candidate | null {
 
 export function createMicrophoneCapture(
   onState: (state: CaptureState) => void,
-  options: { deviceId?: string; onLevel?: (rms: number) => void } = {},
+  options: {
+    deviceId?: string;
+    onLevel?: (rms: number) => void;
+    continuous?: ContinuousCapture;
+  } = {},
 ): MicrophoneCaptureController {
+  const { continuous } = options;
   let observer: typeof onState | null = onState;
   let state: CaptureState = { status: 'idle' };
   let owned: Owner | null = null;
@@ -341,6 +354,10 @@ export function createMicrophoneCapture(
   function receive(owner: Owner, data: unknown) {
     if (!live(owner) || owner.terminal) return;
     try {
+      if (continuous) {
+        continuous.receive(data);
+        return;
+      }
       if (data && typeof data === 'object') {
         const message = data as Record<string, unknown>;
         if (message.version === 1 && message.type === 'level' && options.onLevel) {
@@ -403,7 +420,8 @@ export function createMicrophoneCapture(
       source.channelCount = 1;
       source.channelCountMode = 'explicit';
       source.channelInterpretation = 'speakers';
-      const node = new AudioWorkletNode(context, 'anima-pcm-capture-v1', {
+      const processorName = continuous?.processorName ?? 'anima-pcm-capture-v1';
+      const node = new AudioWorkletNode(context, processorName, {
         ...(options.onLevel ? { processorOptions: { meter: true } } : {}),
         numberOfInputs: 1,
         numberOfOutputs: 1,
@@ -425,9 +443,14 @@ export function createMicrophoneCapture(
       // The worklet writes only zeros to its single output. This connection
       // drives processing without routing input audio to the speakers.
       node.connect(context.destination);
-      owner.watchdog = setTimeout(() => {
-        if (live(owner)) stop();
-      }, WALL_LIMIT_MS);
+      if (continuous) {
+        continuous.connected(node.port);
+        if (!live(owner)) return;
+      } else {
+        owner.watchdog = setTimeout(() => {
+          if (live(owner)) stop();
+        }, WALL_LIMIT_MS);
+      }
       const deviceLabel = owner.tracks.keys().next().value?.label;
       publish({ status: 'recording', startedAt: Date.now(), ...(deviceLabel ? { deviceLabel } : {}) });
     } catch {
@@ -493,7 +516,7 @@ export function createMicrophoneCapture(
       );
       observe(
         owner,
-        context.audioWorklet.addModule(workletUrl),
+        context.audioWorklet.addModule(continuous?.moduleUrl ?? workletUrl),
         () => {
           owner.moduleReady = true;
         },
@@ -507,6 +530,12 @@ export function createMicrophoneCapture(
           audio: {
             channelCount: { ideal: 1 },
             sampleRate: { ideal: RATE },
+            ...(continuous
+              ? {
+                  echoCancellation: { ideal: true },
+                  noiseSuppression: { ideal: true },
+                }
+              : {}),
             ...(options.deviceId ? { deviceId: { exact: options.deviceId } } : {}),
           },
           video: false,
@@ -543,6 +572,7 @@ export function createMicrophoneCapture(
               return;
             }
           }
+          continuous?.acquired(tracks[0]);
           owner.permissionReady = true;
         },
         (error) => {

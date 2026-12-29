@@ -357,6 +357,8 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/kokoro`                                  |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/ming`                                    |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/speech`                                  |
+| `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/talk`                                    |
+| `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/talk/warm`                               |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/transcriptions`                          |
 | `POST`   | `/api/agents/{agent_id}/welcome`                                                             |
 | `POST`   | `/api/agents/{agent_id}/workflows`                                                           |
@@ -747,7 +749,7 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 The [skill feedback routes](../../docs/companion/learning.md#usage-and-outcome-evidence) keep owner corrections separate from host checks of run output. Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory now contains 397 operations, including local Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions, selected connected project sources and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
+The registered OpenAPI inventory now contains 399 operations, including local Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions, selected connected project sources and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 Project Sources also supports explicit read-only folder grants outside the workspace. The project knowledge endpoints add grants, report index coverage, refresh selected folders, search local document passages and open citations after rechecking access and current source bytes. Shared project chats retrieve relevant quoted passages within their existing context budget. The SQLite keyword index is a private, derived cache; folder grants remain in durable project records. Removal and membership changes revoke access, and stale citations refuse changed files. PDF text-layer extraction remains available. On Windows, refresh can recognize up to two PDF pages without retained text per pass, preserving OCR provenance or page-only references. Citation page previews recheck current access and source bytes. Spreadsheet recalculation is not included.
 
@@ -843,6 +845,14 @@ Preview plays a fixed sample. The session route requires an exact saved
 assistant reply in the owner's Web Chat. Cancel a preview on its model's
 operation URL and a saved reply with the shared
 `DELETE /api/agents/{agent_id}/sessions/{session_id}/voice/speech/{operation_id}`.
+
+Talk is opt-in for the owner's Web Chat. A text-only run with `spoken: true`
+asks the agent to lead with a brief spoken answer. The session's
+`POST /voice/talk/warm` prepares local Ming. `POST /voice/talk` checks a
+saved assistant message against its UTF-8 SHA-256 digest and streams an
+opening, optional PCM frames and a terminal result as server-sent events.
+The shared speech cancellation route stops playback generation independently
+of the agent run. See [Talk and local worker isolation](../../docs/companion/speech-output.md#streaming-talk).
 
 OpenAI speech remains off by default. Enable `ANIMAOS_TTS_ENABLED=true` with
 an OpenAI Platform API key for explicit, separately billed generation using

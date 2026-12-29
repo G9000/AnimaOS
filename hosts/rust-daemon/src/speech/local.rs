@@ -61,7 +61,7 @@ impl LocalVoice {
 
 pub(crate) struct LocalModels {
     kokoro: Arc<Kokoro>,
-    ming: Arc<Ming>,
+    pub(super) ming: Arc<Ming>,
 }
 
 impl LocalModels {

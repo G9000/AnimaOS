@@ -54,6 +54,8 @@ import {
 } from '../../lib/transcript';
 import { ghostBtnCls } from '../ui-bits';
 import { useReadAloud } from '../../hooks/useReadAloud';
+import { useTalk } from '../../hooks/useTalk';
+import type { TalkChat } from '../../lib/talk-turn';
 import { useAppearancePreferences } from '../../lib/appearance-preferences';
 import type { AttachmentDraft } from '../../lib/attachments';
 import type { KnownRunAttachments } from '../../lib/run-attachments';
@@ -108,6 +110,7 @@ export interface SessionComposerState {
   onSteer?: () => void;
   conversationKey?: string | null;
   voiceDisabled?: boolean;
+  talk?: TalkChat;
   /** What the empty box suggests, where that is not a message. */
   placeholder?: string;
   nativeVoice?: NativeVoiceScope;
@@ -618,19 +621,30 @@ export function SessionView({
     `${session?.agentId ?? agent.id}\u0000${sessionId ?? 'home'}`;
   const [browserOpen, setBrowserOpen] = useState(false);
   useResetOnChange([voiceKey, missing], () => setBrowserOpen(false));
+  const footer = sessionFooter(session, telegramAvailable, discordAvailable);
+  const voiceUnavailable =
+    missing ||
+    composer.disabled ||
+    composer.offline ||
+    composer.voiceDisabled === true;
+  const talk = useTalk(
+    composer.talk,
+    session,
+    voiceKey,
+    voiceUnavailable || footer.kind !== 'composer',
+    runs,
+    messages,
+  );
   const readAloud = useReadAloud(
     voiceKey,
-    missing ||
-      composer.disabled ||
-      composer.offline ||
-      composer.voiceDisabled === true,
+    voiceUnavailable || !!talk?.active,
     session?.kind === 'chat' &&
       composer.nativeVoice?.agentId === session.agentId &&
       composer.nativeVoice.sessionId === session.id
       ? { agentId: session.agentId, sessionId: session.id, messages }
       : undefined,
   );
-  const speaking = readAloud.speakingMessageId !== null;
+  const speaking = readAloud.speakingMessageId !== null || !!talk?.speaking;
   useEffect(() => {
     setPresenceSpeaking(speaking);
   }, [speaking]);
@@ -719,7 +733,6 @@ export function SessionView({
     (greeting && items.length === 0) ||
     ((session?.activeRuns ?? 0) > 0 &&
       !runs.some((item) => !isTerminalRunStatus(item.run.status)));
-  const footer = sessionFooter(session, telegramAvailable, discordAvailable);
   const ownChat = !session || session.kind === 'chat';
   // The oldest request waits in the box; any others keep their own buttons.
   const boxApproval =
@@ -795,6 +808,7 @@ export function SessionView({
                 composer.offline ||
                 composer.sending ||
                 Boolean(composer.runActive) ||
+                !!talk?.active ||
                 composer.voiceDisabled === true
               }
             />
@@ -1103,7 +1117,8 @@ export function SessionView({
             checks.enabled || composer.outcome ? undefined : composer.onSteer
           }
           conversationKey={voiceKey}
-          voiceDisabled={composer.voiceDisabled}
+          voiceDisabled={composer.voiceDisabled || talk?.open}
+          talk={talk}
           onBrowserTask={
             browserControls && !browserOpen
               ? () => setBrowserOpen(true)

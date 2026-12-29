@@ -167,6 +167,15 @@ async fn a_steer_joins_the_active_run_before_its_next_model_call() {
 
 #[tokio::test]
 async fn a_steer_the_run_never_drained_becomes_the_next_queued_message() {
+    check_queued_steer(false).await;
+}
+
+#[tokio::test]
+async fn a_spoken_steer_queued_after_the_final_answer_keeps_talk_guidance_only_in_memory() {
+    check_queued_steer(true).await;
+}
+
+async fn check_queued_steer(spoken: bool) {
     let gate = Gate::new();
     let model = ScriptedModel::gated(
         vec![
@@ -186,14 +195,18 @@ async fn a_steer_the_run_never_drained_becomes_the_next_queued_message() {
         panic!("queued");
     };
     gate.entered().await;
-    let AcceptedRun::Steered(_) = accept(
-        &coordinator,
-        message(&agent_id, "key-2", "one more thing", SessionRunMode::Steer),
-    )
-    .await
-    else {
+    let request = message(&agent_id, "key-2", "one more thing", SessionRunMode::Steer);
+    let joined = if spoken {
+        let start = coordinator.web_start_talk(agent_id.clone(), "chat:s".into(), "key-2".into());
+        coordinator.accept_run(request, start).await.unwrap()
+    } else {
+        accept(&coordinator, request).await
+    };
+    let AcceptedRun::Steered(running) = joined else {
         panic!("steered");
     };
+    let saved = serde_json::to_value(&running.pending_steers[0]).unwrap();
+    assert!(saved.get("spoken").is_none());
 
     // The first run ends without another model call.
     gate.release();
@@ -204,8 +217,11 @@ async fn a_steer_the_run_never_drained_becomes_the_next_queued_message() {
 
     assert_eq!(second.input.text, "one more thing");
     assert_eq!(second.source, RunSource::Web);
+    let requests = model.requests();
+    assert!(!requests[0].system.contains(super::guidance::TALK));
+    assert_eq!(requests[1].system.contains(super::guidance::TALK), spoken);
     assert_eq!(
-        model.requests()[1].messages.last().unwrap().content.text,
+        requests[1].messages.last().unwrap().content.text,
         "one more thing"
     );
     // It left the joined run's record in the save that queued it.
@@ -607,6 +623,7 @@ async fn steers_left_beyond_the_queue_cap_are_offered_again_instead() {
             .unwrap()
             .pending_steers
             .push(RunSteer {
+                spoken: false,
                 archived_selection: None,
                 attachment_ids: Vec::new(),
                 skill: None,

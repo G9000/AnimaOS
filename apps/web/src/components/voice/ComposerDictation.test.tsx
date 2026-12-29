@@ -87,8 +87,7 @@ function localMicrophone() {
   const cancel = vi.spyOn(daemon.voice, 'cancel').mockResolvedValue();
   return { start, dictate, wav, cancel };
 }
-/** Talk while the box is empty, a microphone beside Send after that. */
-const MIC = /^(?:Talk|Dictate message)$/;
+const MIC = /^Dictate(?: message)?$/;
 const mic = () => screen.getByRole('button', { name: MIC });
 const stop = () => screen.getByRole('button', { name: 'Done' });
 const input = () =>

@@ -4,12 +4,12 @@ use serde_json::json;
 use std::{fs, io::Read, path::Path};
 use unicode_segmentation::UnicodeSegmentation;
 
-const MAX_PCM: usize = 44_100 * 2 * MAX_SPEECH_DURATION_MS as usize / 1_000;
+pub(super) const MAX_PCM: usize = 44_100 * 2 * MAX_SPEECH_DURATION_MS as usize / 1_000;
 const MAX_FRAGMENTS: usize = 64;
 
 // Ming can stop after the first few sentences. Keep short lead-ins with their next
 // sentence, and let one offline model session read the whole sequence in order.
-fn fragments(text: &str) -> Result<Vec<String>, SpeechError> {
+pub(super) fn fragments(text: &str) -> Result<Vec<String>, SpeechError> {
     let mut parts: Vec<String> = Vec::new();
     for sentence in text.split_sentence_bounds() {
         let mut rest = sentence.trim();

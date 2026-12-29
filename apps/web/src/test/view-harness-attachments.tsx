@@ -170,7 +170,7 @@ export function registerAttachmentJourneys({
         screen.getAllByRole('button', { name: 'Read aloud' })[0],
       );
       act(() => speak.mock.calls[0][0].onstart?.());
-      await user.click(screen.getByRole('button', { name: 'Talk' }));
+      await user.click(screen.getByRole('button', { name: 'Dictate' }));
       expect(Recognition.current).toBeUndefined();
       await user.click(
         screen.getByRole('button', { name: 'Use browser in this tab' }),

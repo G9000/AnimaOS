@@ -1,7 +1,8 @@
-//! One supervised audio.cpp process per saved reply or fixed preview.
+//! A shared Ming lease for the offline CLI and conversational streaming worker.
 pub(super) mod assets;
 mod audio;
 mod runtime;
+mod stream;
 
 use super::local::{keep_warm, Model, VoicePack, VoicePackState, Worker};
 use anima_core::CancelSignal;
@@ -26,7 +27,13 @@ pub(crate) enum MingVoice {
 
 pub(super) struct Ming {
     pub(super) pack: VoicePack,
-    worker: Worker<runtime::Runtime>,
+    worker: Worker<Cached>,
+    warming: tokio::sync::Mutex<()>,
+}
+
+enum Cached {
+    Offline(runtime::Runtime),
+    Talk(stream::Session),
 }
 
 impl Ming {
@@ -34,6 +41,7 @@ impl Ming {
         Self {
             pack: VoicePack::new(Model::Ming, directory),
             worker: Arc::default(),
+            warming: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -46,7 +54,7 @@ impl Ming {
 
     async fn run(
         &self,
-        slot: &mut Option<(Instant, runtime::Runtime)>,
+        slot: &mut Option<(Instant, Cached)>,
         voice: MingVoice,
         text: SpeechText,
         cancel: CancelSignal,
@@ -63,7 +71,14 @@ impl Ming {
         };
         let directory = self.pack.directory.clone();
         let model = weights.path(&directory);
-        let cached = slot.take().map(|(_, runtime)| runtime);
+        let cached = match slot.take() {
+            Some((_, Cached::Offline(runtime))) => Some(runtime),
+            Some((_, Cached::Talk(session))) => {
+                session.stop().await;
+                None
+            }
+            None => None,
+        };
         let (runtime, work, count) = tokio::task::spawn_blocking(move || {
             let work =
                 runtime::Scratch::new("anima-ming-").map_err(|_| SpeechError::Unavailable)?;
@@ -83,7 +98,7 @@ impl Ming {
         .await
         .map_err(|_| SpeechError::Failed)??;
         let mut command = runtime.command(&model, &work.directory);
-        *slot = Some((Instant::now(), runtime));
+        *slot = Some((Instant::now(), Cached::Offline(runtime)));
         if cancel.is_cancelled() {
             return Err(SpeechError::Cancelled);
         }

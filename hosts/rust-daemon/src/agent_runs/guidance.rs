@@ -2,6 +2,10 @@
 use super::{is_helper_config, PEER_TOOLS};
 use anima_core::{AgentConfig, AgentRuntime};
 
+pub(super) const TALK_TURN: &str = "animaTalkTurn";
+
+pub(super) const TALK: &str = "The owner is speaking with you. Begin your final reply with one or two short, natural sentences that make sense aloud. Give the answer and any important caveat in the first 50 words. Put links, code, tables and supporting detail in chat below that opening. Use the owner's language and keep the requested output format.";
+
 pub(super) fn computer_use(runtime: &mut AgentRuntime) {
     runtime.add_tool_guidance(
         &["write_file"],

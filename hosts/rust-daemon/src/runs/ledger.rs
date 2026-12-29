@@ -250,6 +250,9 @@ pub(crate) struct RunStepUsage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RunSteer {
+    /// Keep the voice instruction if this correction becomes its own live run.
+    #[serde(skip)]
+    pub(crate) spoken: bool,
     pub(crate) idempotency_key: String,
     pub(crate) text: String,
     #[serde(default)]
@@ -1558,6 +1561,7 @@ mod tests {
         assert!(value.get("steeredKeys").is_none());
         let mut steered = record.clone();
         steered.pending_steers = vec![RunSteer {
+            spoken: false,
             archived_selection: None,
             attachment_ids: Vec::new(),
             skill: None,
@@ -1721,6 +1725,7 @@ mod tests {
     fn restart_recovery_offers_the_steers_a_run_still_held_once() {
         let now = 5 * TERMINAL_RUN_RETENTION_MS;
         let steer = |key: &str, at: u64| RunSteer {
+            spoken: false,
             archived_selection: None,
             attachment_ids: Vec::new(),
             skill: None,
@@ -1777,6 +1782,7 @@ mod tests {
         let mut run = record("agent-a", since - 100);
         run.pending_steers = vec![
             RunSteer {
+                spoken: false,
                 archived_selection: None,
                 attachment_ids: Vec::new(),
                 skill: None,
@@ -1785,6 +1791,7 @@ mod tests {
                 accepted_at_ms: since - 1,
             },
             RunSteer {
+                spoken: false,
                 archived_selection: None,
                 attachment_ids: Vec::new(),
                 skill: None,
@@ -1832,6 +1839,7 @@ mod tests {
         let mut ledger = RunLedger::default();
         let mut holding = mirrored("agent-a", now - 2 * TERMINAL_RUN_RETENTION_MS);
         holding.pending_steers = vec![RunSteer {
+            spoken: false,
             archived_selection: None,
             attachment_ids: Vec::new(),
             skill: None,
@@ -2246,6 +2254,7 @@ mod tests {
 
     fn steer(key: &str) -> RunSteer {
         RunSteer {
+            spoken: false,
             archived_selection: None,
             attachment_ids: Vec::new(),
             skill: None,
@@ -2475,6 +2484,7 @@ mod tests {
         let mut run = record("agent-a", 10);
         run.start("model".into(), None, 11);
         run.pending_steers.push(RunSteer {
+            spoken: false,
             archived_selection: None,
             idempotency_key: "restart-steer".into(),
             text: "raw text".into(),

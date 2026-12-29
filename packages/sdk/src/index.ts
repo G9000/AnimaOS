@@ -33,6 +33,8 @@ export type {
   SpeechCapabilities,
   SpeechGenerateInput,
   SpeechRequestOptions,
+  TalkFrame,
+  TalkVoice,
 } from './speech.js';
 export type {
   VoiceAvailabilityReason,

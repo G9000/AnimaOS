@@ -2356,12 +2356,12 @@ describe('Composer mic and send', () => {
     onDismissError: vi.fn(),
   };
 
-  it('leads with Talk while empty and keeps the mic beside Send once you type', () => {
+  it('leads with Dictate when hands-free Talk is unavailable and keeps the mic beside Send once you type', () => {
     class Recognition {}
     vi.stubGlobal('SpeechRecognition', Recognition);
     try {
       const { rerender } = render(<Composer {...base} draft="" />);
-      expect(screen.getByRole('button', { name: 'Talk' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Dictate' })).toBeVisible();
 
       rerender(<Composer {...base} draft="Plan the launch" />);
       expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();

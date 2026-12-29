@@ -105,6 +105,7 @@ pub(crate) fn steers_taken_in(messages: &[Message]) -> Vec<RunSteer> {
         .filter_map(|message| {
             let input = super::attachments::input_from_content(&message.content);
             Some(RunSteer {
+                spoken: false,
                 idempotency_key: metadata_text(&message.content, CLIENT_REQUEST_ID_METADATA_KEY)?
                     .to_string(),
                 text: input.text,
@@ -227,6 +228,7 @@ type StartFn = Box<
 /// Starts an accepted run given its id and resolves once the run is over;
 /// `Err` says why it did not run.
 pub(crate) struct QueuedRunStart {
+    spoken: bool,
     pub(super) reserved_ticket: Option<super::RunTicket>,
     /// The room of a start whose admission (`acquire_accepted_ticket`) can
     /// take the room from its session queue (final fix wave S2-B): the queue
@@ -243,6 +245,7 @@ impl QueuedRunStart {
         start: impl FnOnce(String) -> BoxFuture<'static, Result<(), QueuedStartError>> + Send + 'static,
     ) -> Self {
         Self {
+            spoken: false,
             reserved_ticket: None,
             room_id: None,
             start: Box::new(move |id, _| start(id)),
@@ -763,6 +766,7 @@ impl AgentRunCoordinator {
                     }
                     // Saved with the run it joins (audit I3); nothing else is.
                     let steer = RunSteer {
+                        spoken: start.spoken,
                         idempotency_key: request.idempotency_key.clone(),
                         text: request.text.clone(),
                         attachment_ids: request.attachment_ids.clone(),
@@ -1044,7 +1048,7 @@ impl AgentRunCoordinator {
                     record
                         .pending_steers
                         .iter()
-                        .map(|steer| (steer.idempotency_key.clone(), steer.input()))
+                        .map(|steer| (steer.idempotency_key.clone(), (steer.input(), steer.spoken)))
                         .collect::<HashMap<_, _>>()
                 })
                 .unwrap_or_default();
@@ -1078,11 +1082,11 @@ impl AgentRunCoordinator {
                     let accepted_at_ms = accepted_at_ms(&content).unwrap_or(now_ms);
                     let idempotency_key =
                         metadata_text(&content, CLIENT_REQUEST_ID_METADATA_KEY).map(str::to_string);
-                    let input = idempotency_key
+                    let (input, spoken) = idempotency_key
                         .as_ref()
                         .and_then(|key| bindings.get(key))
                         .cloned()
-                        .unwrap_or_else(|| super::attachments::input_from_content(&content));
+                        .unwrap_or_else(|| (super::attachments::input_from_content(&content), false));
                     let mut record = RunRecord::queued(
                         RunStart {
                             agent_id: left.agent_id.clone(),
@@ -1119,10 +1123,10 @@ impl AgentRunCoordinator {
                             now_ms,
                         );
                     }
-                    record
+                    (record, spoken)
                 })
                 .collect::<Vec<_>>();
-            for record in &records {
+            for (record, _) in &records {
                 guard.runs.insert(record.clone());
                 if record.status == RunStatus::Queued {
                     // Registered now, so a stop reaches it while it waits.
@@ -1149,7 +1153,7 @@ impl AgentRunCoordinator {
                 false
             }
         };
-        for record in &records {
+        for (record, spoken) in &records {
             if saved {
                 hub.publish(run_status_event(record), parent.as_deref());
             }
@@ -1158,13 +1162,12 @@ impl AgentRunCoordinator {
                     .idempotency_key
                     .clone()
                     .unwrap_or_else(|| record.id.clone());
-                let start = self.web_start_with_attachments(
+                let start = self.web_start_internal(
                     left.agent_id.clone(),
                     left.room_id.clone(),
-                    record.input.text.clone(),
                     key,
-                    record.input.skill.clone(),
-                    record.input.attachment_ids.clone(),
+                    None,
+                    *spoken,
                 );
                 self.enqueue(record, start);
             }
@@ -1231,7 +1234,16 @@ impl AgentRunCoordinator {
         _skill: Option<String>,
         _attachment_ids: Vec<String>,
     ) -> QueuedRunStart {
-        self.web_start_internal(agent_id, room_id, idempotency_key, None)
+        self.web_start_internal(agent_id, room_id, idempotency_key, None, false)
+    }
+
+    pub(crate) fn web_start_talk(
+        &self,
+        agent_id: String,
+        room_id: String,
+        idempotency_key: String,
+    ) -> QueuedRunStart {
+        self.web_start_internal(agent_id, room_id, idempotency_key, None, true)
     }
     pub(crate) fn web_start_with_browser(
         &self,
@@ -1240,7 +1252,7 @@ impl AgentRunCoordinator {
         idempotency_key: String,
         prepared: crate::browser::PreparedBrowserSelection,
     ) -> QueuedRunStart {
-        self.web_start_internal(agent_id, room_id, idempotency_key, Some(prepared))
+        self.web_start_internal(agent_id, room_id, idempotency_key, Some(prepared), false)
     }
     fn web_start_internal(
         &self,
@@ -1248,6 +1260,7 @@ impl AgentRunCoordinator {
         room_id: String,
         idempotency_key: String,
         browser: Option<crate::browser::PreparedBrowserSelection>,
+        spoken: bool,
     ) -> QueuedRunStart {
         let coordinator = self.clone();
         let room = room_id.clone();
@@ -1256,10 +1269,13 @@ impl AgentRunCoordinator {
                   ticket: Option<super::RunTicket>|
                   -> BoxFuture<'static, Result<(), QueuedStartError>> {
                 Box::pin(async move {
-                    let metadata = BTreeMap::from([(
+                    let mut metadata = BTreeMap::from([(
                         CLIENT_REQUEST_ID_METADATA_KEY.to_string(),
                         DataValue::String(idempotency_key.clone()),
                     )]);
+                    if spoken {
+                        metadata.insert(super::guidance::TALK_TURN.into(), DataValue::Bool(true));
+                    }
                     let content = super::attachments::accepted_content(
                         &coordinator.state,
                         &agent_id,
@@ -1308,6 +1324,7 @@ impl AgentRunCoordinator {
         // `run_accepted` reaches `acquire_accepted_ticket` with no lock of its
         // own, so it can take the room its session queue holds for it.
         QueuedRunStart {
+            spoken,
             reserved_ticket: None,
             room_id: Some(room),
             start,
@@ -1326,6 +1343,7 @@ impl AgentRunCoordinator {
         let coordinator = self.clone();
         let room_id = request.room.resolve(&request.agent_id);
         QueuedRunStart {
+            spoken: false,
             reserved_ticket: None,
             room_id: Some(room_id),
             start: Box::new(move |run_id, _| {

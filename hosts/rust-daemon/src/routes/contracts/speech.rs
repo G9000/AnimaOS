@@ -2,6 +2,7 @@ pub(crate) use crate::speech::{
     kokoro::KokoroVoice,
     local::{LocalVoice, VoicePackState, VoicePackStatus},
     ming::MingVoice,
+    talk::{BrowserVoice, TalkVoice},
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -10,6 +11,22 @@ use utoipa::ToSchema;
 #[serde(deny_unknown_fields)]
 pub(crate) struct VoicePackInstallRequest {
     pub(crate) consent: bool,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TalkWarmRequest {
+    pub(crate) operation_id: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TalkRequest {
+    pub(crate) operation_id: String,
+    pub(crate) message_id: String,
+    pub(crate) text_sha256: String,
+    pub(crate) consent: bool,
+    pub(crate) voice: TalkVoice,
 }
 
 #[derive(Deserialize, ToSchema)]

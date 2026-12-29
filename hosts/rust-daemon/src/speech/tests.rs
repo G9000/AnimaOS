@@ -1,5 +1,6 @@
 use super::*;
 mod local_routes;
+mod talk_routes;
 use crate::{
     history::conformance::history_message,
     sessions::{SessionKind, SessionOrigin, SessionRecord, TitleSource},

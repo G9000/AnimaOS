@@ -1,9 +1,8 @@
-# Voice input and selected reply speech
+# Talk, dictation and spoken replies
 
-Anima can upload a selected WAV file and, when the server is explicitly
-configured, transcribe it with local Whisper or the OpenAI Platform API. The console can also
-record a short WAV locally for that same attachment flow. Choose how to hear
-replies separately from how you dictate.
+Choose **Talk** to send messages as you speak and hear short answers. The
+microphone beside it dictates into a draft that you can edit before sending.
+You can also transcribe a selected WAV attachment.
 
 ## Hear a reply with a local voice
 
@@ -26,6 +25,41 @@ or a microphone. Ming can use a compatible GPU. On a slower computer choose
 Kokoro. An unavailable model reports an error and keeps your selection. Switch
 to **Browser** for other languages or long replies. Some browser voices send
 text to an online service.
+
+## Have a hands-free conversation
+
+1. Set up local Whisper and choose a voice. In **Microphone**, select **Prefer
+   this computer** or **Only this computer**. Use a browser with microphone
+   access and AudioWorklet support over localhost or HTTPS.
+2. In your own Web Chat, choose **Talk**, read the microphone notice and choose
+   **Start talking**. Wait for **Listening**. The first start can take longer
+   while the models load. Talk never downloads a model on its own.
+3. Speak naturally. Anima waits through short pauses and gives unfinished
+   phrases extra time. It sends the transcript to the chat automatically.
+   Any text, attachments or browser selections in your draft stay there.
+4. Speak over an answer to interrupt. A brief noise or acknowledgement lets
+   playback continue. A spoken correction can join the task in progress.
+   If the task cannot take a correction, the new message queues behind it.
+   Say “stop talking” while Anima is speaking or choose **Skip reply** to
+   silence just that answer. The chat's **Stop** button stops the task.
+5. Choose **Mute** for a private aside. The mic pauses automatically for
+   approvals, which you review in chat. Say “end talk” while listening,
+   choose **End Talk** or press **Esc** to release the mic. Leaving the chat,
+   hiding the tab, going offline or three minutes of inactivity also ends
+   Talk. Starting again requires another confirmation.
+
+Talk reads up to two short sentences from the saved answer. Detailed results,
+links and code stay in chat. When there is no suitable spoken opening, Anima
+points you to the chat. You can still use **Read aloud** after Talk ends.
+Headphones help if the microphone picks up Anima's voice.
+
+Whisper runs on the computer hosting AnimaOS. If you connect to another
+computer, microphone audio goes to that computer for transcription. Talk
+keeps audio in memory and uses the same chat history, language, dictionary,
+cleanup preference and model provider as the rest of your conversation.
+Your chat model receives the transcript. A browser voice may send the spoken
+opening to its speech service. A local voice failure ends Talk without
+switching providers. Use dictation for anything you want to review first.
 
 ## Dictate into a chat draft
 

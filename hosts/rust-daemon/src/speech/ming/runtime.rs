@@ -1,4 +1,4 @@
-//! Extract only the CLI, its adjacent libraries and the Ming spec from a verified archive.
+//! Extract one executable, its adjacent libraries and the Ming spec from a verified archive.
 use super::super::assets::{copy_digest, matches_file};
 use flate2::read::GzDecoder;
 use std::{
@@ -13,6 +13,11 @@ const CLI: &str = if cfg!(windows) {
     "audiocpp_cli.exe"
 } else {
     "audiocpp_cli"
+};
+const SERVER: &str = if cfg!(windows) {
+    "audiocpp_server.exe"
+} else {
+    "audiocpp_server"
 };
 const SPEC: &str = "model_specs/ming3_tts.json";
 
@@ -52,21 +57,32 @@ pub(super) struct Runtime {
 
 impl Runtime {
     pub fn prepare(archive: &[u8], zip: bool) -> io::Result<Self> {
+        Self::unpack(archive, zip, CLI)
+    }
+
+    pub fn streaming(archive: &[u8], zip: bool) -> io::Result<Self> {
+        Self::unpack(archive, zip, SERVER)
+    }
+
+    fn unpack(archive: &[u8], zip: bool, executable: &str) -> io::Result<Self> {
         let program = Scratch::new("anima-audiocpp-")?;
         let directory = &program.directory;
-        let files = extract(archive, zip, directory)?;
-        if !directory.join(CLI).is_file() || !directory.join(SPEC).is_file() {
+        let files = extract(archive, zip, directory, executable)?;
+        if !directory.join(executable).is_file() || !directory.join(SPEC).is_file() {
             return Err(io::ErrorKind::InvalidData.into());
         }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(directory.join(CLI), fs::Permissions::from_mode(0o700))?;
+            fs::set_permissions(
+                directory.join(executable),
+                fs::Permissions::from_mode(0o700),
+            )?;
         }
         Ok(Self { program, files })
     }
 
-    // An extra library beside the CLI could change what it loads. Require the
+    // An extra library beside the executable could change what it loads. Require the
     // exact directory contents and hashes from the authenticated archive.
     pub fn intact(&self) -> bool {
         let root = &self.program.directory;
@@ -79,27 +95,43 @@ impl Runtime {
     }
 
     pub fn command(&self, model: &Path, work: &Path) -> Command {
+        let mut command = self.program(CLI, work);
+        command
+            .args(["--family", "ming3_tts", "--task", "tts", "--model"])
+            .arg(model)
+            .args(["--backend", "best", "--request-sequence"])
+            .arg(work.join("request.json"))
+            .arg("--out-dir")
+            .arg(work);
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        command
+    }
+
+    pub fn server(&self, work: &Path) -> Command {
+        let mut command = self.program(SERVER, work);
+        command
+            .arg("--no-ui")
+            .arg("--config")
+            .arg(work.join("server.json"));
+        command
+    }
+
+    fn program(&self, executable: &str, work: &Path) -> Command {
         let directory = &self.program.directory;
-        let mut command = Command::new(directory.join(CLI));
+        let mut command = Command::new(directory.join(executable));
         command
             .current_dir(directory)
             .env_clear()
             .env("TMPDIR", work)
             .env("TMP", work)
             .env("TEMP", work)
-            .args(["--family", "ming3_tts", "--task", "tts", "--model"])
-            .arg(model)
-            .args(["--backend", "best", "--request-sequence"])
-            .arg(work.join("request.json"))
-            .arg("--out-dir")
-            .arg(work)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(true);
         #[cfg(windows)]
         {
-            command.creation_flags(0x0800_0000);
             if let Some(root) = std::env::var_os("SystemRoot") {
                 command.env("SystemRoot", &root).env("WINDIR", root);
             }
@@ -132,7 +164,7 @@ fn private_directory(parent: &Path) -> io::Result<PathBuf> {
     Ok(parent.to_path_buf())
 }
 
-fn selected(path: &Path) -> bool {
+fn selected(path: &Path, executable: &str) -> bool {
     if path == Path::new(SPEC) {
         return true;
     }
@@ -143,18 +175,19 @@ fn selected(path: &Path) -> bool {
         && name
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-        && (matches!(name, "audiocpp_cli" | "audiocpp_cli.exe" | "LICENSE")
+        && (name == executable
+            || name == "LICENSE"
             || name.ends_with(".dll")
             || (name.starts_with("libggml") && name.contains(".so")))
 }
 
-fn extract(bytes: &[u8], zip: bool, root: &Path) -> io::Result<Vec<RuntimeFile>> {
+fn extract(bytes: &[u8], zip: bool, root: &Path, executable: &str) -> io::Result<Vec<RuntimeFile>> {
     let mut files = Vec::new();
     fs::create_dir(root.join("model_specs"))?;
     let mut remaining = 160 * 1024 * 1024_u64;
     let mut copy = |path: &Path, size: u64, reader: &mut dyn Read| -> io::Result<()> {
         let path = path.strip_prefix(".").unwrap_or(path);
-        if !selected(path) {
+        if !selected(path, executable) {
             return Ok(());
         }
         remaining = remaining
@@ -205,17 +238,15 @@ mod tests {
         ] {
             let archive = &assets::platform(os, arch)[1];
             let bytes = archive.read(&root).unwrap();
-            let program = Scratch::new("anima-audiocpp-test-").unwrap();
-            let files = extract(&bytes, os == "windows", &program.directory).unwrap();
-            let cli = if os == "windows" {
-                "audiocpp_cli.exe"
-            } else {
-                "audiocpp_cli"
-            };
-            assert!(program.directory.join(cli).is_file());
-            assert!(program.directory.join(SPEC).is_file());
-            let runtime = Runtime { program, files };
-            assert!(runtime.intact(), "{}", archive.name);
+            for binary in ["audiocpp_cli", "audiocpp_server"] {
+                let name = if os == "windows" {
+                    format!("{binary}.exe")
+                } else {
+                    binary.into()
+                };
+                let runtime = Runtime::unpack(&bytes, os == "windows", &name).unwrap();
+                assert!(runtime.intact(), "{} {name}", archive.name);
+            }
         }
     }
 
@@ -256,7 +287,7 @@ mod tests {
             "libggml.so.0",
             "libggml-vulkan.so",
         ] {
-            assert!(selected(Path::new(path)));
+            assert!(selected(Path::new(path), CLI));
         }
         for path in [
             "../plugin.dll",
@@ -267,8 +298,11 @@ mod tests {
             "audiocpp_server.exe",
             "model_specs/other.json",
         ] {
-            assert!(!selected(Path::new(path)));
+            assert!(!selected(Path::new(path), CLI));
         }
+        assert!(selected(Path::new(SERVER), SERVER));
+        assert!(!selected(Path::new(CLI), SERVER));
+        assert!(!selected(Path::new("tools/audiocpp_server"), SERVER));
         assert!(Runtime::prepare(b"bad zip", true).is_err());
         assert!(Runtime::prepare(b"bad tar", false).is_err());
     }

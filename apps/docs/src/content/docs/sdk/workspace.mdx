@@ -119,6 +119,39 @@ The daemon processes speech on an explicit owner request. Dictation returns draf
 
 The local engines work offline once ready. Ming returns a 44.1 kHz WAV `Blob`. Kokoro and OpenAI return 24 kHz WAVs. All three accept at most 2,048 characters from one visible, saved assistant reply. Use a fresh UUID v4 per request. Cancel with `client.speech.cancel(agentId, sessionId, operationId)` for a saved reply, or `client.speech.cancelMingPreview(operationId)` or `client.speech.cancelKokoroPreview(operationId)` for a preview. ChatGPT subscription credentials are excluded. See `docs/companion/voice.md` and `docs/companion/speech-output.md` in the repository for details and limits.
 
+### Talk
+
+After explicit microphone consent, use local dictation for each utterance and
+submit its text through `client.runs.start` with `spoken: true`. The option is
+limited to owner Web Chat text turns. A normal message uses `mode: 'queue'`.
+A correction can use `mode: 'steer'` where the active run allows it. Handle
+approvals separately. Keep the accepted run ID and idempotency key to match
+the final saved assistant message, including a steer that becomes a new run.
+
+Call `client.speech.warmMing(agentId, sessionId, crypto.randomUUID(), { signal })`
+once when starting Talk with Ming. For each reply, pass its full saved text
+and a new operation ID. The SDK sends a SHA-256 digest of that text to the
+daemon. The server derives a brief opening and checks the source on each frame.
+
+```ts
+const operationId = crypto.randomUUID()
+const stream = client.speech.talk(agentId, sessionId, {
+  operationId, messageId: reply.id, text: reply.text,
+  voice: 'US_Emma', consent: true,
+}, { signal })
+for await (const frame of stream) {
+  if (frame.type === 'start') prepareOutput(frame.text, frame.sampleRate)
+  else enqueuePcm16LE(frame.pcm)
+}
+```
+
+The example assumes your player provides `prepareOutput` and `enqueuePcm16LE`.
+Ming streams mono PCM16 at 44,100 Hz. Kokoro sends 24,000 Hz PCM after
+synthesis. The explicit `'browser'` selection yields only text and a null
+sample rate. The SDK checks the final byte count and rejects incomplete
+streams. On interruption, clear queued audio, abort the request and call
+`client.speech.cancel(agentId, sessionId, operationId)` for ongoing synthesis.
+
 ## Where Next
 
 - [Sessions & Runs](/sdk/sessions/) for sending files and messages.

@@ -343,10 +343,12 @@ use crate::runtime_model::provider_summaries_with_pool;
         speech::cancel_kokoro_preview, speech::generate_kokoro,
         speech::ming_status, speech::install_ming, speech::preview_ming,
         speech::cancel_ming_preview, speech::generate_ming,
+        speech::talk, speech::warm_talk,
     ),
     components(schemas(self::contracts::SpeechCapabilities, self::contracts::SpeechReason, self::contracts::SpeechRequest, self::contracts::VoiceCapabilities, self::contracts::VoiceReason, self::contracts::VoiceProvider, self::contracts::TranscriptionRequest, self::contracts::TranscriptionResponse, self::contracts::AgentSummariesEnvelope, self::contracts::AttachmentEnvelope, self::contracts::AttachmentResponse,
         self::contracts::VoicePackState, self::contracts::KokoroVoice, self::contracts::MingVoice, self::contracts::LocalVoice, self::contracts::VoicePackStatus,
         self::contracts::VoicePackInstallRequest, self::contracts::VoicePreviewRequest, self::contracts::LocalSpeechRequest,
+        self::contracts::TalkRequest, self::contracts::TalkWarmRequest, self::contracts::TalkVoice, self::contracts::BrowserVoice,
         crate::chatgpt_auth::ChatGptModelsSnapshot,crate::chatgpt_auth::ChatGptModelEntry,chatgpt::ModelsRefreshRequest,
         crate::skills::experience::SkillFeedback, crate::skills::feedback::Correction, crate::skills::feedback::RunFeedback,
         self::contracts::mcp::McpToolDescriptorResponse, self::contracts::mcp::ReviewedMcpToolResponse,
@@ -1843,6 +1845,14 @@ fn router_with_services_with_policies_and_integrations(
         ));
 
     let ming_routes = Router::new()
+        .route(
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/talk",
+            axum::routing::post(speech::talk),
+        )
+        .route(
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/talk/warm",
+            axum::routing::post(speech::warm_talk),
+        )
         .route(
             "/api/voice/ming/preview",
             axum::routing::post(speech::preview_ming),

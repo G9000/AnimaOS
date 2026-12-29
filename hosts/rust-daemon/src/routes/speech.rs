@@ -1,7 +1,8 @@
 use super::{
     contracts::{
-        LocalSpeechRequest, SpeechCapabilities, SpeechReason, SpeechRequest,
-        VoicePackInstallRequest, VoicePackStatus, VoicePreviewRequest, VoiceProvider,
+        LocalSpeechRequest, SpeechCapabilities, SpeechReason, SpeechRequest, TalkRequest,
+        TalkWarmRequest, VoicePackInstallRequest, VoicePackStatus, VoicePreviewRequest,
+        VoiceProvider,
     },
     jobs::{authorize, no_store},
     json_response, ApiError, ApiErrorKind, AppState,
@@ -284,6 +285,99 @@ pub(super) async fn generate_ming(
     request: Request,
 ) -> Response {
     generate_reply(state, agent, session, request, Some(Model::Ming)).await
+}
+
+async fn talk_request<T: serde::de::DeserializeOwned>(
+    state: &AppState,
+    agent: &str,
+    session: &str,
+    request: Request,
+) -> Result<T, Response> {
+    authorize(state, &request, false)?;
+    if !valid_scope(agent, session) {
+        return Err(invalid());
+    }
+    check_scope(&*state.daemon.read().await, agent, session).map_err(error)?;
+    let bytes = to_bytes(request.into_body(), 1024)
+        .await
+        .map_err(|_| invalid())?;
+    serde_json::from_slice(&bytes).map_err(|_| invalid())
+}
+
+#[utoipa::path(post, path="/api/agents/{agent_id}/sessions/{session_id}/voice/talk/warm", tag="voice",
+    params(("agent_id"=String,Path),("session_id"=String,Path)), request_body=TalkWarmRequest,
+    responses((status=204,description="Local Ming ready for Talk"),
+    (status=400,description="Invalid request"), (status=403,description="Owner required"),
+    (status=404,description="Scope unavailable"),(status=409,description="Duplicate or cancelled"),
+    (status=429,description="Busy"), (status=503,description="Model unavailable"), (status=504,description="Timed out")))]
+pub(super) async fn warm_talk(
+    State(state): State<AppState>,
+    Path((agent, session)): Path<(String, String)>,
+    request: Request,
+) -> Response {
+    let input: TalkWarmRequest = match talk_request(&state, &agent, &session, request).await {
+        Ok(input) => input,
+        Err(response) => return response,
+    };
+    let Some(operation) = operation_id(&input.operation_id) else {
+        return invalid();
+    };
+    match state
+        .speech
+        .warm_ming(state.daemon, agent, session, operation)
+        .await
+    {
+        Ok(()) => no_store(StatusCode::NO_CONTENT.into_response()),
+        Err(e) => error(e),
+    }
+}
+
+#[utoipa::path(post, path="/api/agents/{agent_id}/sessions/{session_id}/voice/talk", tag="voice",
+    params(("agent_id"=String,Path),("session_id"=String,Path)), request_body=TalkRequest,
+    responses((status=200,description="Short saved reply, optional base64 mono PCM16-LE frames and a terminal byte count or error",content_type="text/event-stream"),
+    (status=400,description="Invalid request"), (status=403,description="Owner required"),
+    (status=404,description="Source unavailable"),(status=409,description="Duplicate or cancelled"),
+    (status=429,description="Busy"), (status=503,description="Model unavailable"), (status=504,description="Timed out")))]
+pub(super) async fn talk(
+    State(state): State<AppState>,
+    Path((agent, session)): Path<(String, String)>,
+    request: Request,
+) -> Response {
+    use axum::response::sse::{Event, Sse};
+    use futures::StreamExt;
+    let input: TalkRequest = match talk_request(&state, &agent, &session, request).await {
+        Ok(input) => input,
+        Err(response) => return response,
+    };
+    let Some(operation) = operation_id(&input.operation_id) else {
+        return invalid();
+    };
+    let mut expected = [0; 32];
+    if !input.consent
+        || input.message_id.len() > 128
+        || !is_valid_session_id(&input.message_id)
+        || hex::decode_to_slice(input.text_sha256, &mut expected).is_err()
+    {
+        return invalid();
+    }
+    match state
+        .speech
+        .talk(
+            state.daemon,
+            agent,
+            session,
+            operation,
+            input.message_id,
+            expected,
+            input.voice,
+        )
+        .await
+    {
+        Ok(stream) => no_store(
+            Sse::new(stream.map(|frame| Event::default().json_data(frame))).into_response(),
+        ),
+        Err(e) => error(e),
+    }
 }
 
 async fn generate_reply(

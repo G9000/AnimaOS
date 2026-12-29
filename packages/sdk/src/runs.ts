@@ -189,6 +189,8 @@ export interface StartRunInput {
   attachmentIds?: string[];
   skill?: string;
   mode?: RunMode;
+  /** Request a conversational opening for a text-only owner Talk turn. */
+  spoken?: boolean;
   /** Plan mode: the agent shows its plan and waits for a go before a job
    *  that changes things. Left out, the message is a Do message. */
   plan?: boolean;

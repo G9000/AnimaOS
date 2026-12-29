@@ -80,6 +80,8 @@ import { AttachmentChips } from './attachments/AttachmentChips';
 import { MessageAttachments } from './attachments/MessageAttachments';
 import type { AttachmentDraft } from '../lib/attachments';
 import { DictationControl } from './voice/DictationControl';
+import { TalkButton, TalkPanel } from './voice/TalkControl';
+import type { TalkController } from '../hooks/useTalk';
 import { useComposerDictation } from '../hooks/useComposerDictation';
 import {
   NativeTranscription,
@@ -1162,6 +1164,7 @@ export function Composer({
   nativeVoice,
   savedAttachmentCount = 0,
   voiceDisabled = false,
+  talk,
   tools,
   onBrowserTask,
   mode,
@@ -1207,6 +1210,7 @@ export function Composer({
   onSteer?: () => void;
   conversationKey?: string | null;
   voiceDisabled?: boolean;
+  talk?: TalkController;
   nativeVoice?: NativeVoiceScope;
   savedAttachmentCount?: number;
   /** Additional session actions shown beside the composer. */
@@ -1681,6 +1685,12 @@ export function Composer({
             {attachments.error}
           </p>
         )}
+        {talk?.open && (
+          <TalkPanel
+            key={talk.active ? 'active' : talk.error ? 'error' : 'confirm'}
+            talk={talk}
+          />
+        )}
         {transcriptionOpen && nativeVoice && attachments && (
           <section
             aria-label="Transcribe audio"
@@ -1982,7 +1992,7 @@ export function Composer({
                   scope={nativeVoice}
                   statusTarget={voiceStatus}
                   compact
-                  prominent={empty && !(runActive && onStop)}
+                  prominent={!talk && empty && !(runActive && onStop)}
                   disabled={!canPick || voiceDisabled || transcriptionOpen}
                   conversationKey={historyKey}
                   onStart={voice.begin}
@@ -1990,6 +2000,13 @@ export function Composer({
                   onTranscript={voice.receive}
                   onInterim={voice.setInterim}
                 />
+                {talk && !voice.active && (
+                  <TalkButton
+                    talk={talk}
+                    compact={!empty || Boolean(runActive && onStop)}
+                    disabled={!canPick || transcriptionOpen}
+                  />
+                )}
                 {runActive && onStop && empty ? (
                   <button
                     type="button"

@@ -8,6 +8,59 @@ use crate::state::DaemonState;
 use std::sync::Arc;
 
 #[tokio::test]
+async fn talk_guidance_survives_the_tool_free_reply_without_leaking_into_history_or_typed_turns() {
+    use super::test_support::{accept, accept_web, add_chat, wait_for};
+    use super::{guidance, AcceptedRun, RunStatus};
+
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::write(root.join("SOUL.md"), "Speak like a field biologist.").unwrap();
+    let model = ScriptedModel::new(vec![
+        Step::Tools(vec![calculate_call("calc", "6*7")]),
+        Step::Text(vec!["It is 42."]),
+        Step::Text(vec!["Next."]),
+    ]);
+    let mut config = companion_config("Companion");
+    config.settings.as_mut().unwrap().max_tool_iterations = Some(1);
+    let mut state = with_workspace(DaemonState::with_model_adapter(model.clone()), root);
+    let id = state.create_agent(config).unwrap().state.id;
+    let coordinator = AgentRunCoordinator::new(
+        Arc::new(tokio::sync::RwLock::new(state)),
+        Arc::new(tokio::sync::Semaphore::new(4)),
+    );
+    let room = "chat:talk";
+    add_chat(&coordinator, &id, room).await;
+    let start = coordinator.web_start_talk(id.clone(), room.into(), "calculate".into());
+    let result = coordinator
+        .accept_run(accept(&id, room, "calculate"), start)
+        .await
+        .unwrap();
+    let AcceptedRun::Created(record) = result else {
+        panic!("a new Talk run")
+    };
+    wait_for(&coordinator, &record.id, RunStatus::Completed).await;
+    let typed = accept_web(&coordinator, &id, room, "typed").await;
+    wait_for(&coordinator, &typed, RunStatus::Completed).await;
+    let requests = model.requests();
+    assert_eq!(requests.len(), 3);
+    for request in &requests[..2] {
+        assert_eq!(request.system.matches(guidance::TALK).count(), 1);
+        assert!(request.system.contains("field biologist"));
+    }
+    assert!(model.configs()[1].tools.as_ref().unwrap().is_empty());
+    assert!(!requests[2].system.contains(guidance::TALK));
+    let state = coordinator.state.read().await;
+    for message in state.agents[&id].messages() {
+        assert!(!message.content.text.contains(guidance::TALK));
+        assert!(!message
+            .content
+            .metadata
+            .as_ref()
+            .is_some_and(|m| m.contains_key(guidance::TALK_TURN)));
+    }
+}
+
+#[tokio::test]
 async fn prompt_contract_tracks_identity_and_actual_tool_rounds() {
     use anima_core::ContextTokenEstimator;
 

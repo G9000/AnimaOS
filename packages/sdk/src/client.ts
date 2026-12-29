@@ -361,6 +361,7 @@ export class DaemonClient {
   async *subscribe<T = unknown>(
     path: string,
     init: RequestInit = {},
+    limits?: { maxEventChars: number },
   ): AsyncGenerator<DaemonEvent<T>> {
     const abortController = new AbortController();
     const detachAbortRelay = relayAbort(init.signal, abortController);
@@ -380,16 +381,26 @@ export class DaemonClient {
       if (!response.ok) {
         throw new DaemonHttpError(
           response.status,
-          await readResponseBody(response),
+          limits ? undefined : await readResponseBody(response),
         );
       }
 
+      if (
+        limits &&
+        response.headers
+          .get('content-type')
+          ?.split(';')[0]
+          ?.trim()
+          .toLowerCase() !== 'text/event-stream'
+      ) {
+        throw new Error('Invalid daemon event stream');
+      }
       if (!response.body) {
         throw new Error('daemon event stream did not include a response body');
       }
 
       reader = response.body.getReader();
-      const decoder = new TextDecoder();
+      const decoder = new TextDecoder('utf-8', { fatal: !!limits });
       let buffer = '';
 
       while (true) {
@@ -401,6 +412,8 @@ export class DaemonClient {
         buffer += decoder.decode(value, { stream: true });
         let separatorIndex = findEventSeparator(buffer);
         while (separatorIndex >= 0) {
+          if (limits && separatorIndex > limits.maxEventChars)
+            throw new Error('Daemon event too large');
           const chunk = buffer.slice(0, separatorIndex);
           buffer = buffer.slice(
             separatorIndex + eventSeparatorLength(buffer, separatorIndex),
@@ -413,9 +426,12 @@ export class DaemonClient {
 
           separatorIndex = findEventSeparator(buffer);
         }
+        if (limits && buffer.length > limits.maxEventChars + 3)
+          throw new Error('Daemon event too large');
       }
 
       buffer += decoder.decode();
+      if (limits && buffer.trim()) throw new Error('Truncated daemon event');
       const trailingEvent = parseSseEvent(buffer);
       if (trailingEvent) {
         yield trailingEvent as DaemonEvent<T>;

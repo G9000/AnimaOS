@@ -21,7 +21,7 @@ export interface DictationControlProps {
   scope?: NativeVoiceScope;
   statusTarget?: HTMLElement | null;
   compact?: boolean;
-  /** The composer's main button: it says Talk instead of showing an icon. */
+  /** Show the dictation label when this is the composer's main action. */
   prominent?: boolean;
   disabled?: boolean;
   conversationKey?: string | null;
@@ -312,7 +312,7 @@ function MicrophoneButton({
       : prominent && !active
         ? pushToTalk
           ? 'Hold to talk'
-          : 'Talk'
+          : 'Dictate'
         : null;
   const engine = local ? 'Local Whisper' : 'Browser speech service';
   const panel = offerBrowser ? (
