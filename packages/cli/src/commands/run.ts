@@ -7,17 +7,20 @@ import {
   SINGLE_AGENT_DEFAULTS,
   displayTokenCount,
   getErrorMessage,
-  resolveDaemonModelSettings,
+  requireDaemonCredentials,
+  resolveCommandModel,
 } from './utils.js';
 
 export interface RunOptions {
-  model: string;
+  model?: string;
   provider: string;
   name: string;
   strategy?: 'supervisor' | 'dynamic' | 'round-robin';
   apiKey?: string;
   tui: boolean;
 }
+
+type ResolvedRunOptions = RunOptions & { model: string };
 
 export async function executeRunCommand(
   task: string,
@@ -31,10 +34,16 @@ export async function executeRunCommand(
   }
 
   try {
+    requireDaemonCredentials(opts.apiKey);
+    const model = await resolveCommandModel(
+      opts.provider,
+      opts.model,
+      client.providerCatalog,
+    );
     if (opts.strategy) {
-      await runSwarm(task, opts, client);
+      await runSwarm(task, { ...opts, model }, client);
     } else {
-      await runSingleAgent(task, opts, client);
+      await runSingleAgent(task, { ...opts, model }, client);
     }
   } catch (error) {
     console.error('Error:', getErrorMessage(error));
@@ -44,7 +53,7 @@ export async function executeRunCommand(
 
 async function runSingleAgent(
   task: string,
-  opts: RunOptions,
+  opts: ResolvedRunOptions,
   client: Pick<CliDaemonClient, 'agents'>,
 ): Promise<void> {
   const agent = await client.agents.create({
@@ -52,7 +61,6 @@ async function runSingleAgent(
     model: opts.model,
     provider: opts.provider,
     ...SINGLE_AGENT_DEFAULTS,
-    settings: resolveDaemonModelSettings(opts.provider, opts.apiKey),
   });
   console.log(`Agent "${opts.name}" running with ${opts.model}...`);
   console.log(DAEMON_APPROVAL_HINT);
@@ -80,7 +88,7 @@ async function runSingleAgent(
 
 async function runSwarm(
   task: string,
-  opts: RunOptions,
+  opts: ResolvedRunOptions,
   client: Pick<CliDaemonClient, 'swarms'>,
 ): Promise<void> {
   const swarm = await client.swarms.create(buildRunSwarmConfig(opts));
@@ -109,9 +117,7 @@ async function runSwarm(
   );
 }
 
-function buildRunSwarmConfig(opts: RunOptions): SwarmConfig {
-  const settings = resolveDaemonModelSettings(opts.provider, opts.apiKey);
-
+function buildRunSwarmConfig(opts: ResolvedRunOptions): SwarmConfig {
   return {
     strategy: opts.strategy!,
     manager: {
@@ -120,7 +126,6 @@ function buildRunSwarmConfig(opts: RunOptions): SwarmConfig {
       provider: opts.provider,
       system:
         'You are a task manager. Break complex tasks into subtasks and delegate to workers. Synthesize results into a final answer.',
-      settings,
     },
     workers: [
       {
@@ -129,7 +134,6 @@ function buildRunSwarmConfig(opts: RunOptions): SwarmConfig {
         provider: opts.provider,
         system:
           'You are a helpful worker agent. Complete the assigned task concisely and accurately.',
-        settings,
       },
     ],
   };
@@ -138,13 +142,19 @@ function buildRunSwarmConfig(opts: RunOptions): SwarmConfig {
 export const runCommand = new Command('run')
   .description('Run an agent or swarm with a task')
   .argument('<task>', 'The task to execute')
-  .option('-m, --model <model>', 'Model to use', 'gpt-4o-mini')
+  .option(
+    '-m, --model <model>',
+    'Exact model ID from animaos models <provider>',
+  )
   .option('-p, --provider <provider>', DAEMON_PROVIDER_HELP, 'openai')
   .option('-n, --name <name>', 'Agent name (single-agent mode)', 'task-agent')
   .option(
     '-s, --strategy <strategy>',
     'Swarm strategy: supervisor, dynamic, round-robin',
   )
-  .option('--api-key <key>', 'API key override')
+  .option(
+    '--api-key <key>',
+    'Unsupported for daemon runs. Connect the provider in Settings.',
+  )
   .option('--no-tui', 'Disable TUI, use plain text output')
   .action((task: string, opts: RunOptions) => executeRunCommand(task, opts));

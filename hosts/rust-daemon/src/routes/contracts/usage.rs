@@ -104,6 +104,36 @@ pub(crate) struct UsageGroupResponse {
     pub(crate) totals: UsageTotalsResponse,
 }
 
+impl UsageGroupResponse {
+    fn from_summary(summary: &Summary) -> Vec<Self> {
+        summary
+            .groups
+            .iter()
+            .map(|(key, totals)| Self {
+                key: key.clone(),
+                totals: UsageTotalsResponse::from(totals),
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SessionUsageResponse {
+    #[serde(flatten)]
+    pub(crate) totals: UsageTotalsResponse,
+    pub(crate) by_source: Vec<UsageGroupResponse>,
+}
+
+impl From<&Summary> for SessionUsageResponse {
+    fn from(summary: &Summary) -> Self {
+        Self {
+            totals: UsageTotalsResponse::from(&summary.totals),
+            by_source: UsageGroupResponse::from_summary(summary),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UsageSummaryResponse {
@@ -130,14 +160,7 @@ impl UsageSummaryResponse {
             group_by: group_by.map(str::to_string),
             tz_offset_minutes,
             totals: UsageTotalsResponse::from(&summary.totals),
-            groups: summary
-                .groups
-                .iter()
-                .map(|(key, totals)| UsageGroupResponse {
-                    key: key.clone(),
-                    totals: UsageTotalsResponse::from(totals),
-                })
-                .collect(),
+            groups: UsageGroupResponse::from_summary(summary),
             truncated: summary.truncated,
         }
     }

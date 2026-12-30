@@ -52,6 +52,7 @@ import {
   type ModelChoice,
   type DelegationPolicy,
   type ProviderKey,
+  type ProviderCatalog,
   type ProviderKeys,
   type ProviderTestResult,
   type LocalProviderServer,
@@ -212,9 +213,10 @@ export interface DaemonProvider {
   id: string;
   label: string;
   requiresKey: boolean;
-  /** true when the daemon has a usable API key / local runtime for this provider */
+  /** Configuration only. Use the owner catalog for discovery and connection state. */
   configured: boolean;
   apiKeyEnvs: string[];
+  catalog?: ProviderCatalog;
 }
 
 /**
@@ -512,6 +514,7 @@ export interface WorkspaceResumeResponse {
 }
 
 export const daemon = {
+  providerCatalog: setupClient.providerCatalog,
   chatModels: setupClient.chatModels,
   chatResults: setupClient.chatResults,
   projects: setupClient.projects,

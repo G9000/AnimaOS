@@ -1,5 +1,6 @@
 //! Ephemeral current-principal catalog. Metadata never selects a model or runs tools.
 use super::{ChatGptAuth, Credential, Manifest, VAULT_ERROR};
+use crate::runtime_model::UsageLimit;
 use anima_model_adapters::{
     ChatGptCatalogDispatch as Dispatch, ChatGptModelsFailure, ChatGptModelsReason as Reason,
     ChatGptModelsStage as Stage,
@@ -142,9 +143,15 @@ struct Stamp {
 pub(super) struct AuthorizedModels {
     stamp: Stamp,
     pub(super) credential: Credential,
+    pub(super) limits: anima_model_adapters::RateLimits,
 }
 impl AuthorizedModels {
-    pub(super) fn new(generation: u64, manifest: Manifest, credential: Credential) -> Self {
+    pub(super) fn new(
+        generation: u64,
+        manifest: Manifest,
+        credential: Credential,
+        limits: anima_model_adapters::RateLimits,
+    ) -> Self {
         Self {
             stamp: Stamp {
                 generation,
@@ -152,6 +159,7 @@ impl AuthorizedModels {
                 account: credential.account_id.clone(),
             },
             credential,
+            limits,
         }
     }
 }
@@ -269,7 +277,15 @@ impl ChatGptAuth {
         }))
     }
     pub(crate) async fn models(&self) -> Result<ChatGptModelsSnapshot, ModelsError> {
-        let lifecycle = self.lifecycle.lock().await;
+        self.models_with_limits()
+            .await
+            .map(|(snapshot, _)| snapshot)
+    }
+
+    pub(crate) async fn models_with_limits(
+        &self,
+    ) -> Result<(ChatGptModelsSnapshot, Vec<UsageLimit>), ModelsError> {
+        let mut lifecycle = self.lifecycle.lock().await;
         let stamp = match self.models_stamp(lifecycle.generation) {
             Ok(stamp) => stamp,
             Err(error) => {
@@ -279,7 +295,16 @@ impl ChatGptAuth {
         };
         let mut cache = self.models_cache.lock().await;
         cache.reconcile(self.models_epoch.load(Ordering::Acquire), stamp);
-        Ok(cache.view())
+        let limits = match (&lifecycle.limits, cache.stamp.as_ref()) {
+            (Some((id, limits)), Some(stamp)) if *id == stamp.manifest => {
+                limits.current().into_iter().map(Into::into).collect()
+            }
+            _ => {
+                lifecycle.limits = None;
+                Vec::new()
+            }
+        };
+        Ok((cache.view(), limits))
     }
     // Lock order is lifecycle -> catalog cache; no caller holds either over HTTP.
     async fn begin_models(&self, expected: &Stamp) -> Result<Option<String>, ModelsError> {

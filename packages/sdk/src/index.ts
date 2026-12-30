@@ -101,6 +101,7 @@ export type {
   SessionCompactionError,
   SessionContextTrimmed,
   SessionContextUsage,
+  SessionUsage,
   SessionCompactInput,
   SessionReviseInput,
   SessionRevision,
@@ -307,6 +308,7 @@ export {
   isRunLifecycleEvent,
   isSkillEvent,
 } from './events.js';
+export * from './provider-catalog.js';
 export { KEY_STRATEGIES } from './provider-keys.js';
 export type {
   AddProviderKeyInput,

@@ -22,7 +22,7 @@ use crate::stream::{
 };
 use crate::transport::{transport_error, with_retry_hint};
 use crate::ProviderDefinition;
-use crate::{ProviderAdapterConfig, ProviderCredential};
+use crate::{ProviderAdapterConfig, RateLimits};
 use anima_core::execution_limits::ModelCallContext;
 
 const ANTHROPIC_API_VERSION: &str = "2023-06-01";
@@ -146,6 +146,21 @@ pub struct ProviderModelAdapter {
     usage_refused: Arc<Mutex<BTreeSet<(String, String)>>>,
 }
 
+#[derive(Clone)]
+struct CallCredential {
+    api_key: Option<String>,
+    base_url: String,
+    limits: Option<RateLimits>,
+}
+
+impl CallCredential {
+    fn observe(&self, provider: &str, response: &reqwest::Response) {
+        if let Some(limits) = &self.limits {
+            limits.observe(provider, response);
+        }
+    }
+}
+
 impl ProviderModelAdapter {
     pub fn new(config: ProviderAdapterConfig) -> Self {
         Self::try_new(config).expect("bounded provider transport initialization failed")
@@ -167,20 +182,18 @@ impl ProviderModelAdapter {
         }
     }
 
-    fn credential_for(&self, provider: &str, default_base_url: &str) -> ProviderCredential {
-        self.config
-            .providers
-            .get(provider)
-            .cloned()
-            .unwrap_or_else(|| ProviderCredential {
-                api_key: None,
-                base_url: default_base_url.to_owned(),
-            })
+    fn credential_for(&self, provider: &str, default_base_url: &str) -> CallCredential {
+        let saved = self.config.providers.get(provider);
+        CallCredential {
+            api_key: saved.and_then(|c| c.api_key.clone()),
+            base_url: saved.map_or(default_base_url, |c| &c.base_url).to_owned(),
+            limits: None,
+        }
     }
 
     fn key_required(
         &self,
-        credential: &ProviderCredential,
+        credential: &CallCredential,
         env_name: &str,
         label: &str,
     ) -> Result<String, String> {
@@ -199,7 +212,7 @@ impl ProviderModelAdapter {
 
     async fn generate_anthropic(
         &self,
-        credential: ProviderCredential,
+        credential: CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<(ModelGenerateResponse, bool), String> {
@@ -214,6 +227,7 @@ impl ProviderModelAdapter {
             .send()
             .await
             .map_err(|error| transport_error("Anthropic", "request", error))?;
+        credential.observe("anthropic", &response);
         let payload = response_payload(
             response,
             "Anthropic",
@@ -229,7 +243,7 @@ impl ProviderModelAdapter {
 
     async fn generate_google(
         &self,
-        credential: ProviderCredential,
+        credential: CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<(ModelGenerateResponse, bool), String> {
@@ -263,13 +277,15 @@ impl ProviderModelAdapter {
 
     async fn generate_openai_compatible(
         &self,
-        provider_name: &str,
+        provider: &ProviderDefinition,
         endpoint: String,
-        api_key: Option<&str>,
+        credential: &CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
         shape: OpenAiRequestShape,
     ) -> Result<(ModelGenerateResponse, bool), String> {
+        let provider_name = provider.label;
+        let api_key = credential.api_key.as_deref();
         let mut body = build_openai_compatible_body(config, request)?;
         shape_openai_body(&mut body, shape);
         let mut builder = self
@@ -284,6 +300,7 @@ impl ProviderModelAdapter {
             .send()
             .await
             .map_err(|error| transport_error(provider_name, "request", error))?;
+        credential.observe(provider.id, &response);
         let payload = response_payload(
             response,
             provider_name,
@@ -299,7 +316,7 @@ impl ProviderModelAdapter {
 
     async fn generate_ollama_native(
         &self,
-        credential: &ProviderCredential,
+        credential: &CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<(ModelGenerateResponse, bool), String> {
@@ -334,7 +351,7 @@ impl ProviderModelAdapter {
 
     async fn stream_anthropic(
         &self,
-        credential: ProviderCredential,
+        credential: CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
         sink: &dyn ModelStreamSink,
@@ -366,6 +383,7 @@ impl ProviderModelAdapter {
                                 transport_error("Anthropic", "stream request", error),
                             )
                         })?;
+                    credential.observe("anthropic", &response);
                     if response.status().is_success() {
                         let mut model = ResponseModel::for_call(self.execution.as_ref(), config);
                         if is_json_response(&response) {
@@ -426,13 +444,14 @@ impl ProviderModelAdapter {
         &self,
         provider: &ProviderDefinition,
         endpoint: String,
-        api_key: Option<&str>,
+        credential: &CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
         sink: &dyn ModelStreamSink,
         shape: OpenAiRequestShape,
     ) -> Result<(), String> {
         let provider_name = provider.label;
+        let api_key = credential.api_key.as_deref();
         let route = (endpoint, config.model.clone());
         let endpoint = &route.0;
         let mut ask_usage = shape.stream_usage && !self.refused_usage().contains(&route);
@@ -470,6 +489,7 @@ impl ProviderModelAdapter {
                                 transport_error(provider_name, "stream request", error),
                             )
                         })?;
+                        credential.observe(provider.id, &response);
                         if response.status().is_success() {
                             if usage_refused {
                                 self.refused_usage().insert(route.clone());
@@ -551,7 +571,7 @@ impl ProviderModelAdapter {
 
     async fn stream_google(
         &self,
-        credential: ProviderCredential,
+        credential: CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
         sink: &dyn ModelStreamSink,
@@ -636,7 +656,7 @@ impl ProviderModelAdapter {
 
     async fn stream_ollama_native(
         &self,
-        credential: &ProviderCredential,
+        credential: &CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
         sink: &dyn ModelStreamSink,
@@ -728,7 +748,7 @@ impl ProviderModelAdapter {
     async fn generate_with(
         &self,
         entry: &crate::catalog::CatalogEntry,
-        credential: ProviderCredential,
+        credential: CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
     ) -> Result<(ModelGenerateResponse, bool), String> {
@@ -754,9 +774,9 @@ impl ProviderModelAdapter {
                         .await;
                 }
                 self.generate_openai_compatible(
-                    definition.label,
+                    definition,
                     join_base_url(&credential.base_url, "/chat/completions"),
-                    credential.api_key.as_deref(),
+                    &credential,
                     config,
                     request,
                     openai_request_shape(definition, &credential.base_url, &config.model),
@@ -801,7 +821,7 @@ impl ProviderModelAdapter {
     async fn stream_with(
         &self,
         entry: &crate::catalog::CatalogEntry,
-        credential: ProviderCredential,
+        credential: CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
         sink: &dyn ModelStreamSink,
@@ -833,7 +853,7 @@ impl ProviderModelAdapter {
                 self.stream_openai_compatible(
                     definition,
                     join_base_url(&credential.base_url, "/chat/completions"),
-                    credential.api_key.as_deref(),
+                    &credential,
                     config,
                     request,
                     sink,
@@ -854,9 +874,9 @@ impl ProviderModelAdapter {
     async fn with_key_rotation<T, Fut>(
         &self,
         definition: &ProviderDefinition,
-        credential: &ProviderCredential,
+        credential: &CallCredential,
         may_rotate: impl Fn() -> bool,
-        mut attempt: impl FnMut(ProviderCredential) -> Fut,
+        mut attempt: impl FnMut(CallCredential) -> Fut,
     ) -> Result<T, String>
     where
         Fut: std::future::Future<Output = Result<T, String>>,
@@ -888,6 +908,7 @@ impl ProviderModelAdapter {
             tried.push(key_id.clone());
             let mut keyed = credential.clone();
             keyed.api_key = Some(key);
+            keyed.limits = source.rate_limits(provider, &key_id);
             match attempt(keyed).await {
                 Ok(value) => {
                     source.report(provider, &key_id, None);

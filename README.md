@@ -186,7 +186,9 @@ For task progress, background helpers, local Python, and selected-file recovery,
 | OpenAI        | `openai`           | `OPENAI_API_KEY`, `OPENAI_KEY`, `OPENAI_TOKEN`                                                    | `OPENAI_BASE_URL`     | Native chat completions  |
 | Anthropic     | `anthropic`        | `ANTHROPIC_API_KEY`, `ANTHROPIC_KEY`, `ANTHROPIC_TOKEN`, `CLAUDE_API_KEY`                         | `ANTHROPIC_BASE_URL`  | Native Messages API      |
 | Google Gemini | `google`, `gemini` | `GOOGLE_API_KEY`, `GOOGLE_KEY`, `GOOGLE_AI_KEY`, `GEMINI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | `GOOGLE_BASE_URL`     | Native `generateContent` |
-| Ollama        | `ollama`           | `OLLAMA_API_KEY`                                                                                  | `OLLAMA_BASE_URL`     | Local; OpenAI-compatible |
+| ChatGPT plan  | `chatgpt`          | Sign in through the web console                                                                   | —                     | Subscription             |
+| Ollama        | `ollama`           | `OLLAMA_API_KEY` (optional)                                                                       | `OLLAMA_BASE_URL`     | Local server             |
+| vLLM          | `vllm`             | `VLLM_API_KEY` (optional)                                                                         | `VLLM_BASE_URL`       | OpenAI-compatible        |
 | Groq          | `groq`             | `GROQ_API_KEY`, `GROQ_KEY`, `GROQ_TOKEN`                                                          | `GROQ_BASE_URL`       | OpenAI-compatible        |
 | xAI           | `xai`, `grok`      | `XAI_API_KEY`, `XAI_KEY`, `GROK_API_KEY`                                                          | `XAI_BASE_URL`        | OpenAI-compatible        |
 | OpenRouter    | `openrouter`       | `OPENROUTER_API_KEY`, `OPENROUTER_KEY`, `OPENROUTER_TOKEN`                                        | `OPENROUTER_BASE_URL` | OpenAI-compatible        |
@@ -196,7 +198,9 @@ For task progress, background helpers, local Python, and selected-file recovery,
 | Fireworks     | `fireworks`        | `FIREWORKS_API_KEY`                                                                               | `FIREWORKS_BASE_URL`  | OpenAI-compatible        |
 | Perplexity    | `perplexity`       | `PERPLEXITY_API_KEY`                                                                              | `PERPLEXITY_BASE_URL` | OpenAI-compatible        |
 
-`--api-key` overrides the environment for one CLI call. For daemon-backed commands, credentials are forwarded per request, so changing keys doesn't need a daemon restart. In the web console, the ChatGPT subscription and server-side keys are set up during onboarding or later in Settings → Model and skills.
+Connect a ChatGPT plan or add API keys during onboarding or in **Settings → Model and skills**. Run `animaos models` to see connection states. Use `animaos models vllm --refresh` to check the served IDs at the configured vLLM endpoint (default `http://127.0.0.1:8000/v1`). Listing models sends no prompt. **Test reply** makes a short model call that can use plan allowance or incur a charge.
+
+Set provider environment variables on the daemon. `run`, `chat` and `launch` reject one-off `--api-key` overrides. See [Providers & Environment](apps/docs/src/content/docs/cli/providers.mdx) for model selection and reported token limits.
 
 ## Tech stack
 

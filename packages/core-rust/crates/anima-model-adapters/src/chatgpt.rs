@@ -31,6 +31,7 @@ pub struct ChatGptResponsesAdapter {
     token: Zeroizing<String>,
     account_id: String,
     endpoint: String,
+    limits: Option<crate::RateLimits>,
 }
 
 /// A runtime's subscription connection pool. Credentials belong to individual requests.
@@ -62,11 +63,18 @@ impl ChatGptTransport {
             token,
             account_id,
             endpoint: ENDPOINT.into(),
+            limits: None,
         })
     }
 }
 
 impl ChatGptResponsesAdapter {
+    /// Associates this request with the host's current subscription only.
+    pub fn with_rate_limits(mut self, limits: crate::RateLimits) -> Self {
+        self.limits = Some(limits);
+        self
+    }
+
     pub fn new(access_token: String, account_id: String) -> Result<Self, String> {
         ChatGptTransport::default().with_credentials(access_token, account_id)
     }
@@ -101,6 +109,9 @@ impl ChatGptResponsesAdapter {
                 .send()
                 .await
                 .map_err(|_| "ChatGPT request failed or timed out".to_owned())?;
+            if let Some(limits) = &self.limits {
+                limits.observe("chatgpt", &response);
+            }
             if response.status().is_success() {
                 return Ok(response);
             }
@@ -174,6 +185,9 @@ impl ModelAdapter for ChatGptResponsesAdapter {
                         .send()
                         .await
                         .map_err(|_| "ChatGPT request failed or timed out".to_owned())?;
+                    if let Some(limits) = &self.limits {
+                        limits.observe("chatgpt", &response);
+                    }
                     if !response.status().is_success() {
                         let failure = http_failure(response).await;
                         retryable = failure.retryable;

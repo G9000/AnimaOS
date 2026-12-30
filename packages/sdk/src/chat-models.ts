@@ -1,3 +1,4 @@
+import type { CatalogState, ProviderUsageLimit } from './provider-catalog.js';
 import type { DaemonClient } from './client.js';
 
 export type ChatReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -6,13 +7,22 @@ export type ChatModelPreference = { mode: 'inherit' } | {
 };
 export interface ChatModelPreferences { primary: ChatModelPreference; reviewer: ChatModelPreference }
 export interface ResolvedChatModel { provider: string; model: string; reasoningEffort?: ChatReasoningEffort }
-export interface ChatModelOption extends ResolvedChatModel { reasoningEfforts: ChatReasoningEffort[] }
+export interface ChatModelOption extends ResolvedChatModel {
+  reasoningEfforts: ChatReasoningEffort[];
+  contextWindowTokens?: number | null;
+  expiresAtMs?: number | null;
+  source?: 'suggested' | 'discovered';
+}
 export interface ChatModelPreferencesView {
   preferences: ChatModelPreferences;
   primary: ResolvedChatModel;
   reviewer: ResolvedChatModel | null;
   reviewerUnavailableReason: string | null;
   availableModels: ChatModelOption[];
+  primaryConnection?: CatalogState | null;
+  primaryConnectionExpiresAtMs?: number | null;
+  primaryLimits?: ProviderUsageLimit[];
+  primaryReasoningEfforts?: ChatReasoningEffort[];
   appliesTo: 'next_turn';
   clearGeneration: number;
 }

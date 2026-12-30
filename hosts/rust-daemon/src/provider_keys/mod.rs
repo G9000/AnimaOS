@@ -130,6 +130,7 @@ struct KeyEntry {
     uses: u64,
     resting_until_ms: Option<u64>,
     last_error: Option<String>,
+    limits: anima_model_adapters::RateLimits,
 }
 
 impl std::fmt::Debug for KeyEntry {
@@ -226,6 +227,7 @@ impl KeyPool {
                         uses: key.uses,
                         resting_until_ms: key.resting_until_ms,
                         last_error: key.last_error,
+                        limits: Default::default(),
                     })
                     .collect();
                 providers.insert(
@@ -253,6 +255,7 @@ impl KeyPool {
                     uses: 0,
                     resting_until_ms: None,
                     last_error: None,
+                    limits: Default::default(),
                 },
             );
         }
@@ -269,6 +272,21 @@ impl KeyPool {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Discovery uses the first ready key without changing rotation or metering.
+    pub(crate) fn discovery_key(&self, provider: &str, now_ms: u64) -> Option<PickedKey> {
+        let inner = self.lock();
+        let entry = inner
+            .providers
+            .get(provider)?
+            .keys
+            .iter()
+            .find(|key| key.is_ready(now_ms))?;
+        Some(PickedKey {
+            id: entry.id.clone(),
+            key: entry.key.clone(),
+        })
     }
 
     /// Chooses a ready key for `provider` by its strategy and counts the use.
@@ -330,6 +348,7 @@ impl KeyPool {
         let mut copy = self.lock().providers.get(provider).cloned();
         for key in copy.iter_mut().flat_map(|state| &mut state.keys) {
             key.resting_until_ms = None;
+            key.limits = Default::default();
         }
         Self {
             inner: Arc::new(Mutex::new(Inner {
@@ -346,6 +365,18 @@ impl KeyPool {
     /// The key handed out last for `provider`.
     pub(crate) fn last_picked(&self, provider: &str) -> Option<String> {
         self.lock().providers.get(provider)?.last_picked.clone()
+    }
+
+    /// Token limits belong to one credential. Summing rotating keys could count the same account twice.
+    pub(crate) fn usage_limits(&self, provider: &str) -> Vec<crate::runtime_model::UsageLimit> {
+        let inner = self.lock();
+        let Some(key) = inner.providers.get(provider).and_then(|state| {
+            let id = state.last_picked.as_ref()?;
+            state.keys.iter().find(|key| &key.id == id)
+        }) else {
+            return Vec::new();
+        };
+        key.limits.current().into_iter().map(Into::into).collect()
     }
 
     /// Whether the pool holds any key (env or file, ready or resting) for
@@ -500,6 +531,7 @@ impl KeyPool {
             uses: 0,
             resting_until_ms: None,
             last_error: None,
+            limits: Default::default(),
         };
         let view = entry.view(now_ms);
         state.keys.push(entry);

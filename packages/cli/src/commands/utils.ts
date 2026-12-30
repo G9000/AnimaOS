@@ -1,8 +1,13 @@
-import type { AgentSettings, TaskResult, TokenUsage } from '@animaos/sdk';
+import type {
+  ProviderCatalogClient,
+  TaskResult,
+  TokenUsage,
+} from '@animaos/sdk';
 import type { DaemonTaskResult } from '@animaos/sdk';
 import {
+  canonicalProvider,
+  defaultModel,
   PROVIDER_HELP_TEXT,
-  resolveProviderConfig,
 } from '../provider-config.js';
 
 export function getErrorMessage(error: unknown): string {
@@ -62,21 +67,35 @@ export const SINGLE_AGENT_DEFAULTS = {
 export const DAEMON_APPROVAL_HINT =
   'If an action needs approval, review it in the web console.';
 
-export function resolveDaemonModelSettings(
-  provider: string | undefined,
-  apiKey?: string,
-): AgentSettings | undefined {
-  const resolved = resolveProviderConfig(provider, apiKey);
-  if (!resolved) return undefined;
-
-  const settings: AgentSettings = {};
-
-  if (resolved.apiKey) {
-    settings.apiKey = resolved.apiKey;
+export async function resolveCommandModel(
+  provider: string,
+  requested: string | undefined,
+  catalog?: Pick<ProviderCatalogClient, 'list'>,
+): Promise<string> {
+  if (requested?.trim()) return requested.trim();
+  const fallback = defaultModel(provider);
+  if (fallback) return fallback;
+  const id = canonicalProvider(provider);
+  if ((id === 'vllm' || id === 'ollama') && catalog) {
+    const { providers } = await catalog.list();
+    const local = providers.find((row) => row.id === id);
+    if (
+      local?.state === 'ready' &&
+      !local.truncated &&
+      local.models.length === 1
+    ) {
+      return local.models[0].id;
+    }
   }
-  if (resolved.baseUrl) {
-    settings.baseUrl = resolved.baseUrl;
-  }
+  throw new Error(
+    `Choose a model with --model. Check available IDs with animaos models ${id} --refresh.`,
+  );
+}
 
-  return Object.keys(settings).length > 0 ? settings : undefined;
+export function requireDaemonCredentials(apiKey?: string): void {
+  if (apiKey !== undefined) {
+    throw new Error(
+      'The daemon cannot use a one-off --api-key. Connect the provider in Settings → Model and skills or set its key in the daemon environment, then retry without the flag.',
+    );
+  }
 }

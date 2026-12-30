@@ -135,7 +135,7 @@ describe('launch command daemon plain-text mode', () => {
     process.exitCode = undefined;
   });
 
-  it('launches per-agent model providers without leaking the global API key across providers', async () => {
+  it('keeps environment keys out of per-agent model settings', async () => {
     writeFileSync(
       join(agencyDir, 'anima.yaml'),
       JSON.stringify({
@@ -161,6 +161,7 @@ describe('launch command daemon plain-text mode', () => {
         ],
       }),
     );
+    vi.stubEnv('OPENAI_API_KEY', 'openai-env');
     vi.stubEnv('ANTHROPIC_API_KEY', 'anthropic-env');
     vi.stubEnv('GOOGLE_API_KEY', 'google-env');
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -174,7 +175,7 @@ describe('launch command daemon plain-text mode', () => {
     };
     await executeLaunchCommand(
       'Work',
-      { dir: agencyDir, tui: false, apiKey: 'openai-flag' },
+      { dir: agencyDir, tui: false },
       { client },
     );
     expect(client.swarms.create).toHaveBeenCalledWith(
@@ -182,21 +183,21 @@ describe('launch command daemon plain-text mode', () => {
         manager: expect.objectContaining({
           provider: 'anthropic',
           model: 'lead-model',
-          settings: expect.objectContaining({ apiKey: 'anthropic-env' }),
         }),
         workers: [
           expect.objectContaining({
             provider: 'openai',
             model: 'default-model',
-            settings: expect.objectContaining({ apiKey: 'openai-flag' }),
           }),
           expect.objectContaining({
             provider: 'google',
             model: 'worker-model',
-            settings: expect.objectContaining({ apiKey: 'google-env' }),
           }),
         ],
       }),
+    );
+    expect(JSON.stringify(client.swarms.create.mock.calls)).not.toMatch(
+      /apiKey|anthropic-env|google-env|openai-env/,
     );
   });
 
@@ -1408,50 +1409,23 @@ describe('launch command daemon plain-text mode', () => {
     expect(client.swarms.run).not.toHaveBeenCalled();
   });
 
-  it('forwards api-key overrides to daemon-backed plain-text launch', async () => {
-    const client = {
-      swarms: mockSwarms({
-        create: vi.fn().mockResolvedValue({ id: 'swarm-override' }),
-        run: vi.fn().mockResolvedValue({
-          result: {
-            status: 'success',
-            data: { text: 'override accepted' },
-            durationMs: 4,
-          },
-        }),
-      }),
-    };
-
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    await executeLaunchCommand(
-      'Refuse override',
-      {
-        dir: agencyDir,
-        tui: false,
-        apiKey: 'secret',
-      },
-      { client },
+  it('refuses temporary keys before launching either interface', async () => {
+    const client = { swarms: mockSwarms({ create: vi.fn() }) };
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const tui of [true, false]) {
+      await executeLaunchCommand(
+        'Check',
+        { dir: agencyDir, tui, apiKey: 'private-value' },
+        { client },
+      );
+    }
+    expect(client.swarms.create).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(
+      'Error:',
+      expect.stringContaining('daemon'),
     );
-
-    expect(client.swarms.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        manager: expect.objectContaining({
-          settings: { apiKey: 'secret' },
-        }),
-        workers: expect.arrayContaining([
-          expect.objectContaining({
-            settings: { apiKey: 'secret' },
-          }),
-        ]),
-      }),
-    );
-    expect(client.swarms.run).toHaveBeenCalledWith('swarm-override', {
-      text: 'Refuse override',
-    });
-    expect(logSpy).toHaveBeenCalled();
-    expect(errorSpy).not.toHaveBeenCalled();
+    expect(JSON.stringify(error.mock.calls)).not.toContain('private-value');
+    expect(process.exitCode).toBe(1);
   });
 
   it('reuses one daemon swarm across interactive TUI tasks', async () => {

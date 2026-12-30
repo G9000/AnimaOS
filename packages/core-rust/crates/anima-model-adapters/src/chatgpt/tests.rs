@@ -743,10 +743,18 @@ async fn subscription_http_uses_only_subscription_auth_and_normalizes_stream() {
         // Split within UTF-8 sequences and SSE delimiters, as real network chunks may do.
         let bytes = format!("data: {delta}\r\n\r\ndata: {done}\n\n").into_bytes();
         let chunks: Vec<Result<Vec<u8>, std::io::Error>> = bytes.chunks(3).map(|s| Ok(s.to_vec())).collect();
-        axum::body::Body::from_stream(futures::stream::iter(chunks))
+        ([
+            ("x-codex-primary-used-percent", "31.5"),
+            ("x-codex-primary-window-minutes", "300"),
+            ("x-codex-secondary-used-percent", "9"),
+            ("x-codex-secondary-window-minutes", "10080"),
+        ], axum::body::Body::from_stream(futures::stream::iter(chunks)))
     }))).await;
+    let limits = crate::RateLimits::default();
     let mut adapter =
-        ChatGptResponsesAdapter::new("fake-subscription".into(), "test-account".into()).unwrap();
+        ChatGptResponsesAdapter::new("fake-subscription".into(), "test-account".into())
+            .unwrap()
+            .with_rate_limits(limits.clone());
     adapter.endpoint = endpoint;
     let (response, complete) = adapter
         .generate_with_usage(&config(), &request())
@@ -755,6 +763,11 @@ async fn subscription_http_uses_only_subscription_auth_and_normalizes_stream() {
     assert!(complete);
     assert_eq!(response.content.text, "Hello 世界");
     assert_eq!(response.usage.total_tokens, 5);
+    let windows = limits.current();
+    assert_eq!(windows.len(), 2);
+    assert_eq!(windows[0].used_percent, Some(31.5));
+    assert_eq!(windows[1].window_minutes, Some(10080));
+    assert!(windows[0].remaining_tokens.is_none());
     task.abort();
 }
 

@@ -1,28 +1,41 @@
 import { useId } from 'react';
-import type { Session } from '@animaos/sdk';
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from '@ui-sdk/react/collapsible';
+import type { Session, SessionUsage, UsageTotals } from '@animaos/sdk';
 import { usePublishHeaderSummary } from '../../lib/header-context';
+import {
+  formatTokens,
+  incompleteUsage,
+  sessionUsageLine,
+  sourceLabel,
+  tokenLabel,
+} from '../../lib/usage';
+import { providerName, connectionLabel } from '../../lib/model-catalog';
+import { ProviderLimits } from '../models/ProviderLimits';
+import type { ComposerModelState } from '../ComposerMode';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { KeptSummary } from './TranscriptNotes';
 import './session-continuity.css';
 
-/** When the chat starts to fill the agent's working memory, it says so. */
 export const CONTEXT_NOTE_AT = 0.75;
 
 type ContextUsage = NonNullable<Session['contextUsage']>;
 
 function validUsage(usage: Session['contextUsage']): usage is ContextUsage {
   return (
-    usage !== undefined &&
-    Number.isFinite(usage.estimatedTokens) &&
+    usage != null &&
+    Number.isSafeInteger(usage.estimatedTokens) &&
     usage.estimatedTokens >= 0 &&
-    Number.isFinite(usage.budgetTokens) &&
+    Number.isSafeInteger(usage.budgetTokens) &&
     usage.budgetTokens > 0 &&
-    Number.isFinite(usage.replyReserveTokens) &&
+    Number.isSafeInteger(usage.replyReserveTokens) &&
     usage.replyReserveTokens >= 0
   );
 }
 
-/** Publishes the summary for the header; the main chat renders its own inline
- *  summary card, while other sessions may use the header or local fallback. */
 export function SessionContinuity({ session }: { session: Session }) {
   const inHeader = usePublishHeaderSummary(
     session.summary ?? null,
@@ -35,108 +48,282 @@ export function SessionContinuity({ session }: { session: Session }) {
   ) : null;
 }
 
-/** A quiet note above the composer once the conversation nears the agent's
- *  working-memory budget. An estimate that is missing or small says nothing:
- *  it is not news. */
-export function ContextNote({
-  usage,
-  agentName,
-  mainChat = false,
+function TokenRows({
+  rows,
+  estimated = false,
 }: {
-  usage: Session['contextUsage'];
-  agentName: string;
-  mainChat?: boolean;
+  rows: [string, number | null | undefined][];
+  estimated?: boolean;
 }) {
-  const descriptionId = useId();
-  if (!validUsage(usage)) return null;
-  const ratio = usage.estimatedTokens / usage.budgetTokens;
-  const showNote = ratio >= CONTEXT_NOTE_AT;
-  const percent = Math.round(ratio * 100);
-  const explanation = `Estimate of selected conversation history and saved summary only: ~${usage.estimatedTokens.toLocaleString()} of ${usage.budgetTokens.toLocaleString()} tokens. Excludes system instructions and provider context, tool schemas, files, the current draft, and the reply (${usage.replyReserveTokens.toLocaleString()} tokens reserved).`;
   return (
-    <>
-      <details
-        className={
-          mainChat
-            ? 'main-chat-context-inspector sr-only'
-            : 'mx-4 my-2 text-xs text-ink-3'
-        }
-      >
-        <summary className="cursor-pointer">Inspect context estimates</summary>
-        <p className="my-2">
-          Preview estimates, not billed or actual provider usage. The
-          conversation budget meter covers history and summary only.
-        </p>
+    <dl>
+      {rows.map(
+        ([label, count]) =>
+          count !== undefined && (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                {count === null || !Number.isSafeInteger(count) || count < 0
+                  ? 'Unavailable'
+                  : (estimated ? '~' : '') + count.toLocaleString()}
+              </dd>
+            </div>
+          ),
+      )}
+    </dl>
+  );
+}
+
+function ReportedUsage({ totals }: { totals: SessionUsage }) {
+  const sources = totals.bySource ?? [];
+  const partial = totals.usageStatus === 'partial';
+  const known = (count: number) => (partial && count === 0 ? null : count);
+  const rows: [string, number | null][] = [
+    ['Total tokens', known(totals.totalTokens)],
+    ['Input', known(totals.promptTokens)],
+    ['Output', known(totals.completionTokens)],
+  ];
+  if (totals.cachedPromptTokens > 0)
+    rows.push(['Cached input', totals.cachedPromptTokens]);
+  if (totals.reasoningTokens > 0)
+    rows.push(['Reasoning', totals.reasoningTokens]);
+  return (
+    <div>
+      <strong>
+        This chat · {totals.calls.toLocaleString()} model{' '}
+        {totals.calls === 1 ? 'call' : 'calls'}
+      </strong>
+      {totals.usageStatus === 'unknown' ? (
+        <p>The provider did not report token counts.</p>
+      ) : (
+        <>
+          {partial && <p>Token counts are incomplete.</p>}
+          <TokenRows rows={rows} />
+          {sources.some(({ key }) => key !== 'chat') && (
+            <>
+              <p>Tokens by purpose</p>
+              <dl>
+                {sources.map(({ key, totals: group }) => (
+                  <div key={key}>
+                    <dt>{sourceLabel(key)}</dt>
+                    <dd>
+                      {incompleteUsage(group.usageStatus)
+                        ? tokenLabel(group.totalTokens, group.usageStatus, 'cell')
+                        : group.totalTokens.toLocaleString()}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          )}
+        </>
+      )}
+      {totals.subscriptionCalls > 0 && (
         <p>
-          History and summary: ~{usage.estimatedTokens.toLocaleString()} /{' '}
-          {usage.budgetTokens.toLocaleString()} tokens; reply reserve:{' '}
-          {usage.replyReserveTokens.toLocaleString()}.
+          {totals.subscriptionCalls.toLocaleString()}{' '}
+          {totals.subscriptionCalls === 1 ? 'call used' : 'calls used'} your
+          ChatGPT plan.
         </p>
-        {usage.breakdown ? (
-          <dl className="my-2 grid grid-cols-2 gap-x-4 gap-y-1">
-            {(
-              [
-                ['Conversation', usage.breakdown.conversationTokens],
-                ['Saved summary', usage.breakdown.summaryTokens],
-                ['Checkpoint', usage.breakdown.checkpointTokens],
-                [
-                  'System instructions',
-                  usage.breakdown.systemInstructionsTokens,
-                ],
-                ['Tool schemas', usage.breakdown.toolSchemasTokens],
-                ['Companion files', usage.breakdown.companionFilesTokens],
-                ['Memory', usage.breakdown.memoryTokens],
-                ...(usage.breakdown.projectContextTokens !== undefined ? [['Shared project context', usage.breakdown.projectContextTokens] as const] : []),
-              ] as const
-            ).map(([label, tokens]) => (
-              <div key={label} className="contents">
-                <dt>{label}</dt>
-                <dd>
-                  {tokens === null
-                    ? 'Unavailable'
-                    : `~${tokens.toLocaleString()} tokens`}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p>Detailed prompt contributions are unavailable from this daemon.</p>
-        )}
-        {usage.coverage && (
-          <>
-            <p>Basis: {usage.coverage.basis}</p>
-            <p>
-              Omitted: {usage.coverage.omitted.join('; ') || 'None reported'}
-            </p>
-          </>
-        )}
-        {usage.projectContext && <div aria-label="Shared project context coverage">
-          <p>Project sources: current preview · about {usage.projectContext.estimatedTokens.toLocaleString()} tokens.</p>
-          <p>The next turn rechecks these sources and records its own admitted selection.</p>
-          {usage.projectContext.resources.map((source, index) => <p key={source.resourceId}>
-            Selected source {index + 1}: {source.state.replaceAll('_', ' ')}{source.shortened ? ' · shortened' : ''}
-          </p>)}
-        </div>}
-      </details>
-      {showNote && (
-        <div className="session-context-note">
-          <progress
-            aria-label="Estimated conversation context"
-            aria-describedby={descriptionId}
-            aria-valuetext={`Approximately ${usage.estimatedTokens.toLocaleString()} of ${usage.budgetTokens.toLocaleString()} conversation tokens, ${percent} percent of the conversation budget`}
-            title={explanation}
-            max={usage.budgetTokens}
-            value={Math.min(usage.estimatedTokens, usage.budgetTokens)}
+      )}
+      {totals.unpricedCalls > 0 && (
+        <p>Pricing is unavailable for some calls.</p>
+      )}
+    </div>
+  );
+}
+
+function HistoryEstimate({ usage }: { usage: ContextUsage }) {
+  const {
+    estimatedTokens,
+    budgetTokens,
+    replyReserveTokens,
+    breakdown,
+    coverage,
+    projectContext,
+  } = usage;
+  const remaining = Math.max(0, budgetTokens - estimatedTokens);
+  return (
+    <div>
+      <strong>Estimated history budget</strong>
+      <p>
+        ~{estimatedTokens.toLocaleString()} of {budgetTokens.toLocaleString()}{' '}
+        tokens used · ~{remaining.toLocaleString()} tokens left.
+      </p>
+      <p>
+        This covers selected messages, summary and checkpoint. The{' '}
+        {replyReserveTokens.toLocaleString()} tokens reserved for the reply are
+        separate.
+      </p>
+      {breakdown ? (
+        <>
+          <TokenRows
+            estimated
+            rows={[
+              ['Conversation', breakdown.conversationTokens],
+              ['Saved summary', breakdown.summaryTokens],
+              ['Checkpoint', breakdown.checkpointTokens],
+            ]}
           />
-          <span>
-            This chat is getting long · {percent}% of {agentName}’s working
-            memory · older messages get summarized on their own
-          </span>
-          <span className="sr-only" id={descriptionId}>
-            {explanation}
-          </span>
+          <p>
+            <strong>Other prompt estimates</strong>
+          </p>
+          <TokenRows
+            estimated
+            rows={[
+              ['System instructions', breakdown.systemInstructionsTokens],
+              ['Tool schemas', breakdown.toolSchemasTokens],
+              ['Companion files', breakdown.companionFilesTokens],
+              ['Memory', breakdown.memoryTokens],
+              ['Shared project context', breakdown.projectContextTokens],
+            ]}
+          />
+        </>
+      ) : (
+        <p>Detailed prompt contributions are unavailable from this daemon.</p>
+      )}
+      {coverage && (
+        <>
+          <p>{coverage.basis}</p>
+          {coverage.omitted.length > 0 && (
+            <p>Excluded from the preview · {coverage.omitted.join(' · ')}</p>
+          )}
+        </>
+      )}
+      {projectContext && (
+        <div aria-label="Shared project context coverage">
+          <p>
+            Project sources · current preview · about{' '}
+            {projectContext.estimatedTokens.toLocaleString()} tokens.
+          </p>
+          <p>
+            The next turn rechecks these sources and records its own admitted
+            selection.
+          </p>
+          {projectContext.resources.map((source, index) => (
+            <p key={source.resourceId}>
+              Selected source {index + 1} · {source.state.replaceAll('_', ' ')}
+              {source.shortened ? ' · shortened' : ''}
+            </p>
+          ))}
         </div>
       )}
+    </div>
+  );
+}
+
+export function sessionTokenLine(totals: UsageTotals | null) {
+  if (!totals || totals.calls === 0) return null;
+  if (
+    totals.subscriptionCalls === totals.calls ||
+    totals.usageStatus === 'unknown' ||
+    (totals.unpricedCalls > 0 && totals.costMicros === 0)
+  )
+    return tokenLabel(totals.totalTokens, totals.usageStatus);
+  return sessionUsageLine(totals);
+}
+
+export function ContextNote({
+  usage,
+  totals,
+  stale = false,
+  model,
+  agentName,
+}: {
+  usage: Session['contextUsage'];
+  totals?: SessionUsage | null;
+  stale?: boolean;
+  model?: Pick<ComposerModelState, 'provider' | 'current' | 'connection' | 'limits'>;
+  agentName: string;
+}) {
+  const context = validUsage(usage) ? usage : null;
+  const reported = totals && totals.calls > 0 ? totals : null;
+  const active = model?.connection ? model : null;
+  if (!context && !reported && !active) return null;
+  const line = sessionTokenLine(reported);
+  const ratio = context ? context.estimatedTokens / context.budgetTokens : 0;
+  const percent = Math.round(ratio * 100);
+  return (
+    <>
+      <Collapsible className="session-tokens">
+        <CollapsibleTrigger className="session-tokens-trigger">
+          <span className="sr-only">Token usage </span>
+          {active && (
+            <span>{providerName(active.provider)} · {line || context ? '' : 'Usage'}</span>
+          )}
+          {line && (
+            <span>
+              {stale ? 'Last known · ' : ''}
+              {line}
+            </span>
+          )}
+          {context && (
+            <span>
+              {line ? ' · ' : ''}
+              {ratio > 0 && ratio < 0.01 ? '<1' : '~' + percent}% history
+              {!line && <> · ~{formatTokens(context.estimatedTokens)} tokens</>}
+            </span>
+          )}
+          <PhosphorIcon name="down" />
+        </CollapsibleTrigger>
+        <CollapsiblePanel
+          className="session-tokens-panel"
+          render={<section aria-label="Token usage details" />}
+          tabIndex={0}
+        >
+          {active && (
+            <div className="session-token-provider">
+              <strong>Next reply · {providerName(active.provider)} · {active.current}</strong>
+              <span>{stale ? 'Last known status · ' : ''}{connectionLabel(active.provider, active.connection)}</span>
+              <ProviderLimits limits={active.limits} />
+            </div>
+          )}
+          {reported && <ReportedUsage totals={reported} />}
+          {context ? (
+            <HistoryEstimate usage={context} />
+          ) : (
+            <p>History estimate unavailable.</p>
+          )}
+        </CollapsiblePanel>
+      </Collapsible>
+      {context && ratio >= CONTEXT_NOTE_AT && (
+        <ContextWarning
+          usage={context}
+          agentName={agentName}
+          percent={percent}
+        />
+      )}
     </>
+  );
+}
+
+function ContextWarning({
+  usage,
+  agentName,
+  percent,
+}: {
+  usage: ContextUsage;
+  agentName: string;
+  percent: number;
+}) {
+  const descriptionId = useId();
+  const explanation = `Estimate of selected conversation history, saved summary and checkpoint · ~${usage.estimatedTokens.toLocaleString()} of ${usage.budgetTokens.toLocaleString()} tokens. Excludes system instructions and provider context, tool schemas, files, the current draft, and the reply (${usage.replyReserveTokens.toLocaleString()} tokens reserved).`;
+  return (
+    <div className="session-context-note">
+      <progress
+        aria-label="Estimated conversation context"
+        aria-describedby={descriptionId}
+        aria-valuetext={`Approximately ${usage.estimatedTokens.toLocaleString()} of ${usage.budgetTokens.toLocaleString()} conversation tokens, ${percent} percent of the conversation budget`}
+        title={explanation}
+        max={usage.budgetTokens}
+        value={Math.min(usage.estimatedTokens, usage.budgetTokens)}
+      />
+      <span>
+        This chat is getting long · {percent}% of {agentName}’s working memory ·
+        older messages get summarized on their own
+      </span>
+      <span className="sr-only" id={descriptionId}>
+        {explanation}
+      </span>
+    </div>
   );
 }

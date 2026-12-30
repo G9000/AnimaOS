@@ -10,6 +10,7 @@ export function ChatGptModelSelect({
   customModel,
   onModelChange,
   onCustomModelChange,
+  onRefreshed,
   disabled = false,
   modelSelectRef,
   customModelInputRef,
@@ -22,6 +23,7 @@ export function ChatGptModelSelect({
   customModel: string;
   onModelChange(model: string): void;
   onCustomModelChange(model: string): void;
+  onRefreshed?(): void | Promise<void>;
   disabled?: boolean;
   modelSelectRef?: RefObject<HTMLSelectElement | null>;
   customModelInputRef?: RefObject<HTMLInputElement | null>;
@@ -117,9 +119,11 @@ export function ChatGptModelSelect({
         // While the picker believes ChatGPT is disconnected, the button
         // re-reads instead: the account may have been connected elsewhere.
         onClick={() =>
-          void (snapshot?.state === 'disconnected'
-            ? metadata.reload()
-            : metadata.refresh())
+          void (
+            snapshot?.state === 'disconnected'
+              ? metadata.reload()
+              : metadata.refresh()
+          ).then(() => onRefreshed?.())
         }
       >
         Refresh models

@@ -32,7 +32,6 @@ import { isActiveRun, type LiveRun } from '../../lib/session-events';
 import { SESSION_KIND_LABELS } from '../../lib/session-groups';
 import { revealInvisible } from '../../lib/skills';
 import type { SlashCommand } from '../../lib/slash-commands';
-import { sessionUsageLine } from '../../lib/usage';
 import type { AgentDetail, ChatMessage } from '../../lib/types';
 import { Composer, MessageList, type ComposerUndo } from '../ChatScreen';
 import type { WorkspaceFileSource } from '../../hooks/useWorkspaceMentions';
@@ -65,7 +64,11 @@ import type { NativeVoiceScope } from '../voice/NativeTranscription';
 import { NativeSpeech } from '../voice/NativeSpeech';
 import { SessionSkillDrafts } from '../learning/SessionSkillDrafts';
 import { ChatOptions } from './ChatOptions';
-import { ContextNote, SessionContinuity } from './SessionContinuity';
+import {
+  ContextNote,
+  SessionContinuity,
+  sessionTokenLine,
+} from './SessionContinuity';
 import { useSessionInteractions } from '../../hooks/useSessionInteractions';
 import { ClarificationCard, SideQuestionCard } from './InteractionCards';
 import { daemon } from '../../lib/daemon-api';
@@ -657,13 +660,26 @@ export function SessionView({
     [saveAgentId, saveAgentName, sessionId],
   );
   const { save, savedState } = useSaveToMemory(saveTarget);
-  // The usage line reads again when a run finishes.
   const finishedRuns = runs.filter((item) =>
     isTerminalRunStatus(item.run.status),
   ).length;
   const sessionDetails = useSessionDetails(
-    saveTarget,
-    `${agent.provider}:${agent.model}:${finishedRuns}:${messages.length}:${session?.summary?.createdAtMs ?? ''}:${session?.contextTrimmed?.atMs ?? ''}:${contextRefreshKey ?? ''}`,
+    session
+      ? {
+          agentId: session.agentId,
+          sessionId: session.id,
+          clearGeneration: session.clearGeneration,
+        }
+      : null,
+    JSON.stringify([
+      composer.model?.provider ?? agent.provider,
+      composer.model?.current ?? agent.model,
+      finishedRuns,
+      messages.length,
+      session?.summary?.createdAtMs,
+      session?.contextTrimmed?.atMs,
+      contextRefreshKey,
+    ]),
     !composer.offline && !missing,
   );
   const secondOpinions = useSecondOpinions(
@@ -924,8 +940,6 @@ export function SessionView({
       aria-label={session?.title ?? 'New chat'}
       data-main-chat={session?.mainChat ? 'true' : undefined}
     >
-      {/* The open chat's own actions sit in the top bar. For the main chat,
-       *  rename, export and usage stay one / command away. */}
       {session && session.mainChat !== true ? (
         <SessionHeader
           session={session}
@@ -949,7 +963,11 @@ export function SessionView({
           onExport={onExport}
           automation={automation}
           onEditAutomation={onEditAutomation}
-          usageLine={sessionUsageLine(sessionDetails.usage)}
+          usageLine={
+            footer.kind === 'composer'
+              ? null
+              : sessionTokenLine(sessionDetails.usage)
+          }
         />
       ) : projectActions ? (
         <ChatOptions>{projectActions}</ChatOptions>
@@ -1065,10 +1083,17 @@ export function SessionView({
       {footer.kind !== 'composer' && (
         <div className="session-tools">{sessionTools}</div>
       )}
-      {footer.kind === 'composer' && session && (
+      {footer.kind === 'composer' && session && !missing && (
         <ContextNote
+          key={JSON.stringify([
+            session.agentId,
+            session.id,
+            session.clearGeneration,
+          ])}
           agentName={agent.name}
-          mainChat={session.mainChat === true}
+          model={composer.model}
+          totals={sessionDetails.usage}
+          stale={sessionDetails.stale}
           usage={
             composer.offline
               ? undefined

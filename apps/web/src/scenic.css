@@ -2845,33 +2845,6 @@ details.settings-item > :not(summary) {
   display: none;
 }
 
-/* Keep the context inspector available to assistive tech and keyboard users
- * without adding a diagnostic row to the designed main-chat composer area. */
-.scenic-shell
-  [data-main-chat='true']
-  .main-chat-context-inspector:focus-within {
-  position: fixed;
-  z-index: 100;
-  top: auto;
-  right: auto;
-  bottom: 7rem;
-  left: 50%;
-  width: min(36rem, calc(100vw - 2rem));
-  height: auto;
-  max-height: 50vh;
-  margin: 0;
-  padding: 14px;
-  overflow: auto;
-  clip: auto;
-  clip-path: none;
-  border: 1px solid rgb(var(--ink-rgb) / 0.14);
-  border-radius: var(--panel-radius);
-  background: var(--ph-panel);
-  color: var(--ph-ink);
-  transform: translateX(-50%);
-  white-space: normal;
-}
-
 /* Detailed work stays distinct from the conversation. */
 .scenic-shell
   [data-main-chat='true']

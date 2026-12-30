@@ -72,6 +72,8 @@ export function AddKeyForm({
     chosen !== fallbackProvider
   ) {
     setChosen(fallbackProvider);
+    setValue('');
+    setError(null);
   }
 
   const target = providers.find((provider) => provider.id === chosen);
@@ -103,7 +105,11 @@ export function AddKeyForm({
           }
           value={chosen}
           disabled={busy || disabled}
-          onChange={(event) => setChosen(event.target.value)}
+          onChange={(event) => {
+            setChosen(event.target.value);
+            setValue('');
+            setError(null);
+          }}
         >
           {providers.map((provider) => (
             <option key={provider.id} value={provider.id}>

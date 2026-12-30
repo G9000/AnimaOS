@@ -1,9 +1,9 @@
+import { modelIds } from '../../lib/model-catalog';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import { useMemo, useState } from 'react';
 
 import {
   isMockProvider,
-  MODEL_SUGGESTIONS,
   type DaemonProvider,
   type ModelChoice,
 } from '../../lib/daemon-api';
@@ -113,7 +113,7 @@ export function FallbackModels({
       primary.provider;
     setRows((current) => [
       ...current,
-      { key: next, provider, model: MODEL_SUGGESTIONS[provider]?.[0] ?? '' },
+      { key: next, provider, model: modelIds(providers, provider)[0] ?? '' },
     ]);
     setNext((value) => value + 1);
   };
@@ -180,7 +180,7 @@ export function FallbackModels({
                   onChange={(event) =>
                     update(row.key, {
                       provider: event.target.value,
-                      model: MODEL_SUGGESTIONS[event.target.value]?.[0] ?? '',
+                      model: modelIds(providers, event.target.value)[0] ?? '',
                     })
                   }
                 >
@@ -202,7 +202,7 @@ export function FallbackModels({
                   }
                 />
                 <datalist id={`fallback-models-${row.key}`}>
-                  {(MODEL_SUGGESTIONS[row.provider] ?? []).map((model) => (
+                  {modelIds(providers, row.provider).map((model) => (
                     <option key={model} value={model} />
                   ))}
                 </datalist>

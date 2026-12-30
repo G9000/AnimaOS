@@ -6,18 +6,22 @@ import {
   DAEMON_PROVIDER_HELP,
   SINGLE_AGENT_DEFAULTS,
   getErrorMessage,
-  resolveDaemonModelSettings,
+  requireDaemonCredentials,
+  resolveCommandModel,
 } from './utils.js';
 
 export interface ChatOptions {
   provider?: string;
-  model: string;
+  model?: string;
   name: string;
   apiKey?: string;
 }
 
+type ChatClient = Pick<CliDaemonClient, 'agents'> &
+  Partial<Pick<CliDaemonClient, 'providerCatalog'>>;
+
 interface ChatDeps {
-  client?: Pick<CliDaemonClient, 'agents'>;
+  client?: ChatClient;
   createReadline?: () => Pick<Interface, 'question' | 'close'>;
 }
 
@@ -27,19 +31,25 @@ export async function executeChatCommand(
 ): Promise<void> {
   const provider = opts.provider?.trim() || 'openai';
 
-  let client: Pick<CliDaemonClient, 'agents'>;
+  let client: ChatClient;
+  let model: string;
   let agent: Awaited<
     ReturnType<Pick<CliDaemonClient, 'agents'>['agents']['create']>
   >;
 
   try {
+    requireDaemonCredentials(opts.apiKey);
     client = deps.client ?? createCliDaemonClient();
+    model = await resolveCommandModel(
+      provider,
+      opts.model,
+      client.providerCatalog,
+    );
     agent = await client.agents.create({
       name: opts.name,
-      model: opts.model,
+      model,
       provider,
       ...SINGLE_AGENT_DEFAULTS,
-      settings: resolveDaemonModelSettings(provider, opts.apiKey),
     });
   } catch (error) {
     console.error('Error:', getErrorMessage(error));
@@ -47,7 +57,7 @@ export async function executeChatCommand(
     return;
   }
 
-  console.log(`AnimaOS Kit - ${opts.name} (${opts.model})`);
+  console.log(`AnimaOS Kit - ${opts.name} (${model})`);
   console.log(DAEMON_APPROVAL_HINT);
   console.log('Type "exit" to quit.\n');
 
@@ -100,7 +110,13 @@ export async function executeChatCommand(
 export const chatCommand = new Command('chat')
   .description('Interactive chat with an agent')
   .option('-p, --provider <provider>', DAEMON_PROVIDER_HELP, 'openai')
-  .option('-m, --model <model>', 'Model to use', 'gpt-4o-mini')
+  .option(
+    '-m, --model <model>',
+    'Exact model ID from animaos models <provider>',
+  )
   .option('-n, --name <name>', 'Agent name', 'task-agent')
-  .option('--api-key <key>', 'API key override')
+  .option(
+    '--api-key <key>',
+    'Unsupported for daemon runs. Connect the provider in Settings.',
+  )
   .action((opts: ChatOptions) => executeChatCommand(opts));

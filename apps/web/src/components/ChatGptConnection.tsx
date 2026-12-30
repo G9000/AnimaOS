@@ -104,6 +104,15 @@ export function ChatGptConnection({
     };
   }, [request]);
 
+  const expires = status?.credentialExpiresAtMs;
+  useEffect(() => {
+    if (expires === undefined || expires <= now) return;
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.min(2_147_483_647, Math.max(0, expires - Date.now())),
+    );
+    return () => window.clearTimeout(timer);
+  }, [expires, now]);
   const login = status?.login;
   const expired = Boolean(login && now >= login.expiresAtMs);
   useEffect(() => {
@@ -128,23 +137,16 @@ export function ChatGptConnection({
           : 'chatgpt-connection space-y-3 border border-line p-4'
       }
     >
-      {compact ? null : (
-        <>
-          <h3 className="text-sm font-semibold text-ink">
-            ChatGPT subscription
-          </h3>
-          <p className="text-xs leading-relaxed text-ink-2">
-            Use your ChatGPT plan. Subscription limits apply; model availability
-            depends on your account. This connection does not use API-key
-            billing.
-          </p>
-        </>
+      {!compact && (
+        <h3 className="text-sm font-semibold text-ink">ChatGPT subscription</h3>
       )}
-      <p className="text-xs leading-relaxed text-ink-3">
-        {compact
-          ? 'Uses your plan’s limits, not API-key billing. Turn on device-code login in your ChatGPT security settings first, or ask your workspace administrator.'
-          : 'Enable device-code login in your ChatGPT security settings, or ask your workspace administrator to allow it, before connecting.'}
-      </p>
+      {!status?.connected && (
+        <p className="text-xs leading-relaxed text-ink-3">
+          Your ChatGPT plan covers these requests. Enable device-code login in
+          ChatGPT security settings or ask your workspace administrator to allow
+          it.
+        </p>
+      )}
       <p role="status" className="text-sm text-ink-2">
         {busy
           ? 'Updating ChatGPT connection…'
@@ -158,9 +160,16 @@ export function ChatGptConnection({
                   ? 'Waiting for you to finish signing in…'
                   : 'ChatGPT is not connected.'}
       </p>
+      {status?.connected && status.credentialExpiresAtMs !== undefined && (
+        <p className="text-xs text-ink-3">
+          {status.credentialExpiresAtMs <= now
+            ? 'The access token needs renewal. Anima will try to renew it on the next request.'
+            : `Access token expires ${new Date(status.credentialExpiresAtMs).toLocaleString()}. Anima renews it on demand.`}
+        </p>
+      )}
       {status?.connected && status.accountId && (
         <p className="break-all text-xs text-ink-3">
-          Account: {status.accountId}
+          Account · {status.accountId}
         </p>
       )}
       {(error || status?.error) && (

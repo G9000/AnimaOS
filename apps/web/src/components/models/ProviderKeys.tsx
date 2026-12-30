@@ -1,3 +1,4 @@
+import { isLocalProvider } from '../../lib/model-catalog';
 import { useCallback, useEffect, useState } from 'react';
 
 import {
@@ -128,7 +129,9 @@ export function ProviderKeys({
   const label = (id: string) =>
     providers?.find((provider) => provider.id === id)?.label ?? id;
   const shown = (pools ?? []).filter(
-    (pool) => providers?.find((p) => p.id === pool.id)?.requiresKey !== false,
+    (pool) =>
+      isLocalProvider(pool.id) ||
+      providers?.find((p) => p.id === pool.id)?.requiresKey !== false,
   );
   const connected = shown.filter((pool) => pool.keys.length > 0);
   // A new provider is the likelier choice, so those come first.
@@ -136,6 +139,15 @@ export function ProviderKeys({
     ...shown.filter((pool) => pool.keys.length === 0),
     ...connected,
   ].map((pool) => ({ id: pool.id, label: label(pool.id) }));
+  for (const provider of providers ?? []) {
+    if (
+      pools &&
+      isLocalProvider(provider.id) &&
+      !addable.some((item) => item.id === provider.id)
+    ) {
+      addable.push({ id: provider.id, label: provider.label });
+    }
+  }
 
   return (
     <SettingsSection
@@ -148,7 +160,7 @@ export function ProviderKeys({
             ? 'Loading…'
             : `${connected.length} ${connected.length === 1 ? 'provider' : 'providers'}`
       }
-      description="Keys stay in the operating-system keychain, never in anima's files."
+      description="Anima masks saved keys here. When persistence is enabled, the daemon stores added keys in a local file."
     >
       {shown.some((pool) => !pool.persisted) && (
         <p role="note" className="key-warning">
@@ -243,7 +255,7 @@ export function ProviderKeys({
             className="key-add-panel"
             icon="key"
             title={connected.length > 0 ? 'Add a key' : 'Add your first key'}
-            description="Pick a provider and paste its key."
+            description="Local servers only need a key if you enabled authentication."
           >
             <AddKeyForm
               providers={addable}

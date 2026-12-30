@@ -62,6 +62,21 @@ pub(super) fn open_at(path: Option<PathBuf>, env: &BTreeMap<String, String>) -> 
 }
 
 impl ProviderKeySource for KeyPool {
+    fn rate_limits(
+        &self,
+        provider: &str,
+        key_id: &str,
+    ) -> Option<anima_model_adapters::RateLimits> {
+        let inner = self.lock();
+        let entry = inner
+            .providers
+            .get(provider)?
+            .keys
+            .iter()
+            .find(|key| key.id == key_id)?;
+        Some(entry.limits.clone())
+    }
+
     fn pick(&self, provider: &str) -> Option<(String, String)> {
         KeyPool::pick(self, provider, now_ms()).map(|picked| (picked.id, picked.key))
     }

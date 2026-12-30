@@ -8,7 +8,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 `animaos` is a thin command-line client of the Rust daemon. It does two kinds of work:
 
 - local scaffolding of a single-agent workspace with `create`
-- daemon-backed execution with `launch`, `run`, `chat`, `agents` and `assistant`
+- daemon-backed execution with `launch`, `run`, `chat`, `models`, `agents` and `assistant`
 
 The daemon does the thinking; the CLI creates agents or swarms over HTTP, sends a task and prints the result. Most day-to-day use of anima happens in the web console, so treat the CLI as the scripting and terminal surface.
 
@@ -18,6 +18,7 @@ The daemon does the thinking; the CLI creates agents or swarms over HTTP, sends 
 - `animaos launch` forms a temporary agency from the agents in `anima.yaml` on the daemon. With no `--no-tui` it opens the [TUI](/tui/).
 - `animaos run` sends one task to a temporary agent or swarm and prints plain text.
 - `animaos chat` opens a plain-text REPL with a new daemon agent.
+- `animaos models` lists the daemon’s provider connections. Add a provider name to see its model IDs.
 - `animaos agents` lists and shows the agents the daemon holds.
 - `animaos assistant` chats with an existing agent by name (see the caution below).
 
@@ -34,13 +35,13 @@ bun run animaos --help
 `bun run animaos` runs `node packages/cli/dist/index.js`, the package's `animaos` binary. Examples on this site write `animaos ...`; in the repository, use `bun run animaos ...`.
 
 <Aside type="note">
-  `create` is local. `launch`, `run`, `chat`, `agents` and `assistant` talk to the daemon over HTTP, so a daemon must be running first (`bun run daemon`, or the installed `anima` program). The CLI sends no credentials, so it works against a daemon that has no `ANIMAOS_RS_API_KEY` set.
+  `create` is local. `launch`, `run`, `chat`, `models`, `agents` and `assistant` talk to the daemon over HTTP, so a daemon must be running first (`bun run daemon`, or the installed `anima` program). Use the daemon’s [owner connection](/cli/daemon/#targeting-a-different-daemon) for model discovery.
 </Aside>
 
 ## In This Section
 
 - [Workspace Workflow](/cli/workspaces/) covers `create`, the `anima.yaml` format, seed memories, `launch` and history files.
-- [Daemon Commands](/cli/daemon/) covers `run`, `chat`, `agents`, `assistant` and targeting a daemon.
+- [Daemon Commands](/cli/daemon/) covers `run`, `chat`, `models`, `agents`, `assistant` and targeting a daemon.
 - [Providers & Environment](/cli/providers/) covers provider names, credentials and environment variables.
 
 ## Fast Path
@@ -90,7 +91,7 @@ animaos create agent medicine-helper \
 |------|---------|-------------|
 | `--kind` | | `agent`; equivalent to `animaos create agent ...` |
 | `-p, --provider` | auto | Provider recorded in the workspace (see [Providers](/cli/providers/)); an unknown name is an error |
-| `-m, --model` | `gpt-4o-mini` | Model recorded in the workspace |
+| `-m, --model` | Provider dependent | Model recorded in the workspace. Supply it explicitly for unattended setup. |
 | `-d, --description` | | What the agent should do (prompted when omitted) |
 | `--system` | | Custom system prompt for the agent |
 | `--api-key` | | API key, used only to detect which provider is configured |
@@ -124,7 +125,6 @@ animaos launch --no-tui                           # plain-text prompt
 | Flag | Default | Description |
 |------|---------|-------------|
 | `-d, --dir <dir>` | `.` | Directory containing `anima.yaml` |
-| `--api-key <key>` | | API key for the workspace provider, for this run |
 | `--no-tui` | | Plain text instead of the Ink TUI |
 | `--lead <name>` | first agent | Agent that coordinates this launch only |
 | `-s, --strategy <strategy>` | `supervisor` | `supervisor`, `dynamic` or `round-robin` |
@@ -154,11 +154,10 @@ animaos run "Build a landing page" -s supervisor -m gpt-4o
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-m, --model` | `gpt-4o-mini` | Model to use |
+| `-m, --model` | [Provider dependent](/cli/providers/) | Exact model ID |
 | `-p, --provider` | `openai` | Provider |
 | `-n, --name` | `task-agent` | Agent name (single-agent mode) |
 | `-s, --strategy` | | `supervisor`, `dynamic` or `round-robin`; switches to swarm mode |
-| `--api-key` | | API key override |
 | `--no-tui` | | Skips the "TUI not available" note; `run` is always plain text |
 
 Output is the result, then `Duration: ...ms | Tokens: ...`. A failed task prints the error and exits with code 1. Each `run` registers a new agent (or swarm) in the daemon; it is not removed afterwards.
@@ -173,7 +172,7 @@ Output is the result, then `Duration: ...ms | Tokens: ...`. A failed task prints
 animaos chat -m claude-sonnet-4-5 -p anthropic
 ```
 
-Creates a daemon agent and opens a REPL with a `you >` prompt. Type `exit` (or an empty line) to quit. Options: `-p, --provider` (default `openai`), `-m, --model` (default `gpt-4o-mini`), `-n, --name` (default `task-agent`) and `--api-key`. Each message is a blocking `agents.run()` call, and the agent stays registered after you exit.
+Creates a daemon agent and opens a REPL with a `you >` prompt. Type `exit` (or an empty line) to quit. Options: `-p, --provider` (default `openai`), `-m, --model` ([provider defaults](/cli/providers/)), and `-n, --name` (default `task-agent`). Each message is a blocking `agents.run()` call, and the agent stays registered after you exit.
 
 ### `animaos agents`
 
@@ -202,7 +201,7 @@ animaos assistant chat -n assistant --user-name "Sam"
 | Variable | Description |
 |----------|-------------|
 | `ANIMA_DAEMON_URL` | Daemon base URL for every daemon-backed command. Default `http://127.0.0.1:8080`; an installed `anima` program serves on `http://127.0.0.1:8787` |
-| Provider key and base-URL variables | Used to detect and forward credentials. See [Providers & Environment](/cli/providers/) |
+| Provider key and base-URL variables | Set these on the daemon. See [Providers & Environment](/cli/providers/) |
 | `ANIMAOS_USER_ID`, `ANIMAOS_USER_NAME` | Defaults for `assistant chat` |
 
 The daemon has its own settings (port, workspace root, persistence) that the CLI does not read; see the [daemon README](https://github.com/G9000/animaos/blob/main/hosts/rust-daemon/README.md#environment-variables).

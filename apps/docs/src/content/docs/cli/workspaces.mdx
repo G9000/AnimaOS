@@ -111,14 +111,14 @@ animaos launch -s round-robin "Draft and review the intro"    # take turns inste
 animaos launch --max-parallel 2 "Split the research"          # supervisor: two members at once
 ```
 
-See the [CLI overview](/cli/#animaos-launch) for flags (`-d, --dir`, `--api-key`, `--no-tui`, `--lead`, `-s, --strategy`, `--max-parallel`).
+See the [CLI overview](/cli/#animaos-launch) for flags (`-d, --dir`, `--no-tui`, `--lead`, `-s, --strategy`, `--max-parallel`).
 
 How launch forms the temporary agency:
 
 - `--lead` names the agent that coordinates this launch (default: the first agent in `anima.yaml`); every other agent joins as a member. The lead has no special standing outside this launch.
 - `-s, --strategy` picks how the team works: `supervisor` (default; the lead hands out work), `dynamic` (the lead picks who speaks next) or `round-robin` (members take turns).
 - Each agent's model is its own `model`, otherwise the workspace `model`; its provider is its own `provider`, otherwise the workspace `provider`.
-- `--api-key` applies to the workspace provider only. Provider credentials are otherwise taken from your environment.
+- Each agent uses its selected provider’s daemon connection. Check the available connections with `animaos models`.
 - The team is formed on the first task and reused for the session. After an error, or after you save an agent in the TUI, the next task forms a fresh one. Saving in the TUI writes the agent back to `anima.yaml`; the team itself is never saved.
 
 <Aside type="tip">

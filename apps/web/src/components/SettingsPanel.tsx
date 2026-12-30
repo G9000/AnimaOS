@@ -1,5 +1,5 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   POLICY_CLASSES,
   type ApprovalPolicy,
@@ -21,12 +21,21 @@ import {
 import { ownerNameFromSystem, systemWithOwnerName } from '../lib/owner-name';
 import type { AgentDetail } from '../lib/types';
 import {
-  MODEL_SUGGESTIONS,
+  isMockProvider,
   type AgentUpdateInput,
   type DaemonProvider,
 } from '../lib/daemon-api';
 import { AlertIcon } from './icons';
 import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
+import { useProviderCatalog } from '../hooks/useProviderCatalog';
+import {
+  connectionLabel,
+  initialModelId,
+  prioritizeProviders,
+  providerName,
+} from '../lib/model-catalog';
+import { CatalogModelSelect } from './models/CatalogModelSelect';
+import { ProviderDetails } from './models/ProviderDetails';
 import { ChatGptConnection } from './ChatGptConnection';
 import { ChatGptModelSelect } from './ChatGptModelSelect';
 import { AgentFilesPanel } from './AgentFilesPanel';
@@ -53,6 +62,7 @@ import {
   groupToolNames,
 } from './settings/CustomPermissions';
 import { DelegationSettings } from './models/DelegationSettings';
+import { AddKeyForm } from './models/AddKeyForm';
 import { ProviderKeys } from './models/ProviderKeys';
 import { SideModel } from './models/SideModel';
 import { OrbStyleDialog } from './OrbStyleDialog';
@@ -177,11 +187,6 @@ export function SettingsPanel({
   refreshProviders?: () => void | Promise<void>;
   sections?: readonly SettingsPanelSection[];
 }) {
-  const seedModel = useMemo(() => {
-    if (agent.provider === 'chatgpt') return agent.model;
-    const options = MODEL_SUGGESTIONS[agent.provider] ?? [];
-    return options.includes(agent.model) ? agent.model : '__custom__';
-  }, [agent.provider, agent.model]);
   const agentToolsKey = JSON.stringify([...agent.toolNames].sort());
   // A legacy agent's tool names never imply consent to a named mode.
   const savedMode = agent.permissionMode ?? null;
@@ -195,10 +200,8 @@ export function SettingsPanel({
     ownerNameFromSystem(agent.system),
   );
   const [provider, setProvider] = useState(agent.provider);
-  const [model, setModel] = useState(seedModel);
-  const [customModel, setCustomModel] = useState(
-    seedModel === '__custom__' ? agent.model : '',
-  );
+  const [model, setModel] = useState(agent.model);
+  const [customModel, setCustomModel] = useState('');
   const [modelScope, setModelScope] = useState({ revision: 0, pending: false });
   const [permissionMode, setPermissionMode] = useState<PermissionMode | null>(
     savedMode,
@@ -216,6 +219,21 @@ export function SettingsPanel({
   const resetErrorRef = useRef<HTMLDivElement>(null);
   const controlsDisabled = saving || resetting;
   const shows = (section: SettingsPanelSection) => sections.includes(section);
+  const [modelOpen, setModelOpen] = useState(false);
+  const [keyRevision, setKeyRevision] = useState(0);
+  const catalog = useProviderCatalog(
+    providers,
+    shows('model') &&
+      (modelOpen || sections.length === 1) &&
+      !(provider === 'chatgpt' && modelScope.pending),
+    agent.id,
+  );
+  const listed = prioritizeProviders(catalog.providers ?? []);
+  const selected = listed.find((item) => item.id === provider);
+  const providerChanged = async () => {
+    if (refreshProviders) await refreshProviders();
+    else await catalog.reload();
+  };
   // Re-seed after an accepted agent update or a main-agent transition. Tool
   // order alone is not a config change and must not clobber an in-progress draft.
   useResetOnChange(
@@ -231,18 +249,13 @@ export function SettingsPanel({
       agent.permissionMode,
     ],
     () => {
-      const options = MODEL_SUGGESTIONS[agent.provider] ?? [];
-      const seeded =
-        agent.provider === 'chatgpt' || options.includes(agent.model)
-          ? agent.model
-          : '__custom__';
       setName(agent.name);
       setBio(agent.bio ?? '');
       setShowInMainChat(agent.showInMainChat ?? true);
       setOwnerName(ownerNameFromSystem(agent.system));
       setProvider(agent.provider);
-      setModel(seeded);
-      setCustomModel(seeded === '__custom__' ? agent.model : '');
+      setModel(agent.model);
+      setCustomModel('');
       setPermissionMode(savedMode);
       setCustomTools(agent.toolNames);
       setDraftPolicy({});
@@ -614,23 +627,17 @@ export function SettingsPanel({
             <SettingsMore
               title="Main model"
               part="primary"
+              onOpenChange={setModelOpen}
               value={
                 <span data-testid="main-model">
                   {[
-                    (model === '__custom__' ? customModel : model).trim() ||
-                      agent.model ||
-                      'No model chosen',
-                    provider === 'chatgpt'
-                      ? 'ChatGPT plan'
-                      : (providers?.find((p) => p.id === provider)?.label ??
-                        provider),
-                    ...(providers
-                      ? [
-                          providers.find((p) => p.id === provider)?.configured
-                            ? 'ready'
-                            : 'not connected',
-                        ]
-                      : []),
+                    resolvedModel || 'No model chosen',
+                    providerName(provider, selected?.label),
+                    connectionLabel(
+                      provider,
+                      selected?.catalog?.state,
+                      selected?.configured,
+                    ),
                   ].join(' · ')}
                 </span>
               }
@@ -645,122 +652,141 @@ export function SettingsPanel({
                   aria-label="Provider"
                   value={provider}
                   disabled={controlsDisabled}
-                  onChange={(e) => {
-                    const next = e.target.value;
+                  onChange={(event) => {
+                    const next = event.target.value;
                     setProvider(next);
-                    const options = MODEL_SUGGESTIONS[next] ?? [];
+                    setCustomModel('');
+                    const saved = listed.find(
+                      (item) => item.id === next,
+                    )?.catalog;
                     setModel(
-                      next === 'chatgpt' ? '' : (options[0] ?? '__custom__'),
+                      next === agent.provider && (saved || next === 'chatgpt')
+                        ? agent.model
+                        : initialModelId(listed, next),
                     );
                   }}
                   className="field"
                 >
-                  {/* Keep the current provider selectable even if the daemon
-              catalog is still loading or lacks it. */}
-                  {(providers ?? [])
-                    .map((p) => p.id)
-                    .concat(
-                      providers?.some((p) => p.id === agent.provider) ||
-                        !agent.provider
-                        ? []
-                        : [agent.provider],
-                    )
-                    .filter((id, i, all) => all.indexOf(id) === i)
-                    .map((id) => (
-                      <option key={id} value={id}>
-                        {id === 'chatgpt'
-                          ? 'ChatGPT plan'
-                          : (providers?.find((p) => p.id === id)?.label ?? id)}
-                      </option>
-                    ))}
+                  {provider && !selected && (
+                    <option value={provider}>{providerName(provider)}</option>
+                  )}
+                  {listed.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {providerName(item.id, item.label)} ·{' '}
+                      {connectionLabel(
+                        item.id,
+                        item.catalog?.state,
+                        item.configured,
+                      )}
+                    </option>
+                  ))}
                 </select>
-                {providers && provider !== 'chatgpt' && (
-                  <p className="settings-field-note">
-                    {providers.find((p) => p.id === provider)?.configured
-                      ? 'Key configured on the server.'
-                      : 'No key configured for this provider on the server.'}
-                  </p>
-                )}
               </div>
+              {modelOpen &&
+                selected &&
+                ((selected.requiresKey &&
+                  selected.catalog?.state === 'not_configured') ||
+                  (selected.catalog?.state === 'auth' &&
+                    !selected.requiresKey &&
+                    provider !== 'chatgpt')) && (
+                  <AddKeyForm
+                    key={provider}
+                    providers={[
+                      {
+                        id: provider,
+                        label: providerName(provider, selected.label),
+                      },
+                    ]}
+                    buttonLabel="Connect with key"
+                    disabled={controlsDisabled}
+                    warnIfNotPersisted
+                    onAdded={async () => {
+                      setKeyRevision((revision) => revision + 1);
+                      await providerChanged();
+                    }}
+                  />
+                )}
               {provider === 'chatgpt' ? (
-                <ChatGptModelSelect
-                  id="settings-chatgpt-model"
-                  scopeKey={JSON.stringify([agent.id, modelScope.revision])}
-                  connectionPending={modelScope.pending}
+                <>
+                  <ChatGptConnection
+                    key={agent.id}
+                    onConnectionChange={providerChanged}
+                    onModelScopeChange={(pending) =>
+                      setModelScope((current) => ({
+                        revision: current.revision + 1,
+                        pending,
+                      }))
+                    }
+                  />
+                  <ChatGptModelSelect
+                    id="settings-chatgpt-model"
+                    scopeKey={JSON.stringify([agent.id, modelScope.revision])}
+                    connectionPending={modelScope.pending}
+                    model={model}
+                    customModel={customModel}
+                    onModelChange={setModel}
+                    onCustomModelChange={setCustomModel}
+                    onRefreshed={catalog.reload}
+                    disabled={controlsDisabled}
+                  />
+                </>
+              ) : (
+                <CatalogModelSelect
+                  catalog={catalog}
+                  provider={provider}
                   model={model}
                   customModel={customModel}
-                  onModelChange={setModel}
+                  onModelChange={(next) => {
+                    if (
+                      next === '__custom__' &&
+                      !customModel &&
+                      model === agent.model &&
+                      provider === agent.provider
+                    ) {
+                      setCustomModel(model);
+                    }
+                    setModel(next);
+                  }}
                   onCustomModelChange={setCustomModel}
                   disabled={controlsDisabled}
                 />
-              ) : (
-                <>
-                  <div>
-                    <label className={labelCls} htmlFor="settings-model-id">
-                      Model
-                    </label>
-                    <select
-                      id="settings-model-id"
-                      aria-label="Model"
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
-                      disabled={controlsDisabled}
-                      className="field"
-                    >
-                      {(MODEL_SUGGESTIONS[provider] ?? []).map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                      <option value="__custom__">custom…</option>
-                    </select>
-                  </div>
-                  {model === '__custom__' && (
-                    <input
-                      aria-label="Custom model"
-                      value={customModel}
-                      onChange={(e) => setCustomModel(e.target.value)}
-                      disabled={controlsDisabled}
-                      placeholder="model id, e.g. llama3.1"
-                      className="field animate-fade-in"
-                    />
-                  )}
-                </>
               )}
-              {provider === 'chatgpt' && (
-                <ChatGptConnection
-                  key={agent.id}
-                  onConnectionChange={refreshProviders}
-                  onModelScopeChange={(pending) =>
-                    setModelScope((current) => ({
-                      revision: current.revision + 1,
-                      pending,
-                    }))
-                  }
-                />
-              )}
+              {modelOpen &&
+                selected &&
+                !isMockProvider(provider) &&
+                !(provider === 'chatgpt' && modelScope.pending) && (
+                  <ProviderDetails
+                    key={agent.id}
+                    provider={selected}
+                    model={resolvedModel}
+                    disabled={controlsDisabled || catalog.busy !== null}
+                    accountRevision={modelScope.revision}
+                    keyScope={providers}
+                  />
+                )}
             </SettingsMore>
             <FallbackModels
               key={'fallbacks:' + agent.id}
               primary={{ provider: agent.provider, model: agent.model }}
               fallbacks={agent.fallbacks ?? []}
-              providers={providers}
+              providers={listed}
               agentName={agent.name}
               disabled={controlsDisabled}
               save={(fallbacks) => saveSettings({ fallbacks })}
             />
-            <SideModel providers={providers} disabled={controlsDisabled} />
+            <SideModel providers={listed} disabled={controlsDisabled} />
             <DelegationSettings
               key={'delegation:' + agent.id}
               primary={{ provider: agent.provider, model: agent.model }}
               policy={agent.delegation}
-              providers={providers}
+              providers={listed}
               disabled={controlsDisabled}
               save={(delegation) => saveSettings({ settings: { delegation } })}
             />
             <ProviderKeys
+              key={keyRevision}
               providers={providers}
-              onChanged={refreshProviders}
+              onChanged={providerChanged}
               disabled={controlsDisabled}
             />
             <SettingsMore

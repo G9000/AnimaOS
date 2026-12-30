@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::contracts::{
-    ErrorBody, PricingEnvelope, PricingOverrideBody, PricingPutRequest, UsageRecordResponse,
-    UsageRecordsEnvelope, UsageSummaryResponse, UsageTotalsResponse,
+    ErrorBody, PricingEnvelope, PricingOverrideBody, PricingPutRequest, SessionUsageResponse,
+    UsageRecordResponse, UsageRecordsEnvelope, UsageSummaryResponse,
 };
 use super::http::{json_response, request_query};
 use super::jobs::{authorize, body, no_store};
@@ -563,7 +563,7 @@ pub(super) async fn session_totals(
     state: &AppState,
     agent_id: &str,
     session_id: &str,
-) -> Option<UsageTotalsResponse> {
+) -> Option<SessionUsageResponse> {
     let summary = summarize(
         &*store(state).await,
         SummaryQuery {
@@ -571,11 +571,11 @@ pub(super) async fn session_totals(
             to_ms: now_millis().saturating_add(1),
             agent_id: Some(agent_id.to_string()),
             session_id: Some(session_id.to_string()),
-            group_by: None,
+            group_by: Some(GroupBy::Source),
             tz_offset_minutes: 0,
         },
     )
     .await
     .ok()?;
-    (!summary.truncated).then(|| UsageTotalsResponse::from(&summary.totals))
+    (!summary.truncated).then(|| SessionUsageResponse::from(&summary))
 }

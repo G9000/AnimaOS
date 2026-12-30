@@ -13,6 +13,7 @@ import {
 import {
   DETERMINISTIC_PROVIDER,
   PROVIDER_HELP_TEXT,
+  defaultModel,
   REMOTE_PROVIDER_IDS,
   hasProviderApiKey,
   normalizeProvider,
@@ -25,7 +26,7 @@ export type CreateKind = 'agent';
 export interface CreateOptions {
   kind?: string;
   provider?: string;
-  model: string;
+  model?: string;
   description?: string;
   apiKey?: string;
   system?: string;
@@ -42,7 +43,6 @@ interface WrittenWorkspace {
   agentCount: number;
 }
 
-const DEFAULT_CREATE_MODEL = 'gpt-4o-mini';
 
 function cancelAndExit(): never {
   clack.cancel('Cancelled.');
@@ -250,12 +250,12 @@ function logResolvedProvider(provider: string, explicitProvider: string | undefi
 
   if (provider === DETERMINISTIC_PROVIDER) {
     clack.log.info(
-      `No remote provider credentials were found; using ${DETERMINISTIC_PROVIDER} local scaffolding.`
+      `No API key detected in this shell. Creating an offline ${DETERMINISTIC_PROVIDER} workspace.`
     );
     return;
   }
 
-  clack.log.info(`Using configured provider "${provider}".`);
+  clack.log.info(`Detected "${provider}" in this shell. Check the daemon connection with animaos models.`);
 }
 
 async function runCreateAgent(nameArg: string | undefined, opts: CreateOptions) {
@@ -281,17 +281,27 @@ async function runCreateAgent(nameArg: string | undefined, opts: CreateOptions) 
     !hasProviderApiKey(provider, opts.apiKey)
   ) {
     clack.log.warn(
-      `Provider "${provider}" is not configured yet. The workspace was still created; launch will need ${
+      `Before launching, check the "${provider}" connection with animaos models. Connect in Settings or configure ${
         providerKeyEnvNames(provider).join(', ') || 'provider credentials'
-      } or --api-key.`
+      } in the daemon environment.`
     );
   }
 
+  const selectedModel = opts.model?.trim() || defaultModel(provider);
+  if (!selectedModel && !process.stdin.isTTY) {
+    clack.log.error(`Choose a model with --model for ${provider}. Check the available IDs with animaos models ${provider}.`);
+    process.exitCode = 1;
+    return;
+  }
+  const model = selectedModel || await promptRequiredText({
+    message: `Which model should ${provider} use?`,
+    placeholder: 'Exact model ID from animaos models ' + provider,
+  });
   const config = buildSingleAgentConfig({
     name,
     description,
     provider,
-    model: opts.model,
+    model,
     system: opts.system,
   });
   const workspace = writeWorkspace(config, config.agents);
@@ -326,9 +336,9 @@ export const createCommand = new Command('create')
   .argument('[name]', 'Agent name')
   .option('--kind <kind>', 'What to create: agent')
   .option('-p, --provider <provider>', PROVIDER_HELP_TEXT)
-  .option('-m, --model <model>', 'Model to use', DEFAULT_CREATE_MODEL)
+  .option('-m, --model <model>', 'Model ID to record in the workspace')
   .option('-d, --description <description>', 'Agent description')
-  .option('--api-key <key>', 'API key')
+  .option('--api-key <key>', 'Detection only. Does not connect the daemon.')
   .option('--system <prompt>', 'System prompt')
   .action(
     (kindOrName: string | undefined, nameArg: string | undefined, opts: CreateOptions) =>

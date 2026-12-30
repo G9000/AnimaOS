@@ -44,7 +44,7 @@ import {
 import {
   extractResultText,
   getErrorMessage,
-  resolveDaemonModelSettings,
+  requireDaemonCredentials,
   toRuntimeTaskResult,
 } from './utils.js';
 
@@ -498,13 +498,12 @@ function daemonToolsForAgent(agent: AgentDefinition): ResolvedDaemonTools {
 function createDaemonSwarmSession(
   client: LaunchDaemonClient,
   agency: AgencyConfig,
-  opts: Pick<LaunchOptions, 'apiKey'>,
   onAfterCreate?: (swarm: DaemonSwarmSnapshot) => Promise<void>,
 ): {
   getSwarm: () => Promise<DaemonSwarmSnapshot>;
   invalidate: () => void;
 } {
-  let { swarmConfig, warnings } = buildDaemonSwarmConfig(agency, opts);
+  let { swarmConfig, warnings } = buildDaemonSwarmConfig(agency);
   reportDaemonToolWarnings(warnings);
   let swarmPromise: Promise<DaemonSwarmSnapshot> | undefined;
 
@@ -528,7 +527,7 @@ function createDaemonSwarmSession(
       return swarmPromise;
     },
     invalidate() {
-      ({ swarmConfig, warnings } = buildDaemonSwarmConfig(agency, opts));
+      ({ swarmConfig, warnings } = buildDaemonSwarmConfig(agency));
       reportDaemonToolWarnings(warnings);
       swarmPromise = undefined;
     },
@@ -625,7 +624,6 @@ function agentDefToDaemonConfig(
   agent: AgentDefinition,
   defaultModel: string,
   provider: string,
-  settings?: AgentConfig['settings'],
 ): { config: DaemonAgentConfig; warnings: string[] } {
   const { descriptors, unsupportedToolNames } = daemonToolsForAgent(agent);
 
@@ -643,7 +641,6 @@ function agentDefToDaemonConfig(
       system: agent.system,
       tools: descriptors,
       plugins: [DAEMON_MEMORY_PLUGIN],
-      settings,
     },
     warnings:
       unsupportedToolNames.length > 0
@@ -660,24 +657,13 @@ function saveWorkspace(dir: string, agency: AgencyConfig) {
   );
 }
 
-function buildDaemonSwarmConfig(
-  agency: AgencyConfig,
-  opts: Pick<LaunchOptions, 'apiKey'>,
-): { swarmConfig: DaemonSwarmConfig; warnings: string[] } {
+function buildDaemonSwarmConfig(agency: AgencyConfig): {
+  swarmConfig: DaemonSwarmConfig;
+  warnings: string[];
+} {
   const configureAgent = (agent: AgentDefinition) => {
     const provider = agent.provider?.trim() || agency.provider;
-    // A single flag key belongs to the agency provider. Other providers use
-    // their own environment settings or credentials stored by the daemon.
-    const apiKey =
-      provider.trim().toLowerCase() === agency.provider.trim().toLowerCase()
-        ? opts.apiKey
-        : undefined;
-    return agentDefToDaemonConfig(
-      agent,
-      agency.model,
-      provider,
-      resolveDaemonModelSettings(provider, apiKey),
-    );
+    return agentDefToDaemonConfig(agent, agency.model, provider);
   };
   const manager = configureAgent(agency.lead);
   const workers = agency.members.map(configureAgent);
@@ -828,7 +814,6 @@ async function executeDaemonLaunchCommand(
     const swarmSession = createDaemonSwarmSession(
       client,
       agency,
-      opts,
       async (swarm) => {
         const result = await applySeedMemories(client, swarm, seeds);
         reportSeedResult(result);
@@ -996,7 +981,6 @@ async function executeDaemonTuiLaunchCommand(
     const swarmSession = createDaemonSwarmSession(
       client,
       agency,
-      opts,
       async (swarm) => {
         const result = await applySeedMemories(client, swarm, seeds);
         reportSeedResult(result);
@@ -1169,6 +1153,7 @@ export async function executeLaunchCommand(
 
   let agency: AgencyConfig;
   try {
+    requireDaemonCredentials(opts.apiKey);
     agency = formAgency(loadWorkspace(opts.dir), {
       lead: opts.lead,
       strategy: opts.strategy,
@@ -1197,7 +1182,10 @@ export const launchCommand = new Command('launch')
     'The task to execute (omit to open interactive TUI session)',
   )
   .option('-d, --dir <dir>', 'Directory containing anima.yaml', '.')
-  .option('--api-key <key>', 'API key override')
+  .option(
+    '--api-key <key>',
+    'Unsupported for daemon runs. Connect the provider in Settings.',
+  )
   .option('--no-tui', 'Disable TUI, use plain text output')
   .option(
     '--lead <name>',

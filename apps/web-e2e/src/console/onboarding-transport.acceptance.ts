@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import type { AgentSnapshot } from '@animaos/sdk';
 import { expect, test } from '@playwright/test';
 import { consoleLaunchUrl } from '../../../../tools/workspace-dev/src/owner-console';
+import { openRow } from './fixtures/journeys';
 import { staticAsset } from './fixtures/static';
 
 const LOOPBACK = '127.0.0.1';
@@ -65,11 +66,27 @@ test('first-run recovery completes one real daemon run and persists its reply', 
   const keyFile = join(profile, 'owner-token');
 
   let providerReady = false;
+  let modelLists = 0;
   let keyRefused = true;
   const providerRequests: Array<
     'refused' | 'test' | 'greeting' | 'turn' | 'title' | 'unexpected'
   > = [];
   const provider = createServer(async (req, res) => {
+    if (
+      req.method === 'GET' &&
+      req.url === '/v1/models' &&
+      req.headers.authorization === `Bearer ${providerKey}` &&
+      providerReady
+    ) {
+      modelLists += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          data: [{ id: MODEL }, { id: 'text-embedding-fixture' }],
+        }),
+      );
+      return;
+    }
     if (
       req.method !== 'POST' ||
       req.url !== '/v1/chat/completions' ||
@@ -141,6 +158,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
             : (['turn', REPLY] as const);
       providerRequests.push(kind);
       const frame = JSON.stringify({
+        usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
         choices: [
           {
             index: 0,
@@ -149,7 +167,11 @@ test('first-run recovery completes one real daemon run and persists its reply', 
           },
         ],
       });
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'x-ratelimit-limit-tokens': '20000',
+        'x-ratelimit-remaining-tokens': '19986',
+      });
       res.end(`data: ${frame}\n\ndata: [DONE]\n\n`);
     } catch {
       providerRequests.push('unexpected');
@@ -383,7 +405,15 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     providerReady = true;
     providerCatalogUnavailable = false;
     await retryProviders.click();
-    await page.getByLabel('Model', { exact: true }).selectOption('__custom__');
+    const model = page.getByLabel('Model', { exact: true });
+    await expect(page.getByLabel('Custom model')).toBeVisible();
+    expect(modelLists).toBe(0);
+    await page.getByRole('button', { name: 'Refresh models' }).click();
+    await expect(model).toHaveValue(MODEL);
+    await expect(model.getByRole('option')).toHaveCount(2);
+    expect(modelLists).toBe(1);
+    expect(providerRequests).toEqual([]);
+    await model.selectOption('__custom__');
     await page.getByLabel('Custom model').fill(MODEL);
     await page.getByRole('button', { name: 'Create workspace' }).click();
     const refusal = page.getByRole('alert');
@@ -429,6 +459,13 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     const reply = page.getByText(REPLY, { exact: true });
     await expect(reply).toHaveCount(1);
     await expect(reply).toBeVisible();
+    const usage = page.getByRole('button', { name: /Token usage.*OpenAI/ });
+    const details = page.getByRole('region', { name: 'Token usage details' });
+    await usage.click();
+    await expect(details).toContainText('Next reply · OpenAI · ' + MODEL);
+    await expect(details).toContainText('19,986 of 20,000 tokens left');
+    await expect(details).toContainText('Total tokens');
+    await usage.click();
     // Windows process.kill('SIGTERM') can terminate the daemon before its history flush.
     const shutdown = await fetch(
       new URL('/api/system/shutdown', daemonOrigin),
@@ -501,7 +538,13 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await expect(reply).toHaveCount(1);
     await expect(reply).toBeVisible();
 
+    await usage.click();
+    await expect(details).toContainText('Total tokens');
+    await expect(details).not.toContainText('19,986');
+    expect(modelLists).toBe(1);
+
     await page.goto(`${consoleOrigin}/#/approvals`);
+    await openRow(page, 'Permission mode');
     const choices = page.getByRole('radiogroup', { name: 'Permission mode' });
     await expect(
       choices.getByRole('radio', { name: /^Operate/ }),
@@ -537,6 +580,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
         mode,
       );
       await page.reload();
+      await openRow(page, 'Permission mode');
       await expect(option).toBeChecked();
       if (mode === 'custom') await expect(blocked).toBeChecked();
     }

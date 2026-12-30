@@ -72,6 +72,8 @@ export interface LocalProviderServer {
   label: string;
   /** False unless the server answered with its model list. */
   running: boolean;
+  /** The server answered but rejected the listing credentials. */
+  needsKey?: boolean;
   /** Models that can chat; pass one to a provider test. */
   models: string[];
 }

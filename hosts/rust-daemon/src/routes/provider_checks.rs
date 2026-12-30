@@ -1,5 +1,5 @@
 //! Whether a provider really answers, and which local model servers are up.
-//! Both routes require the local owner and answer `Cache-Control: no-store`.
+//! These routes require the local owner and answer `Cache-Control: no-store`.
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -10,7 +10,9 @@ use super::http::json_response;
 use super::jobs::{authorize, body, no_store};
 use super::sessions::rejected;
 use super::{ApiError, AppState};
+use crate::provider_check::catalog::{Discovery, ModelCatalog, ProviderCatalog};
 use crate::provider_check::{CheckContext, ProviderChecks, MAX_MODEL_CHARS};
+use crate::runtime_model::canonical_provider;
 
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -43,7 +45,10 @@ pub(super) async fn test_provider(
         return rejected(ApiError::bad_request_static("that provider is not known"));
     };
     let model = input.model.trim();
-    if model.is_empty() || model.chars().count() > MAX_MODEL_CHARS {
+    if model.is_empty()
+        || model.chars().count() > MAX_MODEL_CHARS
+        || model.chars().any(char::is_control)
+    {
         return rejected(ApiError::bad_request_static(
             "model must contain 1 to 200 characters",
         ));
@@ -70,6 +75,69 @@ pub(super) async fn test_provider(
             message: failure.map(|failure| failure.message),
         },
     ))
+}
+
+#[utoipa::path(get, path = "/api/providers/catalog", tag = "providers",
+    responses(
+        (status = 200, description = "Local server discovery, cached hosted listings and reported rate limits", body = ModelCatalog),
+        (status = 403, description = "Local owner required", body = ErrorBody)
+    ))]
+pub(super) async fn catalog(State(state): State<AppState>, request: Request) -> Response {
+    if let Err(response) = authorize(&state, &request, true) {
+        return response;
+    }
+    let (checks, keys, auth) = {
+        let guard = state.daemon.read().await;
+        (
+            guard.provider_checks.clone(),
+            guard.provider_keys.clone(),
+            guard.chatgpt_auth.clone(),
+        )
+    };
+    let catalog = checks.catalog(&keys, &auth).await;
+    no_store(json_response(StatusCode::OK, &catalog))
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+struct RefreshCatalogRequest {}
+
+#[utoipa::path(post, path = "/api/providers/{provider}/catalog/refresh", tag = "providers",
+    params(("provider" = String, Path, description = "Local or API-key provider. ChatGPT uses its own account-scoped refresh.")),
+    request_body = RefreshCatalogRequest,
+    responses(
+        (status = 200, description = "Result of a model listing without generation", body = ProviderCatalog),
+        (status = 400, description = "Unknown provider or unexpected input", body = ErrorBody),
+        (status = 403, description = "Local owner required", body = ErrorBody)
+    ))]
+pub(super) async fn refresh_catalog(
+    State(state): State<AppState>,
+    Path(provider): Path<String>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    if let Err(response) = body::<RefreshCatalogRequest>(&state, request).await {
+        return response;
+    }
+    let id = canonical_provider(&provider);
+    let Some(definition) = anima_model_adapters::provider_definitions()
+        .iter()
+        .find(|def| def.id == id)
+    else {
+        return rejected(ApiError::bad_request_static(
+            "Choose a local or API-key provider",
+        ));
+    };
+    let (checks, keys) = {
+        let guard = state.daemon.read().await;
+        (guard.provider_checks.clone(), guard.provider_keys.clone())
+    };
+    let row = checks
+        .provider_catalog(definition, &keys, Discovery::Refresh)
+        .await;
+    no_store(json_response(StatusCode::OK, &row))
 }
 
 #[utoipa::path(get, path = "/api/providers/local", tag = "providers",

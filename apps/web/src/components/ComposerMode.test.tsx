@@ -12,6 +12,72 @@ const model = (overrides = {}) => ({
 });
 
 describe('ComposerMode', () => {
+  it('keeps identical served IDs distinct and can release an override', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    const onInherit = vi.fn();
+    render(
+      <ComposerMode
+        model={model({
+          onPick,
+          onInherit,
+          connection: 'ready',
+          catalog: [
+            { provider: 'openai', model: 'gpt-4.1', source: 'discovered' },
+            { provider: 'vllm', model: 'gpt-4.1', source: 'discovered' },
+            {
+              provider: 'anthropic',
+              model: 'claude-test',
+              source: 'suggested',
+            },
+          ],
+        })}
+      />,
+    );
+    const open = screen.getByRole('button', { name: /Change how it works/ });
+    await user.click(open);
+    expect(screen.getByText('OpenAI · Connected')).toBeVisible();
+    expect(screen.getByText('vLLM · Running')).toBeVisible();
+    expect(screen.getByText('Anthropic (Claude) · Suggestions')).toBeVisible();
+    expect(
+      screen.getByRole('menuitemradio', { name: 'gpt-4.1' }),
+    ).toBeChecked();
+    const other = screen.getByRole('menuitemradio', { name: 'vLLM · gpt-4.1' });
+    expect(other).not.toBeChecked();
+    await user.click(other);
+    expect(onPick).toHaveBeenCalledWith('gpt-4.1', 'vllm');
+    await user.click(open);
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Use agent default' }),
+    );
+    expect(onInherit).toHaveBeenCalledOnce();
+  });
+
+  it('keeps large lists compact, exposes every model and respects an empty catalog', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    const catalog = Array.from({ length: 50 }, (_, i) => ({
+      model: 'served-' + i,
+      provider: 'vllm',
+      source: 'discovered',
+    }));
+    const view = render(<ComposerMode model={model({ catalog, onPick })} />);
+    const chip = screen.getByRole('button', { name: /Change how it works/ });
+    await user.click(chip);
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(3);
+    await user.click(screen.getByRole('menuitem', { name: /Show 48 more/ }));
+    await user.click(
+      screen.getByRole('menuitemradio', { name: 'vLLM · served-49' }),
+    );
+    expect(onPick).toHaveBeenCalledWith('served-49', 'vllm');
+    view.rerender(
+      <ComposerMode model={model({ catalog: [], connection: 'auth' })} />,
+    );
+    await user.click(chip);
+    expect(screen.getByText('OpenAI · Check API key')).toBeVisible();
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(1);
+  });
+
   it('shows how it works and the model in one chip', () => {
     render(
       <ComposerMode

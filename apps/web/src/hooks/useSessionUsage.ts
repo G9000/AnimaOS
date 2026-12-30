@@ -1,70 +1,79 @@
 import { useEffect, useState } from 'react';
-import type { SessionContextUsage, UsageTotals } from '@animaos/sdk';
+import type { SessionContextUsage, SessionUsage } from '@animaos/sdk';
 
 import { daemon } from '../lib/daemon-api';
+import { useRenderScope } from './useRenderScope';
 
-/** A session's usage totals, read with the session record. The last value
- *  stays while the next read is in flight or fails (the header shows no
- *  error), but never carries over to another session. */
 export function useSessionDetails(
-  target: { agentId: string; sessionId: string } | null,
+  target: {
+    agentId: string;
+    sessionId: string;
+    clearGeneration?: number;
+  } | null,
   refreshKey: number | string,
   enabled = true,
 ): {
-  usage: UsageTotals | null;
+  usage: SessionUsage | null;
   contextUsage: SessionContextUsage | undefined;
   settled: boolean;
+  stale: boolean;
 } {
   const agentId = target?.agentId ?? null;
   const sessionId = target?.sessionId ?? null;
-  const key = agentId && sessionId ? `${agentId}\n${sessionId}` : null;
+  const generation = target?.clearGeneration;
+  const scope = useRenderScope(agentId, sessionId, generation);
+  const request = useRenderScope(scope, refreshKey, enabled);
   const [read, setRead] = useState<{
-    key: string;
-    usage: UsageTotals | null;
+    scope: typeof scope;
+    request: typeof request;
+    failed: boolean;
+    usage: SessionUsage | null;
     contextUsage: SessionContextUsage | undefined;
   } | null>(null);
 
   useEffect(() => {
-    if (!enabled || !agentId || !sessionId || !key) return;
+    if (!enabled || !agentId || !sessionId) return;
     let current = true;
     daemon
       .getSession(agentId, sessionId)
       .then((session) => {
         if (!current) return;
-        const usage = session.usage ?? null;
-        const contextUsage = session.contextUsage;
-        // Nothing new keeps the state, so a quiet header does not render.
-        setRead((previous) =>
-          previous
-            ? previous.key === key &&
-              JSON.stringify(previous.usage) === JSON.stringify(usage) &&
-              JSON.stringify(previous.contextUsage) ===
-                JSON.stringify(contextUsage)
-              ? previous
-              : { key, usage, contextUsage }
-            : { key, usage, contextUsage },
-        );
+        const cleared =
+          generation !== undefined &&
+          session.clearGeneration !== undefined &&
+          session.clearGeneration !== generation;
+        setRead({
+          scope,
+          request,
+          failed: false,
+          usage: cleared ? null : (session.usage ?? null),
+          contextUsage: cleared ? undefined : session.contextUsage,
+        });
       })
       .catch(() => {
         if (!current) return;
-        // Lifetime usage can remain useful, but a failed current read must
-        // not present its previous context measurement as current.
         setRead((previous) => ({
-          key,
-          usage: previous?.key === key ? previous.usage : null,
+          scope,
+          request,
+          failed: true,
+          usage: previous?.scope === scope ? previous.usage : null,
           contextUsage: undefined,
         }));
       });
     return () => {
       current = false;
     };
-  }, [agentId, sessionId, key, refreshKey, enabled]);
+  }, [agentId, sessionId, generation, scope, request, enabled]);
 
-  const current = read?.key === key ? read : null;
+  const current = read?.scope === scope ? read : null;
+  // Totals belong to the chat. A budget estimate also depends on the selected model.
+  const stale =
+    !enabled || !current || current.request !== request || current.failed;
   return {
     usage: current?.usage ?? null,
-    contextUsage: enabled ? current?.contextUsage : undefined,
+    contextUsage: stale ? undefined : current?.contextUsage,
     settled: enabled && current !== null,
+    stale,
   };
 }
 
@@ -72,6 +81,6 @@ export function useSessionDetails(
 export function useSessionUsage(
   target: { agentId: string; sessionId: string } | null,
   refreshKey: number,
-): UsageTotals | null {
+): SessionUsage | null {
   return useSessionDetails(target, refreshKey).usage;
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { REMOTE_PROVIDER_IDS, providerKeyEnvNames } from '../provider-config.js';
+import { REMOTE_PROVIDER_IDS, providerKeyEnvNames, providerRequiresApiKey } from '../provider-config.js';
 import {
   buildSingleAgentConfig,
   getCreateProviderIssue,
@@ -54,6 +54,28 @@ describe('create command flow helpers', () => {
       'Unknown create kind'
     );
     expect(resolveCreateTarget('agent', 'x', 'nope').error).toContain('Unknown create kind');
+  });
+
+  it('recognizes local servers and the daemon ChatGPT connection without guessing a provider', () => {
+    for (const provider of ['ollama', 'vLLM', 'chatgpt']) {
+      expect(getCreateProviderIssue(provider)).toBeUndefined();
+      expect(resolveCreateProvider(provider)).toBe(provider.toLowerCase());
+      expect(providerRequiresApiKey(provider)).toBe(false);
+    }
+    process.env.VLLM_API_KEY = 'local-key';
+    expect(resolveCreateProvider(undefined)).toBe('deterministic');
+  });
+
+  it('keeps common environment aliases for offline scaffolding', () => {
+    for (const [name, provider] of [
+      ['GEMINI_API_KEY', 'google'],
+      ['GROK_API_KEY', 'xai'],
+      ['KIMI_API_KEY', 'moonshot'],
+    ]) {
+      process.env[name] = 'configured';
+      expect(resolveCreateProvider(undefined)).toBe(provider);
+      delete process.env[name];
+    }
   });
 
   it('falls back to deterministic scaffolding when no provider is configured', () => {

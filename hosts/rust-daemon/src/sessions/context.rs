@@ -385,7 +385,12 @@ pub(crate) async fn inspect_session_context(
     };
     let (config, record, history, pruning, memory, file_tokens, file_identity) = {
         let guard = state.read().await;
-        let config = guard.agents.get(agent_id)?.config().clone();
+        let config = crate::chat_models::primary_config(
+            &guard,
+            agent_id,
+            session_id,
+            guard.agents.get(agent_id)?.config(),
+        );
         let record = guard.sessions.get(agent_id, session_id)?.clone();
         let history = guard.model_visible_history(agent_id, record.room_id());
         let pruning = guard.tool_output_pruning(
@@ -464,6 +469,21 @@ pub(crate) async fn inspect_session_context(
                 .is_err()
         {
             project_context = None;
+        }
+    }
+    {
+        let guard = state.read().await;
+        let current = guard.sessions.get(agent_id, session_id)?;
+        if current.clear_generation != record.clear_generation
+            || current.model_preferences.primary != record.model_preferences.primary
+            || crate::chat_models::primary_config(
+                &guard,
+                agent_id,
+                session_id,
+                guard.agents.get(agent_id)?.config(),
+            ) != config
+        {
+            return None;
         }
     }
     let mut inspection = context_inspection(

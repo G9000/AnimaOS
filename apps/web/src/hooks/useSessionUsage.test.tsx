@@ -123,6 +123,32 @@ describe('useSessionUsage', () => {
     expect(result.current.contextUsage?.estimatedTokens).toBe(200);
   });
 
+  it('does not reuse totals from another generation of the same chat', async () => {
+    const previous = sessionFixture('chat:1', {
+      clearGeneration: 2,
+      usage: totalsFixture({ calls: 1, totalTokens: 72 }),
+      contextUsage: {
+        estimatedTokens: 80,
+        budgetTokens: 1000,
+        replyReserveTokens: 200,
+      },
+    });
+    vi.spyOn(daemon, 'getSession')
+      .mockResolvedValueOnce(previous)
+      .mockResolvedValueOnce(previous);
+    const { result, rerender } = renderHook(
+      (clearGeneration) => useSessionDetails({ ...target, clearGeneration }, 0),
+      { initialProps: 2 },
+    );
+    await waitFor(() => expect(result.current.usage?.totalTokens).toBe(72));
+    rerender(3);
+    expect(result.current.usage).toBeNull();
+    expect(result.current.contextUsage).toBeUndefined();
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.usage).toBeNull();
+    expect(result.current.contextUsage).toBeUndefined();
+  });
+
   it('reads the session’s totals', async () => {
     vi.spyOn(daemon, 'getSession').mockResolvedValue(
       sessionFixture('chat:1', { usage: totalsFixture({ calls: 2 }) }),

@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LocalProviderServer } from '@animaos/sdk';
-import {
-  daemon,
-  MODEL_SUGGESTIONS,
-  type DaemonProvider,
-} from '../../lib/daemon-api';
+import { daemon, type DaemonProvider } from '../../lib/daemon-api';
+import { initialModelId } from '../../lib/model-catalog';
+import { useProviderCatalog } from '../../hooks/useProviderCatalog';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 
 export type ModelSource = 'local' | 'chatgpt' | 'key';
@@ -21,12 +19,6 @@ export function errorText(caught: unknown): string {
 /** The catalog label without its note: `Ollama (local)` reads as `Ollama`. */
 export function shortLabel(label: string): string {
   return label.split(' (')[0];
-}
-
-function defaultModel(provider: string): string {
-  return provider === 'chatgpt'
-    ? ''
-    : (MODEL_SUGGESTIONS[provider]?.[0] ?? '__custom__');
 }
 
 /** Which local model servers are up, read again each time the list is shown. */
@@ -79,6 +71,11 @@ export function useModelChoice(
   const [keyRevision, setKeyRevision] = useState(0);
   const [account, setAccount] = useState<string | null>(null);
   const local = useLocalServers(shown && source === 'local');
+  const catalog = useProviderCatalog(
+    providers,
+    shown && source === 'key',
+    'onboarding',
+  );
 
   const keyProviders = (providers ?? [])
     .filter((item) => item.requiresKey)
@@ -110,19 +107,28 @@ export function useModelChoice(
         : source === 'key'
           ? keyProvider
           : '';
-  const pick = picks[provider] ?? { model: defaultModel(provider), custom: '' };
+  const defaultModel =
+    source === 'key' && catalog.busy === ''
+      ? ''
+      : initialModelId(catalog.providers, provider);
+  const pick = picks[provider] ?? { model: defaultModel, custom: '' };
   const model =
     source === 'local'
       ? (localModel?.model ?? '')
       : (pick.model === '__custom__' ? pick.custom : pick.model).trim();
   const listed = providers?.find((item) => item.id === provider);
+  const keyStatus = catalog.providers?.find((item) => item.id === provider)
+    ?.catalog?.state;
+  const configured = !!listed?.configured && keyStatus !== 'not_configured';
   const ready =
     !!model &&
+    (source !== 'key' || catalog.busy === null) &&
+    (source !== 'local' || !local.checking) &&
     (source === 'local'
       ? available.some(
           (item) => item.provider === provider && item.model === model,
         )
-      : !!listed?.configured);
+      : configured);
 
   return {
     source,
@@ -133,7 +139,8 @@ export function useModelChoice(
         listed?.label ??
         provider,
     ),
-    configured: !!listed?.configured,
+    configured,
+    keyNeedsAttention: keyStatus === 'auth',
     /** The model to use, with a custom name filled in. */
     model,
     ready,
@@ -142,13 +149,14 @@ export function useModelChoice(
     identity: JSON.stringify([
       provider,
       model,
-      source === 'key' ? keyRevision : source === 'chatgpt' ? account : null,
+      source === 'chatgpt' ? account : keyRevision,
     ]),
     pick,
     setPick: (next: Partial<typeof pick>) =>
       setPicks((current) => ({ ...current, [provider]: { ...pick, ...next } })),
     chatGpt,
     keyProviders,
+    catalog,
     setKeyProvider,
     keyAdded: () => setKeyRevision((value) => value + 1),
     setAccount,

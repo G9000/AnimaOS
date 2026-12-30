@@ -1,6 +1,6 @@
 import { DaemonHttpError } from './daemon-errors.js';
 import type { DaemonClient } from './client.js';
-import type { UsageTotals } from './usage.js';
+import type { UsageGroup, UsageTotals } from './usage.js';
 import type { UploadedAttachment } from './attachments.js';
 import type { WebSource } from './events.js';
 import type { Run } from './runs.js';
@@ -134,6 +134,11 @@ export interface SessionImportedFrom {
   cwd: string | null;
 }
 
+export interface SessionUsage extends UsageTotals {
+  /** Calls grouped by purpose, including any title or compaction calls. */
+  bySource?: UsageGroup[];
+}
+
 /** A session with the daemon's derived fields (spec §3.2). */
 export interface Session {
   id: string;
@@ -171,7 +176,7 @@ export interface Session {
   importedFrom?: SessionImportedFrom | null;
   match?: SessionMatch;
   /** The session's usage totals; present only on a single-session read. */
-  usage?: UsageTotals | null;
+  usage?: SessionUsage | null;
   /** Only on a single-session read; absent on older daemons. */
   contextUsage?: SessionContextUsage;
 }

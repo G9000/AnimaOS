@@ -1275,7 +1275,7 @@ describe('SessionView', () => {
     expect(saved.agentName).toBeTruthy();
   });
 
-  it('the header shows the session’s usage line and hides it when there are no calls', async () => {
+  it('shows usage once above the composer, including when chat options opens', async () => {
     vi.mocked(daemon.getSession).mockResolvedValue(
       sessionFixture('room-7', {
         usage: totalsFixture({
@@ -1286,9 +1286,64 @@ describe('SessionView', () => {
       }),
     );
     renderView({ session: sessionFixture('room-7') });
-    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
     expect(await screen.findByText('12.3k tokens · $0.04')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
+    expect(screen.getAllByText('12.3k tokens · $0.04')).toHaveLength(1);
     expect(daemon.getSession).toHaveBeenCalledWith('agent-main', 'room-7');
+  });
+
+  it('keeps usage in chat options for read-only sessions', async () => {
+    vi.mocked(daemon.getSession).mockResolvedValue(
+      sessionFixture('job:done', {
+        usage: totalsFixture({
+          calls: 1,
+          totalTokens: 500,
+          costMicros: 10_000,
+        }),
+      }),
+    );
+    renderView({ session: sessionFixture('job:done', { kind: 'job' }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
+    expect(await screen.findByText('500 tokens · $0.01')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Token usage/ })).toBeNull();
+  });
+
+  it('refreshes main chat history on model changes and drops the previous budget immediately', async () => {
+    const session = sessionFixture('chat:main', { mainChat: true });
+    const contextUsage = {
+      estimatedTokens: 200,
+      budgetTokens: 1000,
+      replyReserveTokens: 500,
+    };
+    const usage = totalsFixture({ calls: 2, totalTokens: 450 });
+    const get = vi.mocked(daemon.getSession).mockResolvedValueOnce({
+      ...session,
+      usage,
+      contextUsage,
+    });
+    const view = renderView({ session });
+    const trigger = await screen.findByRole('button', { name: /Token usage/ });
+    expect(trigger).toHaveTextContent('450 tokens');
+    expect(trigger).toHaveTextContent('20% history');
+    get.mockResolvedValueOnce({
+      ...session,
+      usage,
+      contextUsage: { ...contextUsage, budgetTokens: 2000 },
+    });
+    const model = { provider: 'vllm', current: 'local/one', onPick: vi.fn() };
+    view.rerender({ composer: { ...view.composer, model } });
+    expect(trigger).not.toHaveTextContent('20% history');
+    await waitFor(() => expect(trigger).toHaveTextContent('10% history'));
+    get.mockRejectedValueOnce(new Error('read failed'));
+    view.rerender({
+      composer: { ...view.composer, model: { ...model, current: 'local/two' } },
+    });
+    await act(async () => undefined);
+    expect(trigger).toHaveTextContent('Last known · 450 tokens');
+    expect(trigger).not.toHaveTextContent('10% history');
+    expect(get).toHaveBeenCalledTimes(3);
+    view.rerender({ session: { ...session, clearGeneration: 1 } });
+    expect(screen.queryByText(/450 tokens/)).not.toBeInTheDocument();
   });
 
   it('shows no usage line for a session without calls', async () => {

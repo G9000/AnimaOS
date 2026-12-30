@@ -10,6 +10,12 @@ Single-agent `run` and `chat` create an agent in **Operate** mode. It can edit
 files and asks before running local commands or delegating work. Review pending
 requests in the web console for that agent. The terminal waits for your decision.
 
+Run `animaos models` to check provider connections. Use `animaos models vllm`
+to see the exact model IDs or `animaos models anthropic --refresh` for an
+explicit metadata request. The daemon owns provider keys and base URLs.
+Connect in Settings or set the corresponding environment variables on the
+daemon. The CLI rejects one-off `--api-key` overrides on runtime commands.
+
 For daemon owner routes, the CLI reads `ANIMA_LOCAL_ADMIN_TOKEN_FILE` or
 `ANIMA_LOCAL_ADMIN_TOKEN`. On loopback only, it can also discover the dev token
 next to `ANIMAOS_RS_CONTROL_PLANE_FILE` (with `.admin-token` appended), or the

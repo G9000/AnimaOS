@@ -17,6 +17,7 @@ mod kokoro;
 mod models;
 mod ollama;
 mod openai_compatible;
+mod rate_limits;
 mod reasoning;
 mod speech;
 mod stream;
@@ -40,6 +41,7 @@ pub use models::{
     canonical_provider_id, context_window_tokens, estimate_cost_micros, model_info, model_table,
     price_usage, CostEstimate, ModelInfo, ModelPricing, CONTEXT_WINDOW_SETTING, PRICING_TABLE_DATE,
 };
+pub use rate_limits::{RateLimit, RateLimits};
 pub use reasoning::supported_reasoning_efforts;
 pub use speech::OpenAiSpeechAdapter;
 pub use stream::DeterministicModelAdapter;
@@ -65,6 +67,10 @@ pub struct ProviderCredential {
 pub trait KeySource: Send + Sync {
     fn pick(&self, provider: &str) -> Option<(String, String)>;
     fn report(&self, provider: &str, key_id: &str, failure: Option<&ModelFailure>);
+    /// Opt in to observing rate limits on responses for this specific key.
+    fn rate_limits(&self, _provider: &str, _key_id: &str) -> Option<RateLimits> {
+        None
+    }
     /// Whether the source holds any key for `provider`, ready or resting. A
     /// `pick` of `None` for such a provider means every key is resting, not
     /// that the provider has no key.

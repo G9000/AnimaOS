@@ -130,6 +130,20 @@ fn daemon(
     keys: KeyPool,
     timeout: Duration,
 ) -> (axum::Router, Arc<RwLock<DaemonState>>) {
+    daemon_with_budget(
+        providers,
+        keys,
+        timeout,
+        DaemonConfig::default().request_timeout,
+    )
+}
+
+fn daemon_with_budget(
+    providers: &[(&str, String)],
+    keys: KeyPool,
+    timeout: Duration,
+    request_timeout: Duration,
+) -> (axum::Router, Arc<RwLock<DaemonState>>) {
     let mut state = DaemonState::new();
     state.provider_keys = keys;
     state.provider_checks = ProviderChecks::for_test(
@@ -151,9 +165,8 @@ fn daemon(
         timeout,
     );
     let state = Arc::new(RwLock::new(state));
-    // An ordinary request is cut off long before a slow model answers.
     let config = DaemonConfig {
-        request_timeout: Duration::from_millis(100),
+        request_timeout,
         ..DaemonConfig::default()
     };
     (router(state.clone(), config), state)
@@ -177,7 +190,13 @@ async fn a_replying_model_passes_with_one_small_request_and_no_tools() {
     let url = upstream
         .serve(200, reply("OK", "stop"), Duration::from_millis(300))
         .await;
-    let (app, _) = daemon(&[("openai", url)], openai_key(), PATIENT);
+    // An ordinary request is cut off long before a slow model answers.
+    let (app, _) = daemon_with_budget(
+        &[("openai", url)],
+        openai_key(),
+        PATIENT,
+        Duration::from_millis(100),
+    );
 
     let value = test_model(&app, "OpenAI", " gpt-test ").await;
     assert_eq!(value["ok"], true, "{value}");
@@ -341,6 +360,17 @@ async fn a_resting_key_wakes_only_when_it_answers() {
         assert!(before.is_some());
         let (app, _) = daemon(&[("openai", url)], keys.clone(), PATIENT);
 
+        let (_, listing) = send_from(
+            &app,
+            OWNER_ORIGIN,
+            "POST",
+            "/api/providers/openai/catalog/refresh",
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(listing["state"], "resting");
+        assert_eq!(listing["expiresAtMs"], before.unwrap().1);
+        assert_eq!(upstream.calls(), 0);
         let value = test_model(&app, "openai", "gpt-test").await;
         assert_eq!(value["ok"], ok, "{value}");
         assert_eq!(upstream.calls(), 1, "the provider was really asked");
@@ -397,11 +427,418 @@ async fn bad_requests_and_other_callers_reach_no_provider() {
             Some(json!({ "model": "llama" })),
         ),
         ("GET", "/api/providers/local", None),
+        ("GET", "/api/providers/catalog", None),
+        (
+            "POST",
+            "/api/providers/vllm/catalog/refresh",
+            Some(json!({})),
+        ),
     ] {
         let (status, _) = send_from(&app, "https://evil.example", method, uri, body).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
     }
     assert_eq!(upstream.calls(), 0);
+}
+
+fn entry<'a>(catalog: &'a Value, provider: &str) -> &'a Value {
+    catalog["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == provider)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn catalog_discovers_local_models_without_contacting_hosted_providers_or_spending_keys() {
+    let hosted = Upstream::default();
+    let openai = hosted
+        .serve(
+            200,
+            json!({"data":[
+                {"id":"custom/chat-1","context_length":65536},
+                {"id":"custom/chat-1"},{"id":"text-embedding-3-small"},{"id":"whisper-1"},
+                {"id":"bad\nname"},{"id":KEY},{"id":" "},{"id":"__custom__"}
+            ]}),
+            Duration::ZERO,
+        )
+        .await;
+    let vllm = serve(axum::Router::new().route(
+        "/v1/models",
+        axum::routing::get(|| async {
+            axum::Json(json!({"data":[{"id":"Qwen/served","max_model_len":8192}]}))
+        }),
+    ))
+    .await;
+    let keys = openai_key();
+    let before = keys.list(1);
+    let (app, _) = daemon(
+        &[
+            ("ollama", closed().await),
+            ("vllm", vllm),
+            ("openai", openai),
+        ],
+        keys.clone(),
+        PATIENT,
+    );
+    let (status, catalog) =
+        send_from(&app, OWNER_ORIGIN, "GET", "/api/providers/catalog", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(entry(&catalog, "openai")["state"], "configured");
+    assert_eq!(entry(&catalog, "vllm")["state"], "ready");
+    assert_eq!(entry(&catalog, "vllm")["models"][0]["id"], "Qwen/served");
+    assert_eq!(
+        entry(&catalog, "vllm")["models"][0]["contextWindowTokens"],
+        8192
+    );
+    assert!(matches!(
+        entry(&catalog, "ollama")["state"].as_str(),
+        Some("unreachable" | "timeout")
+    ));
+    assert_eq!(entry(&catalog, "chatgpt")["state"], "not_configured");
+    assert_eq!(hosted.calls(), 0);
+    let refresh = "/api/providers/openai/catalog/refresh";
+    let (status, _) = send_from(
+        &app,
+        OWNER_ORIGIN,
+        "POST",
+        refresh,
+        Some(json!({"baseUrl":"http://localhost"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(hosted.calls(), 0);
+    let (status, row) = send_from(&app, OWNER_ORIGIN, "POST", refresh, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(row["state"], "ready");
+    assert_eq!(row["models"].as_array().unwrap().len(), 1);
+    assert_eq!(row["models"][0]["id"], "custom/chat-1");
+    assert_eq!(row["models"][0]["contextWindowTokens"], 65536);
+    assert_eq!(
+        hosted.seen.lock().unwrap()[0],
+        (format!("Bearer {KEY}"), Value::Null)
+    );
+    let (_, catalog) = send_from(&app, OWNER_ORIGIN, "GET", "/api/providers/catalog", None).await;
+    assert_eq!(entry(&catalog, "openai")["models"], row["models"]);
+    assert_eq!(hosted.calls(), 1);
+    assert_eq!(keys.list(1), before);
+    keys.remove(
+        "openai",
+        &before.iter().find(|p| p.id == "openai").unwrap().keys[0].id,
+    )
+    .unwrap();
+    let (_, catalog) = send_from(&app, OWNER_ORIGIN, "GET", "/api/providers/catalog", None).await;
+    assert_eq!(entry(&catalog, "openai")["state"], "not_configured");
+    assert_eq!(entry(&catalog, "openai")["models"], json!([]));
+}
+
+#[tokio::test]
+async fn catalog_distinguishes_rejected_keys_empty_lists_and_malformed_servers() {
+    let upstream = Upstream::default();
+    let auth = upstream
+        .serve(
+            401,
+            json!({"error":format!("UPSTREAM {KEY}")}),
+            Duration::ZERO,
+        )
+        .await;
+    let empty = upstream
+        .serve(200, json!({"data":[]}), Duration::ZERO)
+        .await;
+    let bad = upstream
+        .serve(
+            200,
+            json!({"data":[{"unexpected":"UPSTREAM"}]}),
+            Duration::ZERO,
+        )
+        .await;
+    let (app, _) = daemon(
+        &[("openai", auth), ("vllm", empty), ("ollama", bad)],
+        openai_key(),
+        PATIENT,
+    );
+    let (_, catalog) = send_from(&app, OWNER_ORIGIN, "GET", "/api/providers/catalog", None).await;
+    assert_eq!(entry(&catalog, "vllm")["state"], "empty");
+    assert_eq!(entry(&catalog, "ollama")["state"], "unavailable");
+    let (_, row) = send_from(
+        &app,
+        OWNER_ORIGIN,
+        "POST",
+        "/api/providers/openai/catalog/refresh",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(row["state"], "auth");
+    assert_eq!(row["models"], json!([]));
+}
+
+#[tokio::test]
+async fn catalog_reports_protected_local_servers_during_setup() {
+    let upstream = Upstream::default();
+    let (app, _) = daemon(
+        &[
+            (
+                "vllm",
+                upstream
+                    .serve(401, json!({"error":"UPSTREAM"}), Duration::ZERO)
+                    .await,
+            ),
+            (
+                "ollama",
+                upstream
+                    .serve(200, json!({"models":[]}), Duration::ZERO)
+                    .await,
+            ),
+        ],
+        no_keys(),
+        PATIENT,
+    );
+    let (_, listing) = send_from(&app, OWNER_ORIGIN, "GET", "/api/providers/local", None).await;
+    let protected = listing["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == "vllm")
+        .unwrap();
+    assert_eq!(protected["running"], false);
+    assert_eq!(protected["needsKey"], true);
+}
+
+#[tokio::test]
+async fn catalog_checks_native_credentials_and_paths_without_query_secrets() {
+    let server = axum::Router::new()
+        .route("/v1/models", axum::routing::get(|headers: axum::http::HeaderMap, uri: axum::http::Uri| async move {
+            assert_eq!(headers["x-api-key"], KEY);
+            assert_eq!(headers["anthropic-version"], "2023-06-01");
+            assert!(!headers.contains_key("authorization"));
+            assert_eq!(uri.query(), Some("limit=1000"));
+            axum::Json(json!({"data":[{"id":"claude-owner","max_input_tokens":120000}]}))
+        }))
+        .route("/v1beta/models", axum::routing::get(|headers: axum::http::HeaderMap, uri: axum::http::Uri| async move {
+            assert_eq!(headers["x-goog-api-key"], KEY);
+            assert!(!headers.contains_key("authorization"));
+            assert_eq!(uri.query(), Some("pageSize=1000"));
+            axum::Json(json!({"models":[
+                {"name":"models/gemini-owner","inputTokenLimit":32768,"supportedGenerationMethods":["generateContent"]},
+                {"name":"models/embed","supportedGenerationMethods":["embedContent"]}
+            ]}))
+        }));
+    let base = serve(server).await.trim_end_matches("/v1").to_string();
+    let keys = no_keys();
+    for provider in ["google", "anthropic"] {
+        keys.add(provider, None, KEY.into(), 1).unwrap();
+    }
+    let (app, _) = daemon(
+        &[("google", base.clone()), ("anthropic", base)],
+        keys,
+        PATIENT,
+    );
+    for (id, model, window) in [
+        ("google", "gemini-owner", 32768),
+        ("anthropic", "claude-owner", 120000),
+    ] {
+        let path = format!("/api/providers/{id}/catalog/refresh");
+        let (status, row) = send_from(&app, OWNER_ORIGIN, "POST", &path, Some(json!({}))).await;
+        assert_eq!(status, StatusCode::OK, "{row}");
+        assert_eq!(row["state"], "ready", "{row}");
+        assert_eq!(row["models"].as_array().unwrap().len(), 1);
+        assert_eq!(row["models"][0]["id"], model);
+        assert_eq!(row["models"][0]["contextWindowTokens"], window);
+    }
+}
+
+#[tokio::test]
+async fn catalog_forgets_a_hosted_account_removed_during_local_discovery() {
+    let keys = no_keys();
+    let key = keys.add("openai", None, KEY.into(), 1).unwrap();
+    let upstream = Upstream::default();
+    let openai = upstream
+        .serve(
+            200,
+            json!({"data":[{"id":"old-account-model"}]}),
+            Duration::ZERO,
+        )
+        .await;
+    let server = axum::Router::new().fallback({
+        let keys = keys.clone();
+        move || async move {
+            keys.remove("openai", &key.id).unwrap();
+            axum::Json(json!({"data":[{"id":"local"}]}))
+        }
+    });
+    let (app, _) = daemon(
+        &[
+            ("ollama", closed().await),
+            ("vllm", serve(server).await),
+            ("openai", openai),
+        ],
+        keys,
+        PATIENT,
+    );
+    let (_, row) = send_from(
+        &app,
+        OWNER_ORIGIN,
+        "POST",
+        "/api/providers/openai/catalog/refresh",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(row["state"], "ready");
+    let (status, catalog) =
+        send_from(&app, OWNER_ORIGIN, "GET", "/api/providers/catalog", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(entry(&catalog, "vllm")["state"], "ready");
+    assert_eq!(entry(&catalog, "openai")["state"], "not_configured");
+    assert!(!catalog.to_string().contains("old-account-model"));
+    assert_eq!(upstream.calls(), 1);
+}
+
+#[tokio::test]
+async fn catalog_drops_a_late_response_from_a_removed_key() {
+    let received = Arc::new(tokio::sync::Notify::new());
+    let resume = Arc::new(tokio::sync::Notify::new());
+    let upstream = axum::Router::new().fallback({
+        let received = received.clone();
+        let resume = resume.clone();
+        move || async move {
+            received.notify_one();
+            resume.notified().await;
+            axum::Json(json!({"data":[{"id":"old-account-model"}]}))
+        }
+    });
+    let keys = no_keys();
+    let first = keys.add("openai", None, KEY.into(), 1).unwrap();
+    let (app, _) = daemon(&[("openai", serve(upstream).await)], keys.clone(), PATIENT);
+    let changing = async {
+        tokio::time::timeout(Duration::from_secs(3), received.notified())
+            .await
+            .unwrap();
+        keys.remove("openai", &first.id).unwrap();
+        keys.add("openai", None, "different".into(), 2).unwrap();
+        resume.notify_one();
+    };
+    let ((), (status, row)) = tokio::join!(
+        changing,
+        send_from(
+            &app,
+            OWNER_ORIGIN,
+            "POST",
+            "/api/providers/openai/catalog/refresh",
+            Some(json!({}))
+        ),
+    );
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(row["state"], "unavailable");
+    assert_eq!(row["models"], json!([]));
+}
+
+#[tokio::test]
+async fn catalog_protected_vllm_is_selectable_for_one_chat_and_can_be_cleared() {
+    use crate::sessions::{SessionKind, SessionOrigin, SessionRecord, TitleSource};
+
+    let upstream = Upstream::default();
+    let server = upstream
+        .serve(
+            200,
+            json!({"data":[{"id":"owner/alias","max_model_len":8192}]}),
+            Duration::ZERO,
+        )
+        .await;
+    let empty =
+        serve(axum::Router::new().fallback(|| async { axum::Json(json!({"models":[]})) })).await;
+    let keys = no_keys();
+    keys.add("vllm", None, KEY.into(), 1).unwrap();
+    let before = keys.list(1);
+    let (app, state) = daemon(
+        &[("vllm", server), ("ollama", empty)],
+        keys.clone(),
+        PATIENT,
+    );
+    let agent = {
+        let mut daemon = state.write().await;
+        let id = daemon
+            .create_agent(test_config("companion"))
+            .unwrap()
+            .state
+            .id;
+        daemon.sessions.insert(SessionRecord::new(
+            &id,
+            "chat:pick",
+            SessionKind::Chat,
+            SessionOrigin::Web,
+            "Pick".into(),
+            TitleSource::FirstMessage,
+            1,
+        ));
+        id
+    };
+    let path = format!("/api/agents/{agent}/sessions/chat:pick/model-preferences");
+    let (status, view) = send_from(&app, OWNER_ORIGIN, "GET", &path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(view["primaryConnection"], "not_configured");
+    assert!(
+        view["availableModels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["provider"] == "vllm"
+                && row["model"] == "owner/alias"
+                && row["source"] == "discovered"
+                && row["contextWindowTokens"] == 8192),
+        "{view}"
+    );
+    let pick = json!({"primary":{"mode":"override","provider":"vllm","model":"owner/alias"},"clearGeneration":0});
+    let (status, changed) = send_from(&app, OWNER_ORIGIN, "PATCH", &path, Some(pick)).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["primary"]["provider"], "vllm");
+    assert_eq!(changed["primaryConnection"], "ready");
+    assert!(changed["primaryConnectionExpiresAtMs"].is_u64());
+    assert_eq!(changed["primaryLimits"], json!([]));
+    {
+        let guard = state.read().await;
+        let source = guard.agents[&agent].config();
+        let actual = crate::chat_models::primary_config(&guard, &agent, "chat:pick", source);
+        assert_eq!(
+            anima_model_adapters::context_window_tokens(&actual),
+            Some(8192)
+        );
+        let mut tighter = source.clone();
+        tighter
+            .settings
+            .get_or_insert_with(Default::default)
+            .additional
+            .insert(
+                anima_model_adapters::CONTEXT_WINDOW_SETTING.into(),
+                anima_core::DataValue::Number(4096.0),
+            );
+        let capped = crate::chat_models::primary_config(&guard, &agent, "chat:pick", &tighter);
+        assert_eq!(
+            anima_model_adapters::context_window_tokens(&capped),
+            Some(4096)
+        );
+        assert_eq!(source.provider.as_deref(), Some("openai"));
+    }
+    let (status, body) = send_from(
+        &app,
+        OWNER_ORIGIN,
+        "GET",
+        &format!("/api/agents/{agent}/sessions/chat%3Apick"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // 60% of 8,192 is 4,915. The reply reserve is capped at half of that.
+    assert_eq!(
+        body["session"]["contextUsage"]["budgetTokens"], 2458,
+        "{body}"
+    );
+    let inherit = json!({"primary":{"mode":"inherit"},"clearGeneration":0});
+    let (status, restored) = send_from(&app, OWNER_ORIGIN, "PATCH", &path, Some(inherit)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(restored["primary"], view["primary"]);
+    assert_eq!(keys.list(1), before);
+    assert_eq!(upstream.calls(), 1, "chat reads reuse fresh local metadata");
+    assert_eq!(upstream.seen.lock().unwrap()[0].0, format!("Bearer {KEY}"));
 }
 
 #[tokio::test]

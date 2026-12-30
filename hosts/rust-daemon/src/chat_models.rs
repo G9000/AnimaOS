@@ -3,6 +3,7 @@ use anima_core::{AgentConfig, DataValue};
 use serde::{Deserialize, Serialize};
 
 use crate::app::SharedDaemonState;
+use crate::provider_check::catalog::{CatalogState, Discovery};
 use crate::{routes::ApiError, runtime_model::canonical_provider, state::DaemonState};
 
 const EFFORT_KEY: &str = "reasoningEffort";
@@ -114,6 +115,27 @@ pub(crate) fn primary_config(
         .apply(&mut config);
         // A session override names the model chosen for this chat. The inherited
         // chain remains available but effort is validated per physical attempt.
+    }
+    if config
+        .provider
+        .as_deref()
+        .is_some_and(|id| canonical_provider(id) == "vllm")
+    {
+        if let Some(window) = state
+            .provider_checks
+            .vllm_window(&state.provider_keys, &config.model)
+        {
+            let window = anima_model_adapters::context_window_tokens(&config)
+                .map_or(window, |limit| limit.min(window));
+            config
+                .settings
+                .get_or_insert_with(Default::default)
+                .additional
+                .insert(
+                    anima_model_adapters::CONTEXT_WINDOW_SETTING.into(),
+                    DataValue::Number(f64::from(window)),
+                );
+        }
     }
     config
 }
@@ -237,7 +259,10 @@ pub(crate) fn resolve_reviewer(
 pub(crate) struct ModelOption {
     #[serde(flatten)]
     choice: ResolvedModel,
-    reasoning_efforts: Vec<String>,
+    reasoning_efforts: &'static [&'static str],
+    context_window_tokens: Option<u32>,
+    source: &'static str,
+    expires_at_ms: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -248,6 +273,10 @@ pub(crate) struct PreferencesView {
     pub(crate) reviewer: Option<ResolvedModel>,
     pub(crate) reviewer_unavailable_reason: Option<String>,
     available_models: Vec<ModelOption>,
+    primary_connection: Option<CatalogState>,
+    primary_connection_expires_at_ms: Option<u64>,
+    primary_limits: Vec<crate::runtime_model::UsageLimit>,
+    primary_reasoning_efforts: &'static [&'static str],
     applies_to: &'static str,
     clear_generation: u64,
 }
@@ -260,13 +289,27 @@ pub(crate) async fn provider_available(state: &SharedDaemonState, provider: &str
         drop(guard);
         return auth.status().await.is_ok_and(|status| status.connected);
     }
-    crate::runtime_model::provider_summaries_with_pool(&guard.provider_keys)
+    let Some(definition) = anima_model_adapters::provider_definitions()
         .iter()
-        .any(|entry| {
-            entry.id == provider
-                && entry.configured
-                && !crate::runtime_model::is_mock_provider(&provider)
-        })
+        .find(|def| def.id == provider)
+    else {
+        return false;
+    };
+    let keys = guard.provider_keys.clone();
+    let checks = guard.provider_checks.clone();
+    drop(guard);
+    let row = checks
+        .provider_catalog(definition, &keys, Discovery::Local)
+        .await;
+    if definition.requires_key {
+        // Some compatible providers allow generation but do not implement listing.
+        !matches!(
+            row.state,
+            CatalogState::NotConfigured | CatalogState::Resting
+        )
+    } else {
+        row.state == CatalogState::Ready
+    }
 }
 
 pub(crate) async fn view(
@@ -274,7 +317,7 @@ pub(crate) async fn view(
     agent: &str,
     session: &str,
 ) -> Result<PreferencesView, ApiError> {
-    let (preferences, primary, candidate, summaries, auth, clear_generation) = {
+    let (preferences, primary, candidate, checks, keys, auth, clear_generation) = {
         let guard = state.read().await;
         let record = guard
             .sessions
@@ -286,46 +329,39 @@ pub(crate) async fn view(
             record.model_preferences.clone(),
             primary.clone(),
             resolve_reviewer(&guard, &record.model_preferences, &primary),
-            crate::runtime_model::provider_summaries_with_pool(&guard.provider_keys),
+            guard.provider_checks.clone(),
+            guard.provider_keys.clone(),
             guard.chatgpt_auth.clone(),
             record.clear_generation,
         )
     };
+    let catalog = checks.catalog(&keys, &auth).await;
+    let current = catalog
+        .providers
+        .iter()
+        .find(|row| row.id == primary.provider);
+    let primary_connection = current.map(|row| row.state);
+    let primary_connection_expires_at_ms = current.and_then(|row| row.expires_at_ms);
+    let primary_limits = current.map(|row| row.limits.clone()).unwrap_or_default();
     let mut available_models = Vec::new();
-    for entry in anima_model_adapters::model_table() {
-        if summaries.iter().any(|provider| {
-            provider.id == entry.provider
-                && provider.configured
-                && !crate::runtime_model::is_mock_provider(provider.id)
-        }) {
+    for row in catalog.providers {
+        let (source, models) = match row.state {
+            CatalogState::Ready => ("discovered", row.models),
+            CatalogState::Configured => ("suggested", row.suggestions),
+            _ => continue,
+        };
+        for model in models {
             available_models.push(ModelOption {
                 choice: ResolvedModel {
-                    provider: entry.provider.into(),
-                    model: entry.model_prefix.into(),
+                    provider: row.id.into(),
+                    model: model.id,
                     reasoning_effort: None,
                 },
-                reasoning_efforts: reasoning_efforts(entry.provider, entry.model_prefix)
-                    .iter()
-                    .map(|value| (*value).to_string())
-                    .collect(),
+                source,
+                expires_at_ms: row.expires_at_ms,
+                reasoning_efforts: model.reasoning_efforts,
+                context_window_tokens: model.context_window_tokens,
             });
-        }
-    }
-    if auth.status().await.is_ok_and(|status| status.connected) {
-        if let Ok(catalog) = auth.models().await {
-            for model in catalog.models {
-                available_models.push(ModelOption {
-                    reasoning_efforts: reasoning_efforts("chatgpt", &model.id)
-                        .iter()
-                        .map(|value| (*value).to_string())
-                        .collect(),
-                    choice: ResolvedModel {
-                        provider: "chatgpt".into(),
-                        model: model.id,
-                        reasoning_effort: None,
-                    },
-                });
-            }
         }
     }
     let (reviewer, reviewer_unavailable_reason) = match candidate {
@@ -338,10 +374,14 @@ pub(crate) async fn view(
     };
     Ok(PreferencesView {
         preferences,
+        primary_reasoning_efforts: reasoning_efforts(&primary.provider, &primary.model),
         primary,
         reviewer,
         reviewer_unavailable_reason,
         available_models,
+        primary_connection,
+        primary_connection_expires_at_ms,
+        primary_limits,
         applies_to: "next_turn",
         clear_generation,
     })

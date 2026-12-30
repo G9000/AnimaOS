@@ -14,6 +14,36 @@ use std::{collections::BTreeMap, future::Future, sync::Arc, time::Duration};
 use crate::model::DeterministicModelAdapter;
 use anima_core::execution_limits::ModelCallContext;
 
+/// Only the numerical rate-limit observations are exposed to the owner.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UsageLimit {
+    pub observed_at_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resets_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub used_percent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_minutes: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remaining_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_tokens: Option<u64>,
+}
+
+impl From<anima_model_adapters::RateLimit> for UsageLimit {
+    fn from(limit: anima_model_adapters::RateLimit) -> Self {
+        Self {
+            observed_at_ms: limit.observed_at_ms,
+            resets_at_ms: limit.resets_at_ms,
+            used_percent: limit.used_percent,
+            window_minutes: limit.window_minutes,
+            remaining_tokens: limit.remaining_tokens,
+            limit_tokens: limit.limit_tokens,
+        }
+    }
+}
+
 fn first_env_value(names: &[&str]) -> Option<String> {
     names.iter().find_map(|name| {
         std::env::var(name)
@@ -448,6 +478,14 @@ pub(crate) struct RuntimeModelAdapter {
 }
 
 impl RuntimeModelAdapter {
+    async fn subscription(&self) -> Result<anima_model_adapters::ChatGptResponsesAdapter, String> {
+        let (token, account, limits) = self.chatgpt_auth.usable_credential().await?;
+        Ok(self
+            .chatgpt_transport
+            .with_credentials(token, account)?
+            .with_rate_limits(limits))
+    }
+
     #[cfg(test)]
     pub(crate) fn from_env(chatgpt_auth: crate::chatgpt_auth::ChatGptAuth) -> Self {
         Self {
@@ -555,11 +593,9 @@ impl ModelAdapter for RuntimeModelAdapter {
                         .await
                 }
                 "chatgpt" => {
-                    let (token, account) = context
-                        .bounded(self.chatgpt_auth.usable_credential())
-                        .await?;
-                    self.chatgpt_transport
-                        .with_credentials(token, account)?
+                    context
+                        .bounded(self.subscription())
+                        .await?
                         .generate_controlled(config, request, context)
                         .await
                 }
@@ -608,11 +644,9 @@ impl ModelAdapter for RuntimeModelAdapter {
                         .await
                 }
                 "chatgpt" => {
-                    let (token, account) = context
-                        .bounded(self.chatgpt_auth.usable_credential())
-                        .await?;
-                    self.chatgpt_transport
-                        .with_credentials(token, account)?
+                    context
+                        .bounded(self.subscription())
+                        .await?
                         .stream_controlled(config, request, sink, context)
                         .await
                 }
@@ -670,9 +704,8 @@ impl ModelAdapter for RuntimeModelAdapter {
                         .await
                 }
                 "chatgpt" => {
-                    let (access_token, account_id) = self.chatgpt_auth.usable_credential().await?;
-                    self.chatgpt_transport
-                        .with_credentials(access_token, account_id)?
+                    self.subscription()
+                        .await?
                         .generate_with_usage(config, request)
                         .await
                 }
@@ -703,9 +736,8 @@ impl ModelAdapter for RuntimeModelAdapter {
                         .await
                 }
                 "chatgpt" => {
-                    let (access_token, account_id) = self.chatgpt_auth.usable_credential().await?;
-                    self.chatgpt_transport
-                        .with_credentials(access_token, account_id)?
+                    self.subscription()
+                        .await?
                         .stream(config, request, sink)
                         .await
                 }

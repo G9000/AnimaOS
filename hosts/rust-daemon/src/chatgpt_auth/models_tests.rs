@@ -367,7 +367,7 @@ async fn m49_chatgpt_models_token_refresh_binds_the_written_manifest_and_preserv
         .await
         .unwrap()
         .is_some());
-    let (token, account) = service.usable_credential().await.unwrap();
+    let (token, account, _) = service.usable_credential().await.unwrap();
     assert!(
         token == "secret-token-account-a" && account == "account-a",
         "inference retains its exact token/account tuple"
@@ -833,7 +833,7 @@ async fn m49_chatgpt_models_load_pairs_credentials_with_the_manifest_actually_re
         manifest.generation == a.generation && loaded.account_id == "account-a",
         "immutable chunks retain their original manifest association"
     );
-    let context = AuthorizedModels::new(0, manifest, loaded);
+    let context = AuthorizedModels::new(0, manifest, loaded, Default::default());
     assert!(
         service
             .begin_models(&context.stamp)
