@@ -25,6 +25,15 @@ test('release jobs build only after the source preflight and keep credentials ou
   expect(index).toBeLessThan(
     steps.findIndex((step) => step.run?.includes('dist build')),
   );
+  const smoke = steps.findIndex((step) =>
+    step.run?.includes('test_macos_signing_smoke'),
+  );
+  expect(smoke).toBeGreaterThan(index);
+  expect(smoke).toBeLessThan(
+    steps.findIndex((step) => step.run?.includes('bun install')),
+  );
+  expect(steps[smoke].if).toBe("runner.os == 'macOS'");
+  expect(steps[smoke]['continue-on-error']).toBeUndefined();
   for (const step of setup) {
     expect(steps).toContainEqual(step);
     expect(step.env).toEqual({ GH_TOKEN: '' });
