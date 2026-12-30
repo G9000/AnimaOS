@@ -150,6 +150,27 @@ describe('automatic owner console', () => {
     expect(log).toHaveBeenCalledWith(expect.stringMatching(/last build.*Rust changes/i));
   });
 
+  it('opens promptly when a warm daemon starts between one-second polls', async () => {
+    vi.useFakeTimers();
+    let listening = false;
+    const finishServices = holdServicesOpen();
+    vi.stubGlobal('fetch', async () => {
+      if (!listening) throw new Error('ECONNREFUSED');
+      return new Response(null, { status: 200 });
+    });
+    const running = run([]);
+    try {
+      await vi.advanceTimersByTimeAsync(1_010);
+      expect(dependencies.browser).not.toHaveBeenCalled();
+      listening = true;
+      await vi.advanceTimersByTimeAsync(250);
+      expect(dependencies.browser).toHaveBeenCalledOnce();
+    } finally {
+      finishServices();
+      await running;
+    }
+  });
+
   it('waits on the daemon directly during a long build before probing Vite', async () => {
     vi.useFakeTimers();
     const daemon = 'http://127.0.0.1:8080/api/health';
@@ -164,10 +185,13 @@ describe('automatic owner console', () => {
     });
     const running = run([]);
     try {
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const initialProbes = requests.length;
+      expect(initialProbes).toBeLessThanOrEqual(2 + 5_000 / 250);
+      await vi.advanceTimersByTimeAsync(55_000);
       expect(dependencies.processes).toHaveBeenCalledOnce();
       expect(requests).not.toContain(proxy);
-      expect(requests.length).toBeLessThanOrEqual(62); // Initial reuse check plus one probe per second.
+      expect(requests.length - initialProbes).toBeLessThanOrEqual(55);
       expect(log).toHaveBeenCalledWith(expect.stringMatching(/daemon.*30s/i));
       expect(dependencies.browser).not.toHaveBeenCalled();
       listening = true;

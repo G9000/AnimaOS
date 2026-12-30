@@ -240,7 +240,8 @@ async function announceWhenReady(
         signal.removeEventListener('abort', finish);
         resolve();
       };
-      const timer = setTimeout(finish, daemonReady ? 250 : 1_000);
+      const warmStart = now - started < 5_000;
+      const timer = setTimeout(finish, daemonReady || warmStart ? 250 : 1_000);
       signal.addEventListener('abort', finish, { once: true });
       if (signal.aborted) finish();
     });

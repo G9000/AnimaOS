@@ -19,6 +19,7 @@ import {
   resolveRustCacheBudgetBytes,
   withRustCacheLease,
   type RustCacheDependencies,
+  type RustCacheProcess,
   type RustCacheScope,
 } from './rust-cache-maintenance.js';
 import { measureRustCacheBytes } from './rust-cache.js';
@@ -195,6 +196,27 @@ describe('bounded Rust cache lifecycle', () => {
     });
     expect(cleaned.map((scope) => scope.targetDir)).toEqual([join(root, 'target', 'cargo', 'validation')]);
     expect(await readFile(join(main, 'debug', 'deps', 'fresh.rlib'))).toHaveLength(5);
+  });
+
+  it.each([
+    { release: 5, reclaimed: 'release' },
+    { release: 1, reclaimed: 'debug' },
+  ])('reclaims only $reclaimed for a two-byte excess with $release bytes of release output', async ({ release, reclaimed }) => {
+    const root = await fixture();
+    const main = await output(root, '', 7);
+    await output(root, '', release, 'release');
+    const validation = await output(root, 'validation', 32 - 7 - release);
+    const cleaned: RustCacheScope[] = [];
+    await withRustCacheLease({
+      workspaceRoot: root,
+      targetDir: validation,
+      budgetBytes: 32,
+      dependencies: dependencies(cleaned),
+    }, async () => {
+      await writeFile(join(validation, 'debug', 'deps', 'tests.rlib'), Buffer.alloc(2));
+    });
+    expect(cleaned.map(scope => scope.outputDir)).toEqual([join(main, reclaimed)]);
+    expect(await measureRustCacheBytes(main)).toBeLessThanOrEqual(32);
   });
 
   it('fails clearly when fresh protected output alone exceeds budget and releases the lease', async () => {
@@ -394,6 +416,33 @@ describe('bounded Rust cache lifecycle', () => {
     expect(isRustCacheScopeBusy({ targetDir: cache, outputDir: join(cache, 'debug'), profile: 'dev' }, cache, processes)).toBe(true);
     expect(isRustCacheScopeBusy({ targetDir: join(cache, 'validation'), outputDir: join(cache, 'validation') }, cache, processes)).toBe(false);
     expect(isRustCacheScopeBusy({ targetDir: join(cache, 'validation'), outputDir: join(cache, 'validation') }, cache, [...processes, { pid: 4, parentPid: 0, name: 'rustc.exe', executable: resolve('tools', 'rustc.exe'), command: 'rustc --crate-name fixture' }])).toBe(true);
+  });
+
+  it('does not block startup cleanup for a running Cargo example in another project', () => {
+    const cache = resolve('workspace', 'target', 'cargo');
+    const validation = join(cache, 'validation');
+    const scope = { targetDir: validation, outputDir: validation };
+    const shim = {
+      pid: 1, parentPid: 0, name: 'cargo.exe', executable: resolve('tools', 'cargo.exe'),
+      command: 'cargo run --locked --example demo',
+    };
+    const cargo = {
+      ...shim, pid: 2, parentPid: 1,
+      command: '"path with spaces/cargo.exe" run --locked --example demo',
+    };
+    const demo = {
+      pid: 3, parentPid: 2, name: 'demo.exe', command: 'demo.exe',
+      executable: resolve('other', 'target', 'debug', 'examples', 'demo.exe'),
+    };
+    const busy = (...processes: RustCacheProcess[]) => isRustCacheScopeBusy(scope, cache, processes);
+    const buildScript = resolve('other', 'target', 'debug', 'build', 'demo', 'build-script-build.exe');
+
+    expect(busy(shim, cargo, demo)).toBe(false);
+    expect(busy(shim, cargo)).toBe(true);
+    expect(busy(shim, cargo, { ...demo, executable: '' })).toBe(true);
+    expect(busy(shim, cargo, { ...demo, executable: join(validation, 'debug', 'examples', 'demo.exe') })).toBe(true);
+    expect(busy(shim, cargo, { ...demo, executable: buildScript })).toBe(true);
+    expect(busy(shim, { ...cargo, command: 'cargo test -- run' }, demo)).toBe(true);
   });
 
   it('aborts a timed-out cleaner and reports the cache budget failure', async () => {
