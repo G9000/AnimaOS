@@ -5,7 +5,9 @@ import hashlib
 import json
 import os
 import secrets
+import shlex
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -28,31 +30,50 @@ def security(command, *args):
     result = subprocess.run(["/usr/bin/security", command, *args], capture_output=True)
     if result.returncode:
         raise ValueError(f"security {command} failed")
+    return result.stdout
+
+
+def signing_identity(keychain, identity):
+    pem = security("find-certificate", "-c", identity, "-p", keychain)
+    leaf = ssl.PEM_cert_to_DER_cert(pem.decode("ascii").strip())
+    if hashlib.sha256(leaf).hexdigest() != CERTIFICATE_SHA256:
+        raise ValueError("Unexpected imported macOS signing certificate")
+    # codesign uses a SHA-1 selector. Only the SHA-256 pin above establishes trust.
+    selector = hashlib.sha1(leaf, usedforsecurity=False).hexdigest().upper()
+    identities = security("find-identity", "-p", "codesigning", keychain)
+    if selector.encode("ascii") not in identities.upper().split():
+        raise ValueError("The pinned certificate has no matching signing identity in the temporary keychain")
+    return selector
 
 
 def sign(binary):
     certificate = base64.b64decode(os.environ.pop("CODESIGN_CERTIFICATE"), validate=True)
     password = os.environ.pop("CODESIGN_CERTIFICATE_PASSWORD")
-    identity = os.environ.pop("CODESIGN_IDENTITY")
+    identity = os.environ.pop("CODESIGN_IDENTITY").strip()
     if not certificate or not password or not identity:
         raise ValueError("Missing macOS signing credentials")
     with tempfile.TemporaryDirectory() as folder:
         bundle = Path(folder) / "identity.p12"
-        keychain = Path(folder) / "signing.keychain-db"
+        keychain = Path(folder).resolve() / "signing.keychain-db"
         unlock = secrets.token_urlsafe(32)
         bundle.write_bytes(certificate)
+        original = shlex.split(security("list-keychains", "-d", "user").decode("utf-8"))
         security("create-keychain", "-p", unlock, keychain)
         try:
             security("unlock-keychain", "-p", unlock, keychain)
-            security("import", bundle, "-k", keychain, "-P", password, "-T", "/usr/bin/codesign")
+            security("import", bundle, "-f", "pkcs12", "-k", keychain, "-P", password, "-T", "/usr/bin/codesign")
             bundle.unlink()
             security("set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", unlock, keychain)
+            security("list-keychains", "-d", "user", "-s", keychain)
+            selector = signing_identity(keychain, identity)
             subprocess.run([
-                "/usr/bin/codesign", "--force", "--keychain", keychain,
-                "--sign", identity, "--timestamp=none", binary,
+                "/usr/bin/codesign", "--force", "--sign", selector, "--timestamp=none", binary,
             ], check=True)
         finally:
-            security("delete-keychain", keychain)
+            try:
+                security("list-keychains", "-d", "user", "-s", *original)
+            finally:
+                security("delete-keychain", keychain)
 
 
 def verify(binary):

@@ -5,7 +5,9 @@ import hashlib
 import io
 import json
 import os
+import plistlib
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -14,7 +16,7 @@ import tomllib
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import preflight
 import sign_macos
@@ -120,6 +122,84 @@ class PreflightTests(unittest.TestCase):
             run.return_value.returncode = 1
             with self.assertRaisesRegex(ValueError, "^security import failed$"):
                 sign_macos.security("import", "-P", "never print a password")
+
+    def test_macos_signing_pins_the_identity_and_restores_the_keychain_search_list(self):
+        cert = b"fixture certificate"
+        selector = hashlib.sha1(cert, usedforsecurity=False).hexdigest().upper()
+        credentials = {
+            "CODESIGN_CERTIFICATE": encoded(b"test bundle"),
+            "CODESIGN_CERTIFICATE_PASSWORD": "test password",
+            "CODESIGN_IDENTITY": "Fixture",
+        }
+        original = b'    "/Users/test/Login Keychain"\n    "/Library/Keychains/System.keychain"\n'
+        for outcome in ("success", "wrong certificate", "missing key", "signing error"):
+            with (
+                self.subTest(outcome=outcome),
+                patch.dict(os.environ, credentials),
+                patch.object(sign_macos, "security") as security,
+                patch("subprocess.run") as run,
+                patch.object(sign_macos, "CERTIFICATE_SHA256", hashlib.sha256(cert).hexdigest()),
+            ):
+                leaf = b"other" if outcome == "wrong certificate" else cert
+                responses = {
+                    "list-keychains": original,
+                    "find-certificate": ssl.DER_cert_to_PEM_cert(leaf).encode("ascii"),
+                    "find-identity": b"" if outcome == "missing key" else f'1) {selector} "Fixture"'.encode(),
+                }
+                security.side_effect = lambda command, *args: responses.get(command, b"")
+                if outcome == "signing error":
+                    run.side_effect = subprocess.CalledProcessError(1, "codesign")
+                if outcome == "success":
+                    sign_macos.sign(self.mac)
+                else:
+                    with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                        sign_macos.sign(self.mac)
+                actions = security.call_args_list
+                self.assertEqual(actions[0], call("list-keychains", "-d", "user"))
+                keychain = actions[1].args[-1]
+                self.assertIn(call("list-keychains", "-d", "user", "-s", keychain), actions)
+                self.assertEqual(actions[-2:], [
+                    call("list-keychains", "-d", "user", "-s", "/Users/test/Login Keychain",
+                         "/Library/Keychains/System.keychain"),
+                    call("delete-keychain", keychain),
+                ])
+                if outcome in ("wrong certificate", "missing key"):
+                    run.assert_not_called()
+                else:
+                    args = run.call_args.args[0]
+                    self.assertEqual(args[args.index("--sign") + 1], selector)
+
+    @unittest.skipUnless(sys.platform == "darwin" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted",
+                         "Run the disposable keychain check on a hosted macOS runner")
+    def test_macos_signing_smoke(self):
+        def execute(*args, data=None):
+            return subprocess.run(args, cwd=self.assets, input=data, stdout=subprocess.PIPE, check=True).stdout
+
+        name = "AnimaOS disposable signing fixture"
+        (self.assets / "cert.cnf").write_text(
+            f"[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\nCN={name}\n"
+            "[ext]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+            "extendedKeyUsage=critical,codeSigning\n", "ascii"
+        )
+        execute("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "1",
+                "-config", "cert.cnf", "-keyout", "fixture.key", "-out", "fixture.pem")
+        leaf = execute("openssl", "x509", "-in", "fixture.pem", "-outform", "DER")
+        bundle = execute("openssl", "pkcs12", "-export", "-inkey", "fixture.key", "-in", "fixture.pem",
+                         "-name", name, "-keypbe", "PBE-SHA1-3DES", "-certpbe", "PBE-SHA1-3DES",
+                         "-macalg", "sha1", "-passout", "stdin", data=b"fixture-only\n")
+        (self.assets / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": sign_macos.IDENTIFIER}))
+        execute("clang", "-x", "c", "-", "-Wl,-sectcreate,__TEXT,__info_plist,Info.plist", "-o", "fixture",
+                data=b"int main(void) {return 0;}\n")
+        original = sign_macos.security("list-keychains", "-d", "user")
+        binary = self.assets.resolve() / "fixture"
+        with (
+            patch.dict(os.environ, CODESIGN_CERTIFICATE=encoded(bundle), CODESIGN_IDENTITY=name,
+                       CODESIGN_CERTIFICATE_PASSWORD="fixture-only"),
+            patch.object(sign_macos, "CERTIFICATE_SHA256", hashlib.sha256(leaf).hexdigest()),
+        ):
+            sign_macos.sign(binary)
+            sign_macos.verify(binary)
+        self.assertEqual(sign_macos.security("list-keychains", "-d", "user"), original)
 
     def test_public_key_envelope(self):
         comment = "untrusted comment: fixture\n"
