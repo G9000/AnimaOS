@@ -228,32 +228,6 @@ fn rows(suite: &RegressionSuite, report: &RegressionReport, variant: TraceVarian
     json!(tasks)
 }
 
-fn feedback() -> Value {
-    let positives = [
-        "Correction: subtract positive refunds from sales on every reconciliation.",
-        "You added refunds again. Deduct them from sales.",
-    ];
-    let negatives = [
-        "This export looks fine.",
-        "Just for this request, use a list instead of a chart.",
-        "The feed timed out. Retry when it comes back.",
-        "You picked the inventory guide. Open the ledger exporter.",
-        "Sort these notes before we meet next time.",
-    ];
-    let hits = |items: &[&str]| {
-        items
-            .iter()
-            .filter(|s| crate::learning::baseline_correction_signal(s))
-            .count()
-    };
-    json!({
-        "fixtureDigest": digest(&(positives, negatives)),
-        "detectorDigest": digest(&include_str!("../../learning/skill_evidence.rs").replace("\r\n", "\n")),
-        "detectedCorrections": {"count": hits(&positives), "denominator": positives.len()},
-        "falseAlarms": {"count": hits(&negatives), "denominator": negatives.len()},
-    })
-}
-
 #[tokio::test]
 #[ignore = "explicit offline baseline using isolated saved tasks"]
 async fn record_skill_baseline() {
@@ -305,7 +279,7 @@ async fn record_skill_baseline() {
         }
     }
     let result = json!({
-        "feedback": feedback(), "runs": runs,
+        "runs": runs,
         "controlDigest": digest(&(include_str!("skill_baseline.rs").replace("\r\n", "\n"),
             include_str!("skill_baseline/control.rs").replace("\r\n", "\n"),
             include_str!("skill_baseline/fixtures.rs").replace("\r\n", "\n"))),

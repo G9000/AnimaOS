@@ -2169,7 +2169,7 @@ fn recall_uses_active_temporal_fact_evidence() {
 }
 
 #[test]
-fn recall_temporal_fact_accepts_custom_intent_terms() {
+fn recall_finds_a_facts_evidence_from_its_subject_however_the_question_is_asked() {
     let mut manager = MemoryManager::new();
     let evidence = add_memory(
         &mut manager,
@@ -2186,22 +2186,30 @@ fn recall_temporal_fact_accepts_custom_intent_terms() {
         }))
         .expect("temporal fact should add");
 
-    let results = manager.recall(
-        "Leo bebida",
-        MemoryRecallOptions {
-            lexical_limit: Some(0),
-            recent_limit: Some(0),
-            relationship_limit: Some(0),
-            temporal_limit: Some(5),
-            temporal_intent_terms: vec!["bebida".into()],
-            limit: Some(3),
-            ..MemoryRecallOptions::default()
-        },
-    );
-
-    assert_eq!(results.len(), 1);
-    assert_eq!(results[0].memory.id, evidence.id);
-    assert!(results[0].temporal_score > 0.8);
+    for (question, found) in [
+        ("¿Qué bebida pide Leo?", true),
+        ("Leoは何を飲みますか", true),
+        ("Apa minuman Leo sekarang?", true),
+        ("What is his favorite drink now?", true),
+        ("Which status is current?", false),
+    ] {
+        let results = manager.recall(
+            question,
+            MemoryRecallOptions {
+                lexical_limit: Some(0),
+                recent_limit: Some(0),
+                relationship_limit: Some(0),
+                temporal_limit: Some(5),
+                limit: Some(3),
+                ..MemoryRecallOptions::default()
+            },
+        );
+        assert_eq!(results.len(), usize::from(found), "{question}");
+        if found {
+            assert_eq!(results[0].memory.id, evidence.id);
+            assert!(results[0].temporal_score > 0.8);
+        }
+    }
 }
 
 #[test]

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkFeedback, summarize } from './score.mjs';
+import { summarize } from './score.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -55,16 +55,13 @@ const lines = run.stdout
   .split(/\r?\n/)
   .filter((line) => line.startsWith(marker));
 assert.equal(lines.length, 1);
-const { runs, controlDigest, feedback } = JSON.parse(
-  lines[0].slice(marker.length),
-);
+const { runs, controlDigest } = JSON.parse(lines[0].slice(marker.length));
 assert.equal(
   version('git', 'rev-parse', 'HEAD'),
   sourceCommit,
   'changed revision',
 );
 assert.match(controlDigest, /^[a-f0-9]{64}$/);
-checkFeedback(feedback);
 const result = summarize(protocol, runs);
 const { original, repair, replay, lostEffect } =
   result.models['synthetic-reconcile-v1'];
@@ -98,7 +95,6 @@ const report = {
   observedOwnerCorrections: null,
   toolPolicy: 'filesAndMockEffects',
   protocol,
-  feedback,
   controlDigest,
   scorerDigest,
   environment: {

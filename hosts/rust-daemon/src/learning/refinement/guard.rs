@@ -1,11 +1,63 @@
-//! The reviewer selects a candidate. Only the daemon can establish its evidence.
+//! The reviewer reads what the owner meant. The daemon checks what it can prove
+//! in any language: exact words, the named step and the recorded work.
 use super::{invalid, normalize, SkillCandidate, SkillError};
-use crate::learning::diagnosis::{operation, temporary};
-use crate::learning::skill_evidence::{numeric_expression, verification_command};
+use crate::learning::diagnosis::operation;
+use crate::learning::skill_evidence::names_operation;
 use crate::learning::{LearningProposal, LearningReviewRecord};
 
 #[cfg(test)]
 mod tests;
+
+/// The reviewer's reading of the owner. An answer it left out counts as no.
+pub(in crate::learning) fn judged(
+    skill: &serde_json::Value,
+    correction: Option<bool>,
+    lasting: Option<bool>,
+) -> Result<(), &'static str> {
+    if lasting != Some(true) {
+        return Err("The reviewer did not read this as a lasting change");
+    }
+    if !skill["expected_hash"].is_null() && correction != Some(true) {
+        return Err("The reviewer did not read a correction from the owner");
+    }
+    Ok(())
+}
+
+/// Free mode applies a repair by itself only for work with a checked output,
+/// when the owner made clear which one step to change and asked no question.
+/// Anything else stays a draft for the owner.
+pub(in crate::learning) fn can_activate(brief: &str, proposal: &LearningProposal) -> bool {
+    let brief: serde_json::Value = serde_json::from_str(brief).unwrap_or_default();
+    let Some(candidate) = proposal
+        .skill_candidate
+        .as_ref()
+        .and_then(|value| serde_json::from_value::<SkillCandidate>(value.clone()).ok())
+    else {
+        return false;
+    };
+    let ([patch], Some(body)) = (
+        candidate.patches.as_slice(),
+        observed_body(&brief, &candidate),
+    ) else {
+        return false;
+    };
+    let input = brief["input"]["text"].as_str().unwrap_or_default();
+    brief["skillDiagnosis"]["kind"] == "checked_use"
+        && brief["skillDiagnosis"]["proof"]["reportSha256"].is_string()
+        && !input.contains(QUESTION_MARKS)
+        && named_steps(input, body, instruction(&patch.new_text).1)
+            == [instruction(&patch.old_text).1]
+}
+
+/// The skill text the reviewed run used, as shown to the reviewer.
+fn observed_body<'a>(brief: &'a serde_json::Value, candidate: &SkillCandidate) -> Option<&'a str> {
+    let hash = candidate.expected_hash.as_ref()?;
+    brief["skills"]
+        .as_array()?
+        .iter()
+        .find(|s| s["used"] == true && s["slug"] == candidate.slug && s["hash"] == *hash)?["body"]
+        .as_str()
+}
 
 pub(in crate::learning) fn screen_proposals(proposals: &mut [LearningProposal], brief: &str) {
     let brief: serde_json::Value = serde_json::from_str(brief).unwrap_or_default();
@@ -88,13 +140,13 @@ fn supported(
         ));
     }
     let input = brief["input"]["text"].as_str().unwrap_or_default();
-    if brief["input"]["shortened"] == true || temporary(input) {
+    if brief["input"]["shortened"] == true {
         return Err(invalid(
             "Review the complete owner instruction before drafting",
         ));
     }
     if let Some(hash) = &candidate.expected_hash {
-        if diagnosis["kind"] != "procedural_error"
+        if diagnosis["kind"] != "checked_use"
             || proof["target"]["slug"] != candidate.slug
             || proof["target"]["version"] != *hash
         {
@@ -102,14 +154,7 @@ fn supported(
                 "Repair requires the exact observed skill version",
             ));
         }
-        let supplied = brief["skills"]
-            .as_array()
-            .and_then(|skills| {
-                skills.iter().find(|s| {
-                    s["used"] == true && s["slug"] == candidate.slug && s["hash"] == *hash
-                })
-            })
-            .and_then(|s| s["body"].as_str())
+        let supplied = observed_body(brief, candidate)
             .ok_or_else(|| invalid("The observed procedure was not supplied for this review"))?;
         let [patch] = candidate.patches.as_slice() else {
             return Err(invalid(
@@ -132,11 +177,15 @@ fn supported(
         let (new_prefix, new) = instruction(&patch.new_text);
         if prefix != new_prefix
             || normalize(old) == normalize(new)
-            || !corrects_step(input, old, new)
+            || !owner_wrote(input, new, true)
         {
             return Err(invalid(
                 "The replacement must quote the owner's correction and preserve list markers",
             ));
+        }
+        let named = named_steps(input, supplied, new);
+        if !named.is_empty() && !named.contains(&old) {
+            return Err(invalid("The owner named a different step"));
         }
         if let Some([anchor]) = proof["anchors"].as_array().map(Vec::as_slice) {
             let command = brief["procedureEvidence"]
@@ -147,20 +196,12 @@ fn supported(
                         .find(|a| a["anchor"] == *anchor && a["status"] == "succeeded")
                 })
                 .and_then(operation);
-            let action = new.strip_suffix('.').unwrap_or(new);
-            if !command.is_some_and(|text| {
-                action.strip_suffix(text).is_some_and(|prefix| {
-                    matches!(
-                        prefix.to_ascii_lowercase().as_str(),
-                        "" | "run " | "calculate " | "execute "
-                    )
-                })
-            }) {
+            if !command.is_some_and(|text| asks_only_for(new, text)) {
                 return Err(invalid(
                     "The quoted correction does not include the demonstrated operation",
                 ));
             }
-        } else if requires_operation(new) {
+        } else if names_operation(new) {
             return Err(invalid(
                 "Checking a file does not demonstrate a command or calculation",
             ));
@@ -179,12 +220,7 @@ fn supported(
             ));
         }
         let body = candidate.body.as_deref().unwrap_or_default();
-        if !owner_instruction(input, body)
-            || body.lines().any(requires_operation)
-            || temporary(&candidate.slug)
-            || candidate.name.as_deref().is_some_and(temporary)
-            || candidate.description.as_deref().is_some_and(temporary)
-        {
+        if !owner_wrote(input, body, false) || body.lines().any(names_operation) {
             return Err(invalid(
                 "A new procedure must be grounded in the demonstrated owner instructions",
             ));
@@ -193,21 +229,26 @@ fn supported(
     Ok(())
 }
 
-fn requires_operation(step: &str) -> bool {
-    let step = instruction(step.trim())
-        .1
-        .trim()
-        .trim_end_matches('.')
-        .trim_matches('`')
-        .to_ascii_lowercase();
-    let expression = step
-        .strip_prefix("calculate ")
-        .or_else(|| step.strip_prefix("compute "))
-        .unwrap_or(&step);
-    step.starts_with("run ")
-        || step.starts_with("execute ")
-        || verification_command(&step)
-        || numeric_expression(expression.trim_matches('`'))
+/// Whether a step contains exactly this command or calculation. No other
+/// operation, number or option may sit beside it.
+fn asks_only_for(step: &str, operation: &str) -> bool {
+    let part = |c: char| c.is_ascii_alphanumeric() || "_-/\\".contains(c);
+    step.match_indices(operation).any(|(at, _)| {
+        let (before, after) = (&step[..at], &step[at + operation.len()..]);
+        let mut next = after.chars();
+        let joined = match next.next() {
+            Some('.') => next.next().is_some_and(part),
+            Some(c) => part(c),
+            None => false,
+        };
+        !joined
+            && !before.ends_with(|c| part(c) || c == '.')
+            && [before, after].into_iter().all(|rest| {
+                !names_operation(rest)
+                    && !rest.contains(char::is_numeric)
+                    && !rest.split_whitespace().any(|word| word.starts_with('-'))
+            })
+    })
 }
 
 fn simple_step(text: &str) -> bool {
@@ -232,67 +273,85 @@ fn instruction(step: &str) -> (&str, &str) {
     ("", step)
 }
 
-fn owner_instruction(input: &str, procedure: &str) -> bool {
-    let procedure = procedure.trim().trim_end_matches('.');
-    if procedure.is_empty() || procedure.contains("[redacted sensitive line]") {
+const QUESTION_MARKS: [char; 7] = [
+    '?', '\u{37e}', '\u{55e}', '\u{61f}', '\u{1367}', '\u{2e2e}', '\u{ff1f}',
+];
+const QUOTES: &str = "'\"`‘’‚“”„«»‹›「」『』《》";
+/// Marks that end a clause when a space, a quote or the end of the line follows.
+const CLAUSE_MARKS: &str = ".,:;!?…।؟،؛";
+/// The same for scripts that put no space after them.
+const WIDE_MARKS: &str = "。、，：；！？｡､．";
+
+/// Whether the owner wrote this step as a clause of its own, word for word.
+/// Part of a longer clause proves nothing: it may be negated or conditional.
+fn owner_wrote(input: &str, step: &str, quoted: bool) -> bool {
+    let end = |c: char| CLAUSE_MARKS.contains(c) || WIDE_MARKS.contains(c);
+    let step = step.trim().trim_end_matches(end);
+    if step.is_empty() || step.contains("[redacted sensitive line]") {
         return false;
     }
-    let matches = |phrase: &str| {
-        phrase
-            .strip_prefix("Correction: ")
-            .unwrap_or(phrase)
-            .trim()
-            .trim_end_matches('.')
-            == procedure
-    };
-    input.lines().any(|line| {
-        matches(line)
-            || line
-                .split(". ")
-                .any(|sentence| matches(sentence) || sentence.split(", ").any(matches))
+    let quote = |c: char| quoted && QUOTES.contains(c);
+    let blank = |c: char| c == ' ' || c == '\t';
+    input.match_indices(step).any(|(at, _)| {
+        let (before, after) = (&input[..at], &input[at + step.len()..]);
+        let lead = before.trim_end_matches(blank);
+        let line = lead.rsplit('\n').next().unwrap_or_default().trim_start();
+        let opens = matches!(line, "" | "-" | "*" | "+" | "•")
+            || lead.ends_with(|c| {
+                quote(c)
+                    || WIDE_MARKS.contains(c)
+                    || (CLAUSE_MARKS.contains(c) && lead.len() < before.len())
+            });
+        let mut next = after.chars();
+        let closes = after
+            .trim_start_matches(blank)
+            .chars()
+            .next()
+            .is_none_or(|c| c == '\n' || c == '\r')
+            || next.next().is_some_and(|c| {
+                quote(c)
+                    || WIDE_MARKS.contains(c)
+                    || (CLAUSE_MARKS.contains(c)
+                        && next
+                            .next()
+                            .is_none_or(|c| c.is_whitespace() || QUOTES.contains(c)))
+            });
+        opens && closes
     })
 }
 
-fn corrects_step(input: &str, old: &str, new: &str) -> bool {
-    if input.contains('?') || new.contains("[redacted sensitive line]") {
-        return false;
+/// The steps of the skill the owner pointed at: those written out in the
+/// message or, when the new step sets a field, the one that is about that
+/// field. Empty when the message leaves the choice open.
+fn named_steps<'a>(input: &str, body: &'a str, new: &str) -> Vec<&'a str> {
+    let steps = || {
+        body.lines()
+            .map(|line| instruction(line.trim()).1)
+            .filter(|step| !step.is_empty() && *step != new)
+    };
+    let written: Vec<_> = steps()
+        .filter(|step| owner_wrote(input, step, true))
+        .collect();
+    if !written.is_empty() {
+        return written;
     }
-    // Two quotations alone do not specify which instruction the owner wants.
-    let directive = input.trim_start();
-    let directive = directive
-        .strip_prefix("Correction:")
-        .unwrap_or(directive)
-        .trim_start();
-    if let Some(pair) = directive
-        .strip_prefix("replace ")
-        .or_else(|| directive.strip_prefix("Replace "))
-    {
-        return ['\'', '"', '`'].iter().any(|q| {
-            pair.strip_prefix(&format!("{q}{old}{q} with {q}{new}{q}"))
-                .is_some_and(|tail| tail.is_empty() || tail.starts_with(['.', ' ', '\n']))
-        });
+    let field = new
+        .split_once(" = ")
+        .and_then(|(target, _)| target.split_whitespace().last());
+    // Steps that only list the field mention it later than the one that sets it.
+    let mut mentions: Vec<_> = steps()
+        .filter_map(|step| {
+            let word = |c: char| !c.is_alphanumeric() && c != '_';
+            let at = step.split(word).position(|word| Some(word) == field)?;
+            Some((at, step))
+        })
+        .collect();
+    mentions.sort_by_key(|(at, _)| *at);
+    match mentions.as_slice() {
+        [(first, _), (second, _), ..] if first == second => Vec::new(),
+        [(_, step), ..] => vec![step],
+        [] => Vec::new(),
     }
-    // An explicit assignment can also identify the field being corrected.
-    // A field mentioned elsewhere (for example in the output schema) cannot.
-    let Some((lhs, rhs)) = new.split_once(" = ") else {
-        return false;
-    };
-    let mut words = lhs.split_whitespace();
-    let (Some(verb), Some(field), None) = (words.next(), words.next(), words.next()) else {
-        return false;
-    };
-    let assignment = |word: &str| {
-        matches!(
-            word.to_ascii_lowercase().as_str(),
-            "compute" | "calculate" | "set"
-        )
-    };
-    let mut existing = old.split_whitespace();
-    assignment(verb)
-        && !rhs.trim().is_empty()
-        && existing.next().is_some_and(assignment)
-        && existing.next() == Some(field)
-        && owner_instruction(input, new)
 }
 
 pub(super) fn whole_step(body: &str, old: &str) -> bool {

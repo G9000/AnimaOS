@@ -509,7 +509,6 @@ pub struct MemoryRecallOptions {
     pub recent_limit: Option<usize>,
     pub relationship_limit: Option<usize>,
     pub temporal_limit: Option<usize>,
-    pub temporal_intent_terms: Vec<String>,
     pub weights: Option<MemoryRecallWeights>,
 }
 

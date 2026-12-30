@@ -84,7 +84,9 @@ export interface SkillDiagnosis {
     | 'changed_base'
     | 'ambiguous'
     | 'insufficient_evidence'
-    | 'procedural_error'
+    /** Work with one skill version was checked. The reviewer decides whether
+     *  the owner corrected it. */
+    | 'checked_use'
     | 'repeatable_method';
   action:
     | 'discovery_feedback'

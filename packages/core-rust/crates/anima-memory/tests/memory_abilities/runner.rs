@@ -295,8 +295,6 @@ pub struct Query {
     pub recent_limit: Option<usize>,
     #[serde(default)]
     pub temporal_weight: Option<f64>,
-    #[serde(default)]
-    pub temporal_intent_terms: Vec<String>,
     /// Recall-profile only: filter by agent (defaults to no agent filter).
     #[serde(default)]
     pub filter_agent: bool,
@@ -1029,7 +1027,6 @@ fn run_query(world: &World, query: &Query) -> Result<Vec<Ranked>, String> {
                 entity_id: query.entity.clone(),
                 limit: Some(k),
                 recent_limit: Some(query.recent_limit.unwrap_or(0)),
-                temporal_intent_terms: query.temporal_intent_terms.clone(),
                 weights,
                 ..MemoryRecallOptions::default()
             };

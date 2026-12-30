@@ -343,6 +343,7 @@ impl DaemonEngineBridge {
             &binding.individual,
             binding.run,
             &request.text,
+            MemoryKind::Episode,
             self.clock.now_ms(),
         )?;
         let prepared = self
@@ -577,6 +578,7 @@ impl DaemonEngineBridge {
             &binding.individual,
             binding.run,
             &request.text,
+            MemoryKind::Preference,
             self.clock.now_ms(),
         )?;
         let prepared = self
@@ -717,16 +719,12 @@ fn user_effect(
     identity: &IdentityBinding,
     event: Uuid,
     text: &str,
+    kind: MemoryKind,
     now: u64,
 ) -> Result<MemoryEffect, BridgeError> {
     let source = format!("daemon:user:{event}");
     let scope =
         MemoryScope::agent(identity.individual_id().as_str()).map_err(|_| BridgeError::Invalid)?;
-    let kind = if text.to_lowercase().contains("prefer") {
-        MemoryKind::Preference
-    } else {
-        MemoryKind::Episode
-    };
     let write = MemoryWrite::new(
         format!("daemon:user:{event}"),
         kind,

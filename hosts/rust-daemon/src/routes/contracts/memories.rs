@@ -791,7 +791,6 @@ impl MemoryRecallQuery {
                 recent_limit: self.recent_limit,
                 relationship_limit: self.relationship_limit,
                 temporal_limit: self.temporal_limit,
-                temporal_intent_terms: Vec::new(),
                 weights: None,
             },
         ))

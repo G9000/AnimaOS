@@ -1042,7 +1042,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn context_provider_fills_semantic_paraphrase_from_local_vector_index() {
+    async fn context_provider_adds_what_only_the_model_vectors_match() {
+        use crate::memory_embeddings::test_support::swap_part_way;
         let runtime = runtime();
         let mut manager = MemoryManager::new();
         let fact = seed(
@@ -1052,13 +1053,13 @@ mod tests {
             |_| {},
         );
         let mut embeddings = MemoryEmbeddingRuntime::local_default();
-        embeddings.upsert_memory(&fact).unwrap();
+        swap_part_way(&mut embeddings, &manager, 96, &[fact.id.as_str()]);
 
         let lexical = manager.select_context(
             MemoryContextOptions {
                 agent_id: runtime.id().into(),
                 room_id: Some("room-current".into()),
-                query: "release briefing style".into(),
+                query: "conciseness".into(),
                 limit: CONTEXT_RECORD_LIMIT,
             },
             visible_context_memory,
@@ -1073,7 +1074,7 @@ mod tests {
             memory_embeddings: Arc::new(RwLock::new(embeddings)),
         };
         let result = provider
-            .get(&runtime, &message(&runtime, "release briefing style"))
+            .get(&runtime, &message(&runtime, "conciseness"))
             .await
             .unwrap();
         assert!(result.text.contains(&fact.id));
@@ -1084,7 +1085,7 @@ mod tests {
     async fn context_during_a_rebuild_never_uses_hashed_vectors_and_finds_the_rest_through_bm25() {
         use crate::memory_embeddings::test_support;
         let runtime = runtime();
-        let query = "release briefing style";
+        let query = "conciseness";
         let mut manager = MemoryManager::new();
         let reembedded = seed(
             &mut manager,
@@ -1095,7 +1096,7 @@ mod tests {
         let hashed_only = seed(
             &mut manager,
             &runtime,
-            "User prefers tight launch summary",
+            "User prefers a concise launch summary",
             |_| {},
         );
         let mut embeddings = MemoryEmbeddingRuntime::local_default();
@@ -1137,7 +1138,7 @@ mod tests {
         assert!(result.text.contains(&reembedded.id));
         assert!(!result.text.contains(&hashed_only.id));
         let lexical = provider
-            .get(&runtime, &message(&runtime, "tight launch summary"))
+            .get(&runtime, &message(&runtime, "launch summary"))
             .await
             .unwrap();
         assert!(
@@ -1149,9 +1150,10 @@ mod tests {
     #[tokio::test]
     async fn memory_embedding_content_identity_provider_context_filters_stale_vectors_before_top_k()
     {
+        use crate::memory_embeddings::test_support::swap_part_way;
         use anima_memory::MemoryPatch;
         let runtime = runtime();
-        let query = "release briefing style";
+        let query = "conciseness";
         let mut manager = MemoryManager::new();
         let fresh = seed(
             &mut manager,
@@ -1169,12 +1171,12 @@ mod tests {
             .map(|_| seed(&mut manager, &runtime, query, |_| {}))
             .collect();
         let mut embeddings = MemoryEmbeddingRuntime::local_default();
-        for memory in std::iter::once(&fresh)
+        let all: Vec<&str> = std::iter::once(&fresh)
             .chain(std::iter::once(&neighbor))
             .chain(stale.iter())
-        {
-            embeddings.upsert_memory(memory).unwrap();
-        }
+            .map(|memory| memory.id.as_str())
+            .collect();
+        swap_part_way(&mut embeddings, &manager, 96, &all);
         let raw = embeddings.search(query, CONTEXT_RECORD_LIMIT + 2);
         let fresh_score = raw
             .iter()

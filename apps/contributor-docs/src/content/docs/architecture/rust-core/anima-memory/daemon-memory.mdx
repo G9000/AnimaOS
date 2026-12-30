@@ -62,7 +62,7 @@ Retention runs (`POST /api/memories/retention`) protect core entries. By default
 | Mode | Embedder | Defaults |
 |------|----------|----------|
 | `fastembed` (default) | Local ONNX model in process | `intfloat/multilingual-e5-small`, 384 dimensions; query and passage prefixes |
-| `local` | Deterministic hashed vectors (`local-semantic-v1`) | 96 dimensions, minimum 24 |
+| `local` | Deterministic hashed vectors (`local-hash-v2`): words and their shared beginnings, in any script | 96 dimensions, minimum 24 |
 | `ollama` | OpenAI-compatible `/embeddings` | `nomic-embed-text`, 768, `http://127.0.0.1:11434/v1` |
 | `openai`, `openai-compatible` | OpenAI-compatible `/embeddings` | `text-embedding-3-small`, 1536, `https://api.openai.com/v1` |
 | `disabled` | none | |

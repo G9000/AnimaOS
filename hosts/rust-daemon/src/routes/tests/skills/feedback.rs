@@ -337,7 +337,7 @@ async fn wrong_skill_is_durable_discovery_feedback_and_never_a_procedure_fault()
     let run = turn(&state, &agent, &["notes"]).await;
     let uri = url(&agent, &run);
     let app = router(state.clone(), DaemonConfig::default());
-    let forged = json!({"sessionId":CHAT,"skill":null,"reason":"procedural_error"});
+    let forged = json!({"sessionId":CHAT,"skill":null,"reason":"checked_use"});
     assert_eq!(
         send(&app, "POST", &uri, Some(forged)).await.status(),
         StatusCode::BAD_REQUEST
@@ -405,10 +405,7 @@ async fn an_attestation_alone_cannot_certify_an_unrelated_command() {
         )
         .await;
         let view = ok(&app, "GET", &uri, None).await;
-        assert_eq!(
-            view["diagnosis"]["kind"] == "procedural_error",
-            demonstrated
-        );
+        assert_eq!(view["diagnosis"]["kind"] == "checked_use", demonstrated);
         if demonstrated {
             assert_eq!(
                 view["diagnosis"]["proof"]["anchors"],

@@ -946,7 +946,7 @@ fn engine_bridge_process_peer() {
             use std::io::Write;println!("HOST_BRIDGE_COMMITTED");std::io::stdout().flush().unwrap();loop{std::thread::sleep(std::time::Duration::from_secs(60));}
         }else{
             if phase=="clock-result"{let (status,value)=request(router,"assistant",run,room,"What time?").await;assert_eq!(status,200,"{value}");assert_eq!(value["result"]["data"]["text"],"Clock read.");let raw=rusqlite::Connection::open(path.join("outbox.sqlite")).unwrap();assert_eq!(raw.query_row::<usize,_,_>("SELECT COUNT(*) FROM bridge_capability_receipts",[],|r|r.get(0)).unwrap(),1);let usage=execution.bind_budget(owner,&format!("daemon-dialogue:{run}")).await.unwrap().snapshot().await.unwrap().consumption().unwrap();assert_eq!(usage.model_attempts,2);assert_eq!(usage.tool_calls,1);}
-            else{let records=bridge.recall("assistant","jasmine").await.unwrap();assert_eq!(records.len(),1);assert_eq!(records[0].kind(),MemoryKind::Preference);let raw=rusqlite::Connection::open(path.join("outbox.sqlite")).unwrap();assert_eq!(raw.query_row::<usize,_,_>("SELECT COUNT(*) FROM bridge_events WHERE pending=1",[],|r|r.get(0)).unwrap(),0);}
+            else{let records=bridge.recall("assistant","jasmine").await.unwrap();assert_eq!(records.len(),1);assert_eq!(records[0].kind(),MemoryKind::Episode);let raw=rusqlite::Connection::open(path.join("outbox.sqlite")).unwrap();assert_eq!(raw.query_row::<usize,_,_>("SELECT COUNT(*) FROM bridge_events WHERE pending=1",[],|r|r.get(0)).unwrap(),0);}
             bridge.shutdown().await.unwrap();execution.shutdown().await.unwrap();memory.shutdown().await.unwrap();println!("HOST_BRIDGE_VERIFIED");
         }
     });

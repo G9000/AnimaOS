@@ -421,7 +421,7 @@ pub(crate) async fn for_review(
     if matches!(
         current.diagnosis.kind,
         DiagnosisKind::InsufficientEvidence
-            | DiagnosisKind::ProceduralError
+            | DiagnosisKind::CheckedUse
             | DiagnosisKind::RepeatableMethod
     ) {
         if original.diagnosis.proof.is_some() {

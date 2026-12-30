@@ -466,7 +466,7 @@ describe('@animaos/sdk daemon clients', () => {
           embeddings: {
             enabled: true,
             provider: 'local',
-            model: 'local-semantic-v1',
+            model: 'local-hash-v2',
             dimension: 96,
             vectorCount: 3,
             persisted: true,

@@ -21,7 +21,7 @@ fn brevity(word: &str) -> f64 {
 
 /// Inflected forms usually keep their beginning, in most languages that
 /// inflect. Require a long shared start instead of listing suffixes.
-fn same_root(a: &str, b: &str) -> bool {
+pub(super) fn same_root(a: &str, b: &str) -> bool {
     let shared = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
     shared >= 4
         && shared * 3 >= a.chars().count().max(b.chars().count()) * 2

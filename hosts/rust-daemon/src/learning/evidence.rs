@@ -15,7 +15,8 @@ pub(super) struct CapturedSource {
     pub(super) brief: String,
     pub(super) digest: String,
     pub(super) anchors: Vec<String>,
-    /// Settled tool calls in the source run, before the brief's bound.
+    /// Settled tool calls in the source run, before the brief's bound. A short
+    /// or chat-only turn is left to the conversation review or the owner.
     pub(super) action_count: usize,
     pub(super) skill_signal: bool,
     pub(super) config: AgentConfig,
@@ -69,8 +70,6 @@ pub(super) async fn capture_source(
         || run.stop.is_some()
         || run.parent_run_id.is_some()
         || matches!(run.source, RunSource::Delegation | RunSource::Peer)
-        || (run.action_receipts.is_empty()
-            && !super::skill_evidence::correction_signal(&run.effective_input().text))
         || run.action_receipts.iter().any(|receipt| {
             receipt.status == ActionStatus::Started
                 || receipt.durability != ActionDurability::Persistent

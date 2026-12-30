@@ -40,8 +40,15 @@ impl TextAnalyzer {
         self.profile
     }
 
-    fn tokenize(&self, text: &str) -> Vec<String> {
+    /// The words of a text in any script. Text without spaces gives its
+    /// characters and each pair of neighbours.
+    pub fn tokenize(&self, text: &str) -> Vec<String> {
         tokenize(text)
+    }
+
+    /// Whether two tokens are the same word or forms of one.
+    pub fn same_word(&self, a: &str, b: &str) -> bool {
+        a == b || chat::same_root(a, b)
     }
 }
 

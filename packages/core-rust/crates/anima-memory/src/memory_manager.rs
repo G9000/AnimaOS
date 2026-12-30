@@ -438,9 +438,7 @@ impl MemoryManager {
 
         let temporal_limit = opts.temporal_limit.unwrap_or(limit);
         if temporal_limit > 0 {
-            let relevant = |fact: &TemporalFact| {
-                temporal_fact_relevant_to_query(query, fact, &opts.temporal_intent_terms)
-            };
+            let query_terms = normalized_terms(query);
             let facts = self.facts_matching(
                 TemporalFactOptions {
                     subject_id: opts.entity_id.clone(),
@@ -456,7 +454,7 @@ impl MemoryManager {
             );
 
             for fact in facts {
-                if !relevant(fact) {
+                if !temporal_fact_named_by(&query_terms, fact) {
                     continue;
                 }
                 let temporal_score = fact.confidence.clamp(0.0, 1.0);
@@ -1654,21 +1652,11 @@ fn memory_matches_search_options(memory: &Memory, opts: &MemorySearchOptions) ->
     true
 }
 
-fn temporal_fact_relevant_to_query(
-    query: &str,
-    fact: &TemporalFact,
-    extra_intent_terms: &[String],
-) -> bool {
-    let query_terms = normalized_terms(query);
-    if query_terms.is_empty() {
-        return false;
-    }
-
-    let subject_terms = temporal_fact_subject_terms(fact);
-    let detail_terms = temporal_fact_detail_terms(fact);
-    terms_overlap(&query_terms, &detail_terms)
-        || (terms_overlap(&query_terms, &subject_terms)
-            && temporal_query_has_fact_intent(&query_terms, extra_intent_terms))
+/// A question is about a recorded fact when it names the fact's subject,
+/// predicate or value. How it is asked, and in which language, says nothing.
+fn temporal_fact_named_by(query_terms: &[String], fact: &TemporalFact) -> bool {
+    terms_overlap(query_terms, &temporal_fact_detail_terms(fact))
+        || terms_overlap(query_terms, &temporal_fact_subject_terms(fact))
 }
 
 fn temporal_memory_mentions_fact(memory: &Memory, fact: &TemporalFact) -> bool {
@@ -1704,19 +1692,10 @@ fn temporal_fact_detail_terms(fact: &TemporalFact) -> Vec<String> {
     terms
 }
 
+/// Single letters and characters name too little to compare.
 fn normalized_terms(value: &str) -> Vec<String> {
-    let mut terms = Vec::new();
-    let mut current = String::new();
-    for character in value.chars() {
-        if character.is_alphanumeric() {
-            for lowercase in character.to_lowercase() {
-                current.push(lowercase);
-            }
-        } else {
-            push_normalized_term(&mut terms, &mut current);
-        }
-    }
-    push_normalized_term(&mut terms, &mut current);
+    let mut terms = TextAnalyzer::multilingual().tokenize(value);
+    terms.retain(|term| term.chars().count() > 1);
     terms
 }
 
@@ -1726,13 +1705,6 @@ fn extend_terms(terms: &mut Vec<String>, value: &str) {
             terms.push(term);
         }
     }
-}
-
-fn push_normalized_term(terms: &mut Vec<String>, current: &mut String) {
-    if current.chars().count() > 1 {
-        terms.push(current.clone());
-    }
-    current.clear();
 }
 
 fn terms_overlap(left: &[String], right: &[String]) -> bool {
@@ -1746,38 +1718,6 @@ fn terms_overlap(left: &[String], right: &[String]) -> bool {
 fn term_matches(left: &str, right: &str) -> bool {
     left == right
         || (left.len() >= 4 && right.len() >= 4 && (left.contains(right) || right.contains(left)))
-}
-
-fn temporal_query_has_fact_intent(query_terms: &[String], extra_intent_terms: &[String]) -> bool {
-    const FACT_INTENT_TERMS: &[&str] = &[
-        "current",
-        "enjoy",
-        "fact",
-        "favorite",
-        "field",
-        "fields",
-        "likely",
-        "know",
-        "known",
-        "like",
-        "prefer",
-        "preference",
-        "profile",
-        "pursue",
-        "remember",
-        "status",
-        "want",
-        "would",
-    ];
-
-    query_terms.iter().any(|query_term| {
-        FACT_INTENT_TERMS
-            .iter()
-            .any(|intent_term| term_matches(query_term, intent_term))
-            || extra_intent_terms
-                .iter()
-                .any(|intent_term| term_matches(query_term, intent_term))
-    })
 }
 
 fn temporal_fact_matches_options(

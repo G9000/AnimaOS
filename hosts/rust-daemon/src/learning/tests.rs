@@ -160,6 +160,7 @@ fn m38_snapshot_validation_rejects_duplicate_attempts_unknown_anchors_and_hidden
         core_edit: None,
         skill_candidate: None,
         skill_error: None,
+        needs_owner: false,
     });
     assert!(LearningRegistry::validate(&snapshot).is_err());
     snapshot.reviews[0].proposals[0].anchors = vec!["reply".into()];
@@ -508,6 +509,44 @@ fn a_conversation_lesson_needs_the_owners_words_from_a_turn_it_cites() {
     let parsed = super::service::parse_proposals(&response(task), &["input".into()], None).unwrap();
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].suggestion, "Check once before retrying.");
+}
+
+#[test]
+fn a_lesson_is_kept_without_asking_only_when_the_reviewer_says_it_lasts() {
+    let lesson = |lasting: serde_json::Value| {
+        let mut lesson = serde_json::json!({"observation":"o","suggestion":"Semak lejar dulu.",
+            "anchors":["turn:1"],"quote":"semak lejar"});
+        if !lasting.is_null() {
+            lesson["lasting"] = lasting;
+        }
+        lesson
+    };
+    let owners = ["Lepas import, semak lejar dulu."];
+    for (lasting, waits) in [
+        (serde_json::json!(true), false),
+        (serde_json::json!(false), true),
+        (serde_json::Value::Null, true),
+    ] {
+        let mut task = lesson(lasting.clone());
+        task["anchors"] = serde_json::json!(["input"]);
+        let taught = reviewed(serde_json::json!({"proposals":[lesson(lasting)]}), &owners);
+        assert_eq!(taught[0].needs_owner, waits, "conversation");
+        // After a task, a correction waits as well.
+        for (correction, waits) in [
+            (serde_json::json!(false), waits),
+            (serde_json::json!(true), true),
+            (serde_json::Value::Null, true),
+        ] {
+            let review = serde_json::json!({"correction":correction,"proposals":[task]});
+            let parsed = super::service::parse_proposals(
+                &response(&review.to_string()),
+                &["input".into()],
+                None,
+            )
+            .unwrap();
+            assert_eq!(parsed[0].needs_owner, waits, "{review}");
+        }
+    }
 }
 
 #[test]
@@ -971,6 +1010,7 @@ fn pending_lesson() -> LearningProposal {
         core_edit: None,
         skill_candidate: None,
         skill_error: None,
+        needs_owner: false,
     }
 }
 
@@ -1135,11 +1175,11 @@ fn withdrawing_an_unreviewed_turn_is_reversible_and_never_reopens_a_review() {
 #[test]
 fn skill_learning_review_accepts_an_anchored_targeted_skill_patch() {
     let response = response(
-        r#"{"proposals":[{"observation":"The procedure omitted checking the saved result.","suggestion":"Read back the output before reporting success.","anchors":["input"],"skill":{"slug":"notes","expected_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","patches":[{"old_text":"Write the file.","new_text":"Write the file, then read it back."}]}}]}"#,
+        r#"{"correction":true,"proposals":[{"lasting":true,"observation":"The procedure omitted checking the saved result.","suggestion":"Read back the output before reporting success.","anchors":["input"],"skill":{"slug":"notes","expected_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","patches":[{"old_text":"Write the file.","new_text":"Write the file, then read it back."}]}}]}"#,
     );
-    let proposals = super::service::parse_proposals(&response, &["input".into()], None);
+    let proposals = super::service::parse_proposals(&response, &["input".into()], None).unwrap();
     assert!(
-        proposals.is_ok(),
+        proposals[0].skill_candidate.is_some(),
         "a bounded skill patch must survive the reviewer parser"
     );
 }

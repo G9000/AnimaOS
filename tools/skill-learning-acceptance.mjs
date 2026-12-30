@@ -837,7 +837,7 @@ async function review() {
   );
   assert.equal(source.trigger, 'automatic');
   const diagnosis = JSON.parse(source.evidenceBrief).skillDiagnosis;
-  assert.equal(diagnosis.kind, 'procedural_error');
+  assert.equal(diagnosis.kind, 'checked_use');
   assert.equal(diagnosis.proof.reportSha256, state.correction.reportSha256);
   assert.deepEqual(diagnosis.proof.target, {
     slug,

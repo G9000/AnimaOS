@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anima_memory::{
     InMemoryVectorIndex, Memory, MemoryManager, MemoryTextEmbedder, MemoryVectorError,
-    MemoryVectorIndex, RecentMemoryOptions, VectorMemoryHit,
+    MemoryVectorIndex, RecentMemoryOptions, TextAnalyzer, VectorMemoryHit,
 };
 use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
 use reqwest::blocking::Client as BlockingHttpClient;
@@ -36,7 +36,9 @@ const DEFAULT_OPENAI_EMBEDDING_DIMENSION: usize = 1536;
 const DEFAULT_OLLAMA_EMBEDDING_DIMENSION: usize = 768;
 const DEFAULT_EMBEDDING_TIMEOUT_MS: u64 = 15_000;
 const LOCAL_PROVIDER: &str = "local";
-const LOCAL_MODEL: &str = "local-semantic-v1";
+const LOCAL_MODEL: &str = "local-hash-v2";
+/// Characters of a word that its other forms usually share.
+const WORD_BEGINNING: usize = 4;
 const FASTEMBED_PROVIDER: &str = "fastembed";
 const DEFAULT_FASTEMBED_MODEL: &str = "intfloat/multilingual-e5-small";
 
@@ -822,16 +824,27 @@ impl CurrentMemoryVectorIndex<'_> {
         eligible: &dyn Fn(&str) -> bool,
     ) -> Vec<VectorMemoryHit> {
         // The small local vectors can score unrelated words in the same bucket.
+        // A single character says little next to a whole word.
         // Learned models can match paraphrases without a single shared term.
-        let terms = matches!(self.runtime.embedder, MemoryEmbeddingProvider::Local(_))
-            .then(|| local_query_terms(query));
+        let words = TextAnalyzer::multilingual();
+        let terms = matches!(self.runtime.embedder, MemoryEmbeddingProvider::Local(_)).then(|| {
+            let mut terms = words.tokenize(query);
+            let long = |term: &String| term.chars().count() > 1;
+            if terms.iter().any(long) {
+                terms.retain(long);
+            }
+            terms
+        });
         self.runtime
             .index
             .search_embedding_verified(vector, limit, eligible, &|id| {
                 self.memories.get_ref(id).is_some_and(|memory| {
                     self.runtime.matches_current(memory)
                         && terms.as_ref().is_none_or(|terms| {
-                            tokenize(&memory.content).any(|term| terms.contains(&term))
+                            words
+                                .tokenize(&memory.content)
+                                .iter()
+                                .any(|word| terms.iter().any(|term| words.same_word(term, word)))
                         })
                 })
             })
@@ -1021,23 +1034,17 @@ impl LocalMemoryEmbedder {
 
 impl MemoryTextEmbedder for LocalMemoryEmbedder {
     fn embed(&self, text: &str) -> Result<Vec<f32>, MemoryVectorError> {
-        let mut tokens = tokenize(text).peekable();
-        if tokens.peek().is_none() {
+        let words = TextAnalyzer::multilingual().tokenize(text);
+        if words.is_empty() {
             return Err(MemoryVectorError::EmbeddingUnavailable);
         }
 
         let mut vector = vec![0.0_f32; self.dimension];
-        for token in tokens {
-            for (group_index, group) in SEMANTIC_GROUPS.iter().enumerate() {
-                if group.contains(&token.as_str()) {
-                    vector[group_index % self.dimension] += 2.5;
-                }
+        for word in words {
+            let beginning: String = word.chars().take(WORD_BEGINNING).collect();
+            for feature in [word, beginning] {
+                vector[stable_hash(&feature) as usize % self.dimension] += 1.0;
             }
-
-            let hashed_index = SEMANTIC_GROUPS.len()
-                + (stable_hash(&token) as usize
-                    % self.dimension.saturating_sub(SEMANTIC_GROUPS.len()).max(1));
-            vector[hashed_index % self.dimension] += 1.0;
         }
 
         Ok(vector)
@@ -1814,31 +1821,6 @@ fn trim_base_url(mut base_url: String) -> String {
     base_url
 }
 
-fn tokenize(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split(|ch: char| !ch.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(|word| {
-            let mut token = word.to_ascii_lowercase();
-            for suffix in ["ing", "ed", "es", "s"] {
-                if token.len() > suffix.len() + 3 && token.ends_with(suffix) {
-                    token.truncate(token.len() - suffix.len());
-                    break;
-                }
-            }
-            token
-        })
-}
-
-fn local_query_terms(query: &str) -> HashSet<String> {
-    let mut terms: HashSet<_> = tokenize(query).collect();
-    for group in SEMANTIC_GROUPS {
-        if group.iter().any(|term| terms.contains(*term)) {
-            terms.extend(group.iter().map(|term| (*term).to_owned()));
-        }
-    }
-    terms
-}
-
 fn stable_hash(value: &str) -> u64 {
     let mut hash = 0xcbf29ce484222325_u64;
     for byte in value.as_bytes() {
@@ -1863,37 +1845,6 @@ fn http_client_error(error: reqwest::Error) -> io::Error {
 fn fastembed_error(error: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
 }
-
-static SEMANTIC_GROUPS: &[&[&str]] = &[
-    &[
-        "release", "ship", "launch", "deploy", "delivery", "publish", "rollout",
-    ],
-    &[
-        "brief",
-        "briefing",
-        "summary",
-        "summar",
-        "note",
-        "notes",
-        "changelog",
-        "report",
-    ],
-    &["concise", "terse", "short", "compact", "succinct", "tight"],
-    &["preference", "prefer", "like", "style", "want", "wants"],
-    &["rollback", "risk", "fallback", "revert", "recovery"],
-    &["billing", "invoice", "ledger", "finance", "payment"],
-    &[
-        "latency",
-        "performance",
-        "speed",
-        "slow",
-        "fast",
-        "throughput",
-    ],
-    &["memory", "remember", "recall", "fact", "context"],
-    &["agent", "assistant", "worker", "planner", "critic"],
-    &["user", "operator", "human", "customer"],
-];
 
 /// Model loaders and a fake model for tests, so no test downloads a model.
 #[cfg(test)]
@@ -2005,18 +1956,39 @@ mod tests {
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
-    fn local_embedder_connects_semantic_release_words() {
+    fn local_vectors_match_words_and_their_forms_in_any_script() {
+        let notes = [
+            ("english", "Operator wants concise release notes"),
+            ("spanish", "Prefiere los vuelos directos"),
+            ("russian", "Любит зелёный чай по утрам"),
+            ("japanese", "毎朝緑茶を飲みます"),
+            ("chinese", "我住在槟城，不吃乳制品"),
+            ("arabic", "يفضل الرحلات المباشرة"),
+        ];
         let mut runtime = MemoryEmbeddingRuntime::local_default();
-        let memory = test_memory("memory-1", "Operator wants concise ship notes");
-
-        runtime
-            .upsert_memory(&memory)
-            .expect("embedding should index");
-        let hits = runtime.search("release briefing style", 1);
-
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].memory_id, "memory-1");
-        assert!(hits[0].score > 0.0);
+        let mut manager = MemoryManager::new();
+        let memories: Vec<_> = notes.map(|(id, text)| test_memory(id, text)).into();
+        for memory in &memories {
+            runtime.upsert_memory(memory).unwrap();
+        }
+        manager.replace_snapshot(anima_memory::MemoryManagerSnapshot {
+            memories,
+            ..Default::default()
+        });
+        let index = runtime.for_memories(&manager);
+        for (query, expected) in [
+            ("releases", "english"),
+            ("vuelo directo", "spanish"),
+            ("зелёные чаи", "russian"),
+            ("緑茶を好き？", "japanese"),
+            ("在哪里住？槟城吗", "chinese"),
+            ("الرحلات", "arabic"),
+        ] {
+            let hits = index.search(query, 5);
+            assert_eq!(hits.len(), 1, "{query}");
+            assert_eq!(hits[0].memory_id, expected, "{query}");
+        }
+        assert!(index.search("launch", 5).is_empty(), "no synonym lists");
     }
 
     #[test]
@@ -2042,7 +2014,7 @@ mod tests {
             .upsert_embedding("earlier", vector.clone())
             .unwrap();
         let index = runtime.for_memories(&manager);
-        for query in ["beta", "launch", "TRACKING"] {
+        for query in ["beta", "releases", "TRACKED"] {
             let hits = index.search(query, 1);
             assert_eq!(hits.len(), 1, "{query}");
             assert_eq!(hits[0].memory_id, "current", "{query}");
@@ -2060,7 +2032,7 @@ mod tests {
         for memory in [
             test_memory("excluded-a", "release briefing style"),
             test_memory("excluded-b", "release briefing style"),
-            test_memory("owned", "Operator wants concise ship notes"),
+            test_memory("owned", "Operator wants a concise release"),
         ] {
             runtime.upsert_memory(&memory).unwrap();
         }
@@ -2090,7 +2062,7 @@ mod tests {
             .search_filtered("release briefing", 1, &no_scan)
             .is_empty());
         runtime
-            .upsert_memory(&test_memory("owned", "ship notes"))
+            .upsert_memory(&test_memory("owned", "release notes"))
             .unwrap();
         assert!(runtime
             .search_filtered("release briefing", 0, &no_scan)
@@ -2484,7 +2456,7 @@ mod tests {
         assert_eq!(report.loaded_vectors, 0);
         assert_eq!(report.rebuilt_vectors, 1);
         assert_eq!(
-            runtime.search("release briefing style", 1)[0].memory_id,
+            runtime.search("concise operator notes", 1)[0].memory_id,
             "memory-1"
         );
 
@@ -2550,7 +2522,7 @@ mod tests {
                 "Operator wants concise release notes",
             ))
             .expect("provider should index memory");
-        let hits = runtime.search("release briefing style", 1);
+        let hits = runtime.search("concise operator notes", 1);
 
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].memory_id, "memory-1");
@@ -2562,7 +2534,7 @@ mod tests {
         assert!(requests[0].contains("POST /v1/embeddings HTTP/1.1"));
         assert!(requests[0].contains("authorization: Bearer test-key"));
         assert!(requests[0].contains("text-embedding-test"));
-        assert!(requests[1].contains("release briefing style"));
+        assert!(requests[1].contains("concise operator notes"));
     }
 
     #[test]
@@ -3014,7 +2986,7 @@ mod tests {
                 "Operator wants concise ship notes",
             ))
             .unwrap();
-        assert_eq!(runtime.search("release briefing style", 1).len(), 1);
+        assert_eq!(runtime.search("concise operator notes", 1).len(), 1);
         assert!(
             runtime.take_model_loader().is_some(),
             "the model loads later, in the background"
@@ -3160,7 +3132,7 @@ mod tests {
         assert_eq!(status.load.label(), "fallback");
         assert_eq!(status.provider, test_support::FAKE_PROVIDER);
         assert_eq!(status.dimension, DEFAULT_EMBEDDING_DIMENSION);
-        let hits = runtime.search("release briefing style", 1);
+        let hits = runtime.search("concise operator notes", 1);
         assert_eq!(hits.len(), 1, "hashed vectors are kept");
         assert_eq!(hits[0].memory_id, "memory-1");
     }
@@ -3181,7 +3153,7 @@ mod tests {
         {
             let runtime = embeddings.read().await;
             assert_eq!(runtime.status().load, MemoryEmbeddingLoad::Pending);
-            assert_eq!(runtime.search("release briefing style", 1).len(), 1);
+            assert_eq!(runtime.search("concise operator notes", 1).len(), 1);
         }
         release.send(()).unwrap();
         tokio::time::timeout(Duration::from_secs(5), join(Ok(load)))
@@ -3212,9 +3184,9 @@ mod tests {
         runtime
             .rebuild_from_memories(&[reembedded.clone(), hashed_only.clone()])
             .unwrap();
-        assert_eq!(runtime.search("release briefing style", 2).len(), 2);
+        assert_eq!(runtime.search("concise operator notes", 2).len(), 2);
         let old_query = runtime.query_embedder().unwrap();
-        let old_vector = old_query.embed_query("release briefing style").unwrap();
+        let old_vector = old_query.embed_query("concise operator notes").unwrap();
 
         test_support::swap_part_way(
             &mut runtime,
@@ -3234,13 +3206,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            ids(runtime.search("release briefing style", 5)),
+            ids(runtime.search("concise operator notes", 5)),
             ["memory-new"]
         );
         assert_eq!(
             ids(runtime
                 .for_memories(&manager)
-                .search("release briefing style", 5)),
+                .search("concise operator notes", 5)),
             ["memory-new"]
         );
         assert!(
@@ -3248,7 +3220,7 @@ mod tests {
                 .for_memories(&manager)
                 .search_precomputed_query(
                     old_query.model_key(),
-                    "release briefing style",
+                    "concise operator notes",
                     &old_vector,
                     5,
                     &|_| true
@@ -3258,11 +3230,11 @@ mod tests {
         );
         let new_query = runtime.query_embedder().unwrap();
         assert_ne!(new_query.model_key(), old_query.model_key());
-        let new_vector = new_query.embed_query("release briefing style").unwrap();
+        let new_vector = new_query.embed_query("concise operator notes").unwrap();
         assert_eq!(
             ids(runtime.for_memories(&manager).search_precomputed_query(
                 new_query.model_key(),
-                "release briefing style",
+                "concise operator notes",
                 &new_vector,
                 5,
                 &|_| true

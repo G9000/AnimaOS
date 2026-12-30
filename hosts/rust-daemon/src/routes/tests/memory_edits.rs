@@ -130,7 +130,7 @@ async fn memory_embedding_content_identity_owner_recall_filters_stale_vectors_be
     use anima_memory::MemoryPatch;
     let state = daemon();
     let app = router(Arc::clone(&state), DaemonConfig::default());
-    let stale_id = seed(&app, "release briefing style", None).await["id"]
+    let stale_id = seed(&app, "noted wishes", None).await["id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -153,14 +153,14 @@ async fn memory_embedding_content_identity_owner_recall_filters_stale_vectors_be
         for record in [&stale, &fresh, &neighbor] {
             vectors.upsert_memory(record).unwrap();
         }
-        let all = vectors.search("release briefing style", 3);
+        let all = vectors.search("noted wishes", 3);
         let fresh_score = all
             .iter()
             .find(|hit| hit.memory_id == fresh_id)
             .unwrap()
             .score;
         assert!(fresh_score > 0.0);
-        let top = vectors.search("release briefing style", 1);
+        let top = vectors.search("noted wishes", 1);
         assert_eq!(top[0].memory_id, stale_id);
         assert!(top[0].score > fresh_score);
     }
@@ -176,11 +176,9 @@ async fn memory_embedding_content_identity_owner_recall_filters_stale_vectors_be
         )
         .unwrap();
     embeddings.write().await.upsert_memory(&stale).unwrap();
-    assert!(search_ids(&state, "release briefing style")
-        .await
-        .is_empty());
+    assert!(search_ids(&state, "noted wishes").await.is_empty());
     let before = memory.read().await.snapshot();
-    let response = send(&app, "GET", "/api/memories/recall?q=release%20briefing%20style&agentId=companion&type=fact&limit=1&lexicalLimit=1&recentLimit=0&temporalLimit=0", None).await;
+    let response = send(&app, "GET", "/api/memories/recall?q=noted%20wishes&agentId=companion&type=fact&limit=1&lexicalLimit=1&recentLimit=0&temporalLimit=0", None).await;
     assert_eq!(response.status(), StatusCode::OK);
     let result = json_body(response).await;
     assert_eq!(result["results"].as_array().unwrap().len(), 1);

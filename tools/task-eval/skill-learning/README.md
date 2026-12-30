@@ -1,6 +1,6 @@
 # Skill learning baseline
 
-[ANI-102](https://linear.app/animaos/issue/ANI-102/freeze-a-baseline-for-skill-repairs-false-alarms-and-repeat) measures one recurring mistake before changing how Anima learns. The [frozen offline report](offline.json) uses synthetic inputs, two scripted model adapters and the real saved-task runner. It measures the grader and the current correction cue detector. No owner history, hosted model, real account or installed skill was used.
+[ANI-102](https://linear.app/animaos/issue/ANI-102/freeze-a-baseline-for-skill-repairs-false-alarms-and-repeat) measures one recurring mistake before changing how Anima learns. The [frozen offline report](offline.json) uses synthetic inputs, two scripted model adapters and the real saved-task runner. It measures the grader. No owner history, hosted model, real account or installed skill was used.
 
 ## Reproduce the offline run
 
@@ -30,7 +30,7 @@ Each configuration runs once on each side of an identical comparison, in separat
 
 The **replay** gets the original ledger right and fails both fresh inputs. It stopped making the addition error by copying an answer. The **skipped review** improves the aggregate by two tasks while losing the one required effect. Both controls fail verification. The **reply-only** adapter matches five expected replies without creating any of the five required files. The absence of those files is observable. Which formula it would have used is unknown.
 
-The existing cue detector recognized **1 of 2** synthetic corrections and flagged **2 of 5** negative controls. A one-off chart preference and a scheduling phrase triggered it. These seven messages test the detector independently of either scripted model.
+The frozen report also has a `feedback` section. It measured a list of English phrases that recognized **1 of 2** synthetic corrections and flagged **2 of 5** negative controls. That list has been removed: the learning reviewer now judges corrections by meaning, in any language. New reports leave the section out.
 
 ## What counts as a repair
 
@@ -43,8 +43,6 @@ The [original procedure and CSV inputs](../../../packages/core-rust/acceptance/s
 A **repeat correction** is a synthetic proxy. A follow-up is eligible when the original showed the specific addition error and the new export was observed. The numerator counts outputs matching that same error on the new input. A copied result is another failure, even if the measured repeat count falls to zero. Missing files stay unknown for attribution and cannot earn credit. Zero eligible follow-ups means there is no rate to report. Actual human corrections are unobserved.
 
 A **verified repair** requires the original to change from that specific failure to a pass, both fresh exports to pass, every previously passing case to stay correct and no unknowns. The grader checks the final workspace, simulated actions and response after each trial retires. Exact replies alone carry no credit. Each lost pass is listed by case regardless of the aggregate score.
-
-The **false alarm** check runs the existing correction cue detector on separately labeled synthetic feedback. It counts cues on messages that do not call for a procedure change. It measures review eligibility only. A cue does not prove a bad skill or a bad revision.
 
 ## Evidence boundaries
 

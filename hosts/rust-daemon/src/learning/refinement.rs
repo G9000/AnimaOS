@@ -83,14 +83,8 @@ pub(super) fn valid_candidate(value: &serde_json::Value) -> bool {
 }
 
 mod guard;
-pub(super) use guard::{screen_proposals, still_supported};
-
-fn can_activate(brief: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(brief).is_ok_and(|b| {
-        b["skillDiagnosis"]["kind"] == "procedural_error"
-            && b["skillDiagnosis"]["proof"]["reportSha256"].is_string()
-    })
-}
+use guard::can_activate;
+pub(super) use guard::{judged, screen_proposals, still_supported};
 
 impl LearningService {
     pub(crate) fn recover_skill_work(&self) {
@@ -122,7 +116,7 @@ impl LearningService {
                                             Some(id) => {
                                                 guard.learning_mode(&r.agent_id)
                                                     == super::LearningMode::Free
-                                                    && can_activate(&r.evidence_brief)
+                                                    && can_activate(&r.evidence_brief, p)
                                                     && guard.skills.draft(id).is_some_and(|d| {
                                                         d.status == DraftStatus::Pending
                                                     })
@@ -206,7 +200,9 @@ impl LearningService {
                         .map_err(|e| SkillError::Conflict(e.message().into()))?
                         .0
                 };
-                if draft.status == DraftStatus::Pending && can_activate(&review.evidence_brief) {
+                if draft.status == DraftStatus::Pending
+                    && can_activate(&review.evidence_brief, proposal)
+                {
                     let service = crate::skills::SkillService::new(
                         self.state.clone(),
                         self.transactions.clone(),

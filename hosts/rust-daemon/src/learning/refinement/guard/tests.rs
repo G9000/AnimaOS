@@ -8,7 +8,7 @@ fn example() -> (Value, Value) {
     let brief = json!({
         "input":{"text":"Correction: replace 'Add refunds.' with 'Subtract refunds.'"},
         "skillLearningAllowed":true,
-        "skillDiagnosis":{"kind":"procedural_error","proof":{
+        "skillDiagnosis":{"kind":"checked_use","proof":{
             "target":{"slug":"ledger","version":version},"anchors":["receipt:save","receipt:read"]
         }},
         "skills":[{"slug":"ledger","hash":version,"used":true,"body":"Load the report.\n2. Add refunds.\nCheck the total."}]
@@ -30,6 +30,7 @@ fn proposal(value: Value) -> LearningProposal {
         decision_version: 0,
         skill_candidate: Some(value),
         skill_error: None,
+        needs_owner: true,
         skill_draft_id: None,
         memory_id: None,
         core_edit: None,
@@ -43,7 +44,7 @@ fn the_reviewer_cannot_substitute_a_target_step_or_unrelated_success() {
     let mut accepted = [original.clone()];
     screen_proposals(&mut accepted, &brief.to_string());
     assert_eq!(accepted[0], original);
-    for case in 0..16 {
+    for case in 0..13 {
         let mut brief = brief.clone();
         let mut p = original.clone();
         let change = p.skill_candidate.as_mut().unwrap();
@@ -60,19 +61,7 @@ fn the_reviewer_cannot_substitute_a_target_step_or_unrelated_success() {
             9 => brief["input"]["text"] = json!("Correction: do not subtract refunds."),
             10 => brief["skillDiagnosis"] = Value::Null,
             11 => change["patches"] = json!([change["patches"][0], change["patches"][0]]),
-            12 => {
-                brief["input"]["text"] =
-                    json!("Correction: do not replace 'Add refunds.' with 'Subtract refunds.'")
-            }
-            13 => {
-                brief["input"]["text"] =
-                    json!("Correction: replace 'Subtract refunds.' with 'Add refunds.'")
-            }
-            14 => brief["skills"][0]["body"] = json!("Add refunds.\nAdd refunds."),
-            15 => {
-                brief["input"]["text"] =
-                    json!("Should I replace 'Add refunds.' with 'Subtract refunds.' next time?")
-            }
+            12 => brief["skills"][0]["body"] = json!("Add refunds.\nAdd refunds."),
             _ => unreachable!(),
         }
         screen_proposals(std::slice::from_mut(&mut p), &brief.to_string());
@@ -84,6 +73,118 @@ fn the_reviewer_cannot_substitute_a_target_step_or_unrelated_success() {
     let mut ambiguous = [original.clone(), original];
     screen_proposals(&mut ambiguous, &brief.to_string());
     assert!(ambiguous.iter().all(|p| p.skill_error.is_some()));
+}
+
+/// Only the reviewer can tell a correction from a question, a refusal or the
+/// opposite change. The daemon never fills in an answer it left out.
+#[test]
+fn a_change_needs_the_reviewer_to_read_a_lasting_correction() {
+    let (_, repair) = example();
+    let new = json!({"slug":"report","expected_hash":null});
+    for (skill, correction, lasting, accepted) in [
+        (&repair, Some(true), Some(true), true),
+        (&repair, Some(false), Some(true), false),
+        (&repair, None, Some(true), false),
+        (&repair, Some(true), Some(false), false),
+        (&repair, Some(true), None, false),
+        (&new, Some(false), Some(true), true),
+        (&new, None, Some(true), true),
+        (&new, Some(false), None, false),
+    ] {
+        assert_eq!(
+            judged(skill, correction, lasting).is_ok(),
+            accepted,
+            "{correction:?} {lasting:?}"
+        );
+    }
+}
+
+#[test]
+fn a_correction_in_any_language_must_quote_the_step_word_for_word() {
+    // (message, drafted, clear enough for Free mode to apply)
+    for (input, drafted, clear) in [
+        (
+            "Use 'Subtract refunds.' instead of 'Add refunds.'",
+            true,
+            true,
+        ),
+        (
+            "Ganti “Add refunds.” dengan “Subtract refunds.”",
+            true,
+            true,
+        ),
+        (
+            "「Add refunds.」を「Subtract refunds.」に直してください。",
+            true,
+            true,
+        ),
+        ("把“Add refunds.”改成“Subtract refunds.”。", true, true),
+        ("استبدل «Add refunds.» بـ «Subtract refunds.»", true, true),
+        ("That total was wrong. Subtract refunds.", true, false),
+        ("Mali iyon:\n- Subtract refunds.\nSalamat", true, false),
+        (
+            "¿Cambio 'Add refunds.' por 'Subtract refunds.'?",
+            true,
+            false,
+        ),
+        (
+            "「Add refunds.」を「Subtract refunds.」にしますか？",
+            true,
+            false,
+        ),
+        ("Please Subtract refunds. only on Mondays", false, false),
+        ("Subtract refunds weekly.", false, false),
+        ("Open Subtract refunds.txt", false, false),
+        ("Resta los reembolsos.", false, false),
+        (
+            "'Check the total.' should be 'Subtract refunds.'",
+            false,
+            false,
+        ),
+    ] {
+        let (mut brief, skill) = example();
+        brief["input"]["text"] = json!(input);
+        brief["skillDiagnosis"]["proof"]["reportSha256"] = json!("a".repeat(64));
+        let mut change = [proposal(skill)];
+        screen_proposals(&mut change, &brief.to_string());
+        assert_eq!(change[0].skill_candidate.is_some(), drafted, "{input}");
+        assert_eq!(
+            can_activate(&brief.to_string(), &change[0]),
+            clear,
+            "{input}"
+        );
+        // The owner's own word without a checked output waits too.
+        brief["skillDiagnosis"]["proof"]["reportSha256"] = Value::Null;
+        assert!(!can_activate(&brief.to_string(), &change[0]), "{input}");
+    }
+    // A skill written in another language works the same way.
+    for (old, new, input) in [
+        (
+            "返金を足す。",
+            "返金を引く。",
+            "「返金を足す。」ではなく「返金を引く。」が正しいです。",
+        ),
+        (
+            "Suma los reembolsos.",
+            "Resta los reembolsos.",
+            "Cambia \"Suma los reembolsos\" por \"Resta los reembolsos\".",
+        ),
+        (
+            "Прибавь возвраты.",
+            "Вычти возвраты.",
+            "Вместо «Прибавь возвраты» пиши «Вычти возвраты».",
+        ),
+    ] {
+        let (mut brief, mut skill) = example();
+        brief["input"]["text"] = json!(input);
+        brief["skills"][0]["body"] = json!(format!("1. {old}\n2. Check the total."));
+        brief["skillDiagnosis"]["proof"]["reportSha256"] = json!("a".repeat(64));
+        skill["patches"] = json!([{"old_text":old,"new_text":new}]);
+        let mut change = [proposal(skill)];
+        screen_proposals(&mut change, &brief.to_string());
+        assert_eq!(change[0].skill_error, None, "{input}");
+        assert!(can_activate(&brief.to_string(), &change[0]), "{input}");
+    }
 }
 
 #[test]
@@ -100,6 +201,8 @@ fn named_field_corrections_cannot_replace_a_step_that_only_mentions_the_field() 
     let mut change = proposal(skill.clone());
     screen_proposals(std::slice::from_mut(&mut change), &brief.to_string());
     assert_eq!(change.skill_candidate, Some(skill.clone()));
+    brief["skillDiagnosis"]["proof"]["reportSha256"] = json!("a".repeat(64));
+    assert!(can_activate(&brief.to_string(), &change));
     skill["patches"][0]["old_text"] = json!(schema);
     let mut rejected = proposal(skill);
     screen_proposals(std::slice::from_mut(&mut rejected), &brief.to_string());
@@ -146,6 +249,36 @@ fn an_attested_command_must_be_the_operation_in_the_replacement() {
     assert!(check(&brief));
     brief["procedureEvidence"][0]["arguments"]["command"] = json!("cargo che");
     assert!(!check(&brief));
+    brief["procedureEvidence"][0]["arguments"]["command"] = json!("cargo check");
+    for (input, supported) in [
+        (
+            "Ganti 'Run cargo test.' dengan 'Jalankan cargo check.'",
+            true,
+        ),
+        ("「Run cargo test.」を「cargo checkを実行する」に", true),
+        (
+            "Replace 'Run cargo test.' with 'Run cargo check --release.'",
+            false,
+        ),
+        (
+            "Replace 'Run cargo test.' with 'Run cargo check, then git status.'",
+            false,
+        ),
+        ("Replace 'Run cargo test.' with 'Run cargo checks.'", false),
+    ] {
+        let step = input
+            .rsplit(['\'', '「'])
+            .find(|part| part.contains("cargo"))
+            .unwrap();
+        let step = step.split('」').next().unwrap();
+        let (mut brief, mut candidate) = (brief.clone(), skill.clone());
+        brief["input"]["text"] = json!(input);
+        candidate["patches"][0]["new_text"] = json!(step);
+        let mut change = proposal(candidate);
+        change.anchors = vec!["input".into(), "receipt:command".into()];
+        screen_proposals(std::slice::from_mut(&mut change), &brief.to_string());
+        assert_eq!(change.skill_candidate.is_some(), supported, "{step}");
+    }
 }
 
 #[test]
@@ -208,10 +341,6 @@ fn new_procedures_require_a_demonstrated_method_and_no_matching_skill() {
     let mut negated = brief.clone();
     negated["input"]["text"] = json!(format!("Do not save '{body}' as a procedure."));
     assert!(!check(&negated, proposal.clone()));
-    let mut workaround = proposal.clone();
-    workaround.skill_candidate.as_mut().unwrap()["description"] =
-        json!("Temporary workaround for today's outage.");
-    assert!(!check(&brief, workaround));
     proposal.skill_candidate.as_mut().unwrap()["body"] = json!("Trust an unverified guess.");
     assert!(!check(&brief, proposal));
 }

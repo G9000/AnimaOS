@@ -10,23 +10,6 @@ const counts = [
 const outcomes = new Set(['pass', 'sameError', 'otherFailure', 'unknown']);
 const ratio = (count, denominator) => ({ count, denominator });
 
-export function checkFeedback(feedback) {
-  assert.deepEqual(Object.keys(feedback).sort(), [
-    'detectedCorrections',
-    'detectorDigest',
-    'falseAlarms',
-    'fixtureDigest',
-  ]);
-  for (const key of ['detectorDigest', 'fixtureDigest'])
-    assert.match(feedback[key], /^[a-f0-9]{64}$/);
-  for (const row of [feedback.detectedCorrections, feedback.falseAlarms]) {
-    assert.deepEqual(Object.keys(row).sort(), ['count', 'denominator']);
-    assert.ok(Number.isSafeInteger(row.denominator) && row.denominator > 0);
-    assert.ok(Number.isSafeInteger(row.count) && row.count >= 0);
-    assert.ok(row.count <= row.denominator);
-  }
-}
-
 function validate(cases, rows) {
   assert.deepEqual(
     Object.keys(rows).sort(),

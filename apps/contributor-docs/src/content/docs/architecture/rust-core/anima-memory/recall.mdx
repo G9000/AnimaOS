@@ -21,10 +21,10 @@ The `_filtered` form takes a host `visible` predicate (ownership, hidden-text an
 | Vector | The supplied `MemoryVectorIndex` (`search_filtered`, up to `lexical_limit`); only finite positive hits are kept | Score divided by the best vector score in this query |
 | Recency | `get_recent_filtered` up to `recent_limit` (default `limit`) | `1 / rank`, the newest memory scoring 1.0 |
 | Relationship | Evidence memories of agent relationships selected by `entity_id` or the agent id, up to `relationship_limit` (default 20) | `min(strength * confidence, 1)` |
-| Temporal | Evidence of **active, currently valid** temporal facts about `entity_id`, up to `temporal_limit` (default `limit`), when the query looks like a fact question | The fact's `confidence` |
+| Temporal | Evidence of **active, currently valid** temporal facts about `entity_id`, up to `temporal_limit` (default `limit`), when the query names the fact | The fact's `confidence` |
 | Importance | The memory's stored `importance` | 0 to 1 |
 
-A temporal fact is considered only if the query's terms overlap the fact's predicate or value, or overlap its subject **and** the query has fact intent (terms such as `current`, `favorite`, `prefer`, `status`, `remember`, or any in `temporal_intent_terms`). A fact with no evidence pointers falls back to scanning memories whose text mentions both its subject and its predicate or value (scored at 0.85 of the fact's confidence), but only while the store holds at most 5,000 memories.
+A temporal fact is considered only if the query names its subject, predicate or value. The wording and language of the question do not matter. A fact with no evidence pointers falls back to scanning memories whose text mentions both its subject and its predicate or value (scored at 0.85 of the fact's confidence), but only while the store holds at most 5,000 memories.
 
 ## Final Score
 
@@ -83,7 +83,7 @@ Without a vector index only the word score applies. A question that shares no wo
 
 ## Weights Are Per Query
 
-`MemoryRecallOptions` is the tuning surface: `search` filters, `entity_id`, `agent_id`, the four limits, `temporal_intent_terms` and `weights`.
+`MemoryRecallOptions` is the tuning surface: `search` filters, `entity_id`, `agent_id`, the four limits and `weights`.
 
 ## Snapshot Boundary
 

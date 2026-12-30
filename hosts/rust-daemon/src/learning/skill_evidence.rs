@@ -3,23 +3,8 @@
 use crate::app::SharedDaemonState;
 use crate::runs::{ActionReceipt, ActionStatus, RunRecord, RunSource};
 use anima_core::skill_learning::safe_learning_excerpt;
+use anima_memory::TextAnalyzer;
 use serde_json::{json, Value};
-
-pub(super) fn correction_signal(text: &str) -> bool {
-    let text = text.to_lowercase();
-    [
-        "correction:",
-        "next time",
-        "instead of",
-        "should have",
-        "remember this",
-        "don't do",
-        "do not do",
-        "stop doing",
-    ]
-    .iter()
-    .any(|cue| text.contains(cue))
-}
 
 pub(crate) fn owner_source(state: &crate::state::DaemonState, run: &RunRecord) -> bool {
     run.system_followup != Some(true)
@@ -27,23 +12,48 @@ pub(crate) fn owner_source(state: &crate::state::DaemonState, run: &RunRecord) -
             || super::owner_only_connector_chat(state, run))
 }
 
-pub(super) fn verification_command(command: &str) -> bool {
-    [
-        "cargo test",
-        "cargo check",
-        "cargo fmt",
-        "cargo clippy",
-        "bun x nx",
-        "bun test",
-        "npm test",
-        "git diff",
-        "git status",
-    ]
-    .iter()
-    .any(|prefix| command == *prefix || command.starts_with(&format!("{prefix} ")))
+const VERIFICATION_COMMANDS: [&str; 9] = [
+    "cargo test",
+    "cargo check",
+    "cargo fmt",
+    "cargo clippy",
+    "bun x nx",
+    "bun test",
+    "npm test",
+    "git diff",
+    "git status",
+];
+
+fn verification_command(command: &str) -> bool {
+    VERIFICATION_COMMANDS
+        .iter()
+        .any(|prefix| command == *prefix || command.starts_with(&format!("{prefix} ")))
 }
 
-pub(super) fn numeric_expression(expression: &str) -> bool {
+/// Whether a written step, in any language, contains a known check or some
+/// arithmetic. `3-5` and `1/2` are ordinary text, `12 - 1` is not.
+pub(super) fn names_operation(step: &str) -> bool {
+    let words: Vec<_> = step
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let command = VERIFICATION_COMMANDS.iter().any(|command| {
+        let command: Vec<_> = command.split(' ').collect();
+        words.windows(command.len()).any(|part| part == command)
+    });
+    let number = |c: Option<char>| c.is_some_and(|c| c.is_numeric() || "().".contains(c));
+    command
+        || step.char_indices().any(|(at, sign)| {
+            let (before, after) = (&step[..at], &step[at + sign.len_utf8()..]);
+            let spaced = before.ends_with(' ') && after.starts_with(' ');
+            ("+*%^×÷".contains(sign) || (spaced && "-−/".contains(sign)))
+                && number(before.trim_end().chars().last())
+                && number(after.trim_start().chars().next())
+        })
+}
+
+fn numeric_expression(expression: &str) -> bool {
     expression.bytes().any(|b| b.is_ascii_digit())
         && expression
             .chars()
@@ -124,19 +134,16 @@ pub(super) async fn context(state: &SharedDaemonState, run: &RunRecord) -> Revie
             guard.workspace.as_ref().map(|w| w.root_path.clone()),
         )
     };
-    let correction = correction_signal(&run.effective_input().text);
     let loaded = run.effective_input().skill.is_some()
         || run
             .action_receipts
             .iter()
             .any(|r| r.name == "load_skill" && r.status == ActionStatus::Succeeded);
     let mut result = ReviewContext {
-        signal: owner && (correction || loaded),
+        signal: owner && loaded,
         skills: Vec::new(),
         diagnosis: DiagnosisKind::InsufficientEvidence.explain(),
-        review_only: correction
-            || loaded
-            || super::diagnosis::temporary(&run.effective_input().text)
+        review_only: loaded
             || (run.outcome.is_some() && !crate::skills::feedback::output_met(run))
             || run
                 .action_receipts
@@ -153,13 +160,8 @@ pub(super) async fn context(state: &SharedDaemonState, run: &RunRecord) -> Revie
     let mut diagnosis = feedback.diagnosis;
     result.signal |= !feedback.observations.is_empty();
     result.review_only |= result.signal || diagnosis.kind != DiagnosisKind::InsufficientEvidence;
-    let words: Vec<_> = run
-        .effective_input()
-        .text
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| s.len() >= 4)
-        .map(str::to_lowercase)
-        .collect();
+    let mut words = TextAnalyzer::multilingual().tokenize(&run.effective_input().text);
+    words.retain(|word| word.len() >= 4);
     let mut ranked = {
         let guard = state.read().await;
         guard
@@ -224,7 +226,7 @@ pub(super) async fn context(state: &SharedDaemonState, run: &RunRecord) -> Revie
             "hash":record.approved_hash,"used":used,"body":body,"bodyShortened":body!=file.body
         }));
     }
-    if diagnosis.kind == DiagnosisKind::ProceduralError
+    if diagnosis.kind == DiagnosisKind::CheckedUse
         && !result.skills.iter().any(|s| s["used"] == true)
     {
         diagnosis = DiagnosisKind::ChangedBase.explain();
@@ -238,12 +240,27 @@ pub(super) async fn context(state: &SharedDaemonState, run: &RunRecord) -> Revie
 mod tests {
     use super::*;
     #[test]
-    fn skill_learning_only_recognizes_correction_signals_as_review_eligibility() {
-        assert!(correction_signal(
-            "Correction: refund rows must subtract sales."
-        ));
-        assert!(!correction_signal("Please calculate 2+2."));
+    fn an_operation_is_recognized_inside_a_step_in_any_language() {
+        for step in [
+            "Run `cargo check`.",
+            "Ejecuta cargo check, luego guarda.",
+            "cargo check を実行する",
+            "Calculate 12 + 1.",
+            "Hitung 12*3 dulu.",
+            "计算 12 - 1",
+        ] {
+            assert!(names_operation(step), "{step}");
+        }
+        for step in [
+            "Check the cargo before testing it.",
+            "Keep 3-5 bullet points and 1/2 page.",
+            "Resta los reembolsos.",
+            "calculate balance_due = total_sales - refunds",
+        ] {
+            assert!(!names_operation(step), "{step}");
+        }
     }
+
     fn receipt(tool: &str, args: Value) -> ActionReceipt {
         ActionReceipt {
             tool_call_id: "call-1".into(),

@@ -25,8 +25,3 @@ pub(crate) use service::shadow_config;
 pub(crate) use service::LearningService;
 pub(crate) use skill_evidence::owner_source;
 pub(crate) use skill_source::validate_skill_source;
-
-#[cfg(test)]
-pub(crate) fn baseline_correction_signal(text: &str) -> bool {
-    skill_evidence::correction_signal(text)
-}

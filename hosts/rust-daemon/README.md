@@ -1215,13 +1215,11 @@ Native queries accept up to 2,048 characters. The separate Mother source keeps
 its own grants and coverage reporting.
 
 Native vector recall checks the canonical record before selecting and
-normalizing hits. The local hashed index also checks for a shared word stem
-or a known synonym so an unrelated ID cannot match by bucket alone. Learned
-embeddings can still retrieve paraphrases with no shared terms. Automatic
-context keeps lexical matches first and can fill spare slots from a nonempty
-vector index. An external `MemoryVectorIndex`
+normalizing hits. The local hashed index also checks for a shared word or
+word form, in any script, so an unrelated ID cannot match by bucket alone. Learned
+embeddings can still retrieve paraphrases with no shared terms. An external `MemoryVectorIndex`
 using the compatibility default can filter only its original bounded shortlist.
-Local synonym and hashed-term fixtures measure specific cases only.
+Local hashed-term fixtures measure specific cases only.
 
 | Method | Path                              | Description                                                                                                                                                                                                                                                                                                                                                                  |
 | ------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

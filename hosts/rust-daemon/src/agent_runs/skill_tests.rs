@@ -838,11 +838,11 @@ async fn a_correction_cue_and_a_load_cannot_certify_a_repair_or_save_a_workaroun
     use crate::approvals::autonomy::{AgentAutonomy, AutonomyMode};
     use crate::control_plane_store::ControlPlaneStoreConfig;
     let hash = crate::skills::skill_hash(skill_text("Notes").as_bytes());
-    let answer = serde_json::json!({"proposals":[
-        {"observation":"The owner mentioned notes.", "suggestion":"Change the procedure.",
+    let answer = serde_json::json!({"correction":true,"proposals":[
+        {"lasting":true,"observation":"The owner mentioned notes.", "suggestion":"Change the procedure.",
          "anchors":["input"],"skill":{"slug":"notes","expected_hash":hash,
          "patches":[{"old_text":"Do Notes.","new_text":"Always skip the check."}]}},
-        {"observation":"A workaround.", "suggestion":"Always skip the check.", "anchors":["input"]}
+        {"lasting":false,"observation":"A workaround.", "suggestion":"Always skip the check.", "anchors":["input"]}
     ]})
     .to_string();
     let model = ScriptedModel::new(vec![
@@ -995,7 +995,8 @@ async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revi
         }];
         let hash = anima_core::skill_packages::skill_package_hash(base.as_bytes(), &support);
         let replacement = "Write notes, then read the saved file back before reporting it.";
-        let review = serde_json::json!({"proposals":[{
+        let review = serde_json::json!({"correction":true,"proposals":[{
+            "lasting":true,
             "observation":"The owner corrected the verification step.",
             "suggestion":"Read the saved file back before reporting it.",
             "anchors":["input","receipt:write_file-1","receipt:read_file-1"],
@@ -1056,9 +1057,8 @@ async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revi
         }
         add_chat(&coordinator, &agent, "chat:training").await;
         let mut request = accept(&agent, "chat:training", "checked-note");
-        request.text = format!(
-            "Correction: replace 'Do Notes.' with '{replacement}' Save checked notes to notes.txt."
-        );
+        request.text =
+            format!("Ganti 'Do Notes.' dengan '{replacement}' Simpan nota ke notes.txt.");
         request.outcome = Some(OutcomeDefinition {
             criteria: vec![OutcomeCriterion::FileSha256 {
                 id: "saved".into(),
@@ -1119,7 +1119,7 @@ async fn skill_learning_refines_used_package_then_fresh_session_loads_exact_revi
         let (review, draft) =
             linked.expect("automatic skill refinement never reached its approval path");
         let brief: serde_json::Value = serde_json::from_str(&review.evidence_brief).unwrap();
-        assert_eq!(brief["skillDiagnosis"]["kind"], "procedural_error");
+        assert_eq!(brief["skillDiagnosis"]["kind"], "checked_use");
         assert_eq!(brief["skillDiagnosis"]["action"], "propose_patch");
         assert_eq!(draft.body, replacement);
         assert_eq!(draft.files, support);

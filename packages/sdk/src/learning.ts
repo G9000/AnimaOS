@@ -39,6 +39,9 @@ export interface LearningProposal {
   };
   /** Why the daemon withheld the change or could not complete the handoff. */
   skillError?: string;
+  /** The reviewer read a correction or something temporary, or did not say.
+   *  Free mode leaves such a lesson for the owner instead of saving it. */
+  needsOwner?: boolean;
   /** The memory a Free-mode lesson was kept as; Undo forgets it. For an
    *  applied core edit, the entry it added, replaced or removed. */
   memoryId?: string | null;

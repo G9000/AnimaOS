@@ -375,7 +375,7 @@ async fn recall_memories_uses_vector_index_without_lexical_overlap() {
     let (recall_status, recall_response) = send_empty_request(
         &app,
         "GET",
-        "/api/memories/recall?q=release%20briefing%20style&recentLimit=0&limit=1",
+        "/api/memories/recall?q=noted&recentLimit=0&limit=1",
     )
     .await;
 

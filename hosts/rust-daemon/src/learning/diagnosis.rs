@@ -1,4 +1,6 @@
-//! Host-owned triage. A recommendation never dispatches a tool or grants a permission.
+//! Host-owned triage from recorded facts, never from the owner's wording: the
+//! reviewer judges that, in any language. A recommendation never dispatches a
+//! tool or grants a permission.
 use crate::approvals::{risk_class, RiskClass, DENIED_BY_POLICY};
 use crate::runs::{recovery, ActionDurability, ActionStatus, RunRecord, RunStatus};
 use crate::skills::feedback::{self, ObservedSkill};
@@ -28,7 +30,9 @@ pub(crate) enum DiagnosisKind {
     ChangedBase,
     Ambiguous,
     InsufficientEvidence,
-    ProceduralError,
+    /// One observed version did work that was checked. Whether the owner is
+    /// correcting it is for the reviewer to say.
+    CheckedUse,
     RepeatableMethod,
 }
 
@@ -64,7 +68,7 @@ impl DiagnosisKind {
             ChangedBase => ("review", "The observed package changed. Compare the current version before proposing a repair."),
             Ambiguous => ("review", "The evidence does not identify a single observed skill and version."),
             InsufficientEvidence => ("review", "No verified demonstration supports a permanent procedure change."),
-            ProceduralError => ("propose_patch", "An owner correction and checked work support reviewing one step of the observed version."),
+            CheckedUse => ("propose_patch", "Work with this version was checked. If the owner corrected it, one step can be repaired."),
             RepeatableMethod => ("propose_skill", "The same method produced independently checked results for different outputs."),
         };
         SkillDiagnosis {
@@ -112,11 +116,7 @@ fn failure(
     {
         return Some(Denied.explain());
     }
-    let owner = run.effective_input().text.to_ascii_lowercase();
-    if reported(FeedbackReason::WrongSkill)
-        || owner.contains("wrong skill")
-        || owner.contains("wrong guide")
-    {
+    if reported(FeedbackReason::WrongSkill) {
         return Some(WrongSkill.explain());
     }
     // Untrusted previews can only rule out learning. Never retain the error text.
@@ -192,26 +192,10 @@ fn failure(
         })
         || recovery::unconfirmed_tools(run).next().is_some()
         || (run.outcome.is_some() && !feedback::output_met(run))
-        || temporary(&owner)
     {
         return Some(InsufficientEvidence.explain());
     }
     None
-}
-
-pub(super) fn temporary(text: &str) -> bool {
-    let text = text.to_ascii_lowercase();
-    [
-        "workaround",
-        "just this once",
-        "for now",
-        "temporary fix",
-        "outage",
-        "just a guess",
-        "unverified",
-    ]
-    .iter()
-    .any(|s| text.contains(s))
 }
 
 pub(crate) fn assess(
@@ -241,15 +225,8 @@ pub(crate) fn assess(
     }
     let attested = observed.is_some_and(|o| o.owner_attested);
     let anchors = demonstrations(run, observed.map_or(0, |o| o.loaded_at_ms), attested);
-    let input = run.effective_input().text.to_ascii_lowercase();
     let mut result = match observed {
-        Some(_)
-            if !anchors.is_empty()
-                && !input.contains('?')
-                && (input.contains("correction:") || input.contains("is incorrect")) =>
-        {
-            ProceduralError.explain()
-        }
+        Some(_) if !anchors.is_empty() => CheckedUse.explain(),
         None if anchors.len() >= 4
             && !run.action_receipts.iter().any(|r| r.name == "load_skill")
             && run.effective_input().skill.is_none() =>

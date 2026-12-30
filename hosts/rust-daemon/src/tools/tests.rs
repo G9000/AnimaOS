@@ -4051,7 +4051,7 @@ async fn memory_search_vector_only_owned_fact_survives_higher_foreign_and_hidden
             .resolve_descriptors(["memory_search"])
             .unwrap(),
     );
-    let query = "release briefing style";
+    let query = "noted wishes";
     let eligible =
         seed_correction_memory(&context, &agent.id, "Operator wants concise ship notes").await;
     let mut excluded = Vec::new();
@@ -4102,7 +4102,7 @@ async fn memory_search_vector_only_owned_fact_survives_higher_foreign_and_hidden
         let own_score = all
             .iter()
             .find(|hit| hit.memory_id == eligible.id)
-            .expect("eligible local synonym vector hit")
+            .expect("eligible word-form vector hit")
             .score;
         assert!(own_score > 0.0);
         let top = embeddings.search(query, 4);
@@ -4184,7 +4184,7 @@ async fn memory_embedding_content_identity_tool_search_filters_stale_vectors_bef
             .resolve_descriptors(["memory_search"])
             .unwrap(),
     );
-    let query = "release briefing style";
+    let query = "noted wishes";
     let fresh =
         seed_correction_memory(&context, &agent.id, "Operator wants concise ship notes").await;
     let neighbor = seed_correction_memory(
@@ -4300,7 +4300,7 @@ async fn native_vector_recall_uses_current_canonical_type_room_and_absence_befor
         seed_correction_memory(&context, &agent.id, "Operator wants concise ship notes").await;
     let mut excluded = Vec::new();
     for _ in 0..5 {
-        excluded.push(seed_correction_memory(&context, &agent.id, "release briefing style").await);
+        excluded.push(seed_correction_memory(&context, &agent.id, "noted wishes").await);
     }
     let mut snapshot = context.memory.read().await.snapshot();
     for memory in &mut snapshot.memories {
@@ -4339,7 +4339,7 @@ async fn native_vector_recall_uses_current_canonical_type_room_and_absence_befor
     let before = memory.snapshot();
     let embeddings = context.memory_embeddings.read().await;
     let results = memory.recall_with_vector_index_filtered(
-        "release briefing style",
+        "noted wishes",
         MemoryRecallOptions {
             search: MemorySearchOptions {
                 agent_id: Some(agent.id),

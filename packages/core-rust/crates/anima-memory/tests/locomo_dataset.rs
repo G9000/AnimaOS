@@ -523,7 +523,6 @@ fn run_dataset_benchmark(
             let temporal_limit = profile
                 .seeds_temporal_facts()
                 .then_some(top_k.saturating_mul(16).max(200));
-            let temporal_intent_terms = profile.temporal_intent_terms();
             let recall_limit = profile.recall_limit(top_k);
 
             let mut results = manager.recall(
@@ -540,7 +539,6 @@ fn run_dataset_benchmark(
                     relationship_limit: Some(0),
                     temporal_limit,
                     entity_id,
-                    temporal_intent_terms,
                     weights,
                     limit: Some(recall_limit),
                     ..MemoryRecallOptions::default()
@@ -1557,36 +1555,6 @@ impl BenchmarkProfile {
             Self::LocomoTemporalRerank { rerank_bonus, .. } => Some(*rerank_bonus),
             Self::Core | Self::LocomoTuned | Self::LocomoTemporal { .. } => None,
         }
-    }
-
-    fn temporal_intent_terms(&self) -> Vec<String> {
-        if !self.seeds_temporal_facts() {
-            return Vec::new();
-        }
-
-        [
-            "ally",
-            "career",
-            "considered",
-            "education",
-            "educaton",
-            "enjoy",
-            "field",
-            "fields",
-            "interest",
-            "interested",
-            "likely",
-            "member",
-            "personality",
-            "political",
-            "religious",
-            "trait",
-            "traits",
-            "would",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect()
     }
 }
 

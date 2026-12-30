@@ -117,6 +117,10 @@ pub(crate) struct LearningProposal {
     pub(crate) skill_candidate: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) skill_error: Option<String>,
+    /// The reviewer read a correction or something temporary here, or did not
+    /// say. Free mode leaves the lesson for the owner instead of saving it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) needs_owner: bool,
     pub(crate) id: String,
     pub(crate) observation: String,
     pub(crate) suggestion: String,

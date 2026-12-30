@@ -251,6 +251,7 @@ impl Evidence {
             core_edit: Some(edit),
             skill_candidate: None,
             skill_error: None,
+            needs_owner: false,
         })
     }
 
