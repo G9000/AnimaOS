@@ -732,6 +732,30 @@ mod tests {
         LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
     }
 
+    /// A local server that lists the reviewer, so no test needs a real one.
+    async fn local_reviewer() -> crate::provider_check::ProviderChecks {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let app = axum::Router::new().fallback(|| async {
+            axum::Json(serde_json::json!({ "models": [{ "name": "independent-model" }] }))
+        });
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        crate::provider_check::ProviderChecks::for_test(
+            anima_model_adapters::ProviderAdapterConfig {
+                providers: [(
+                    "ollama".to_owned(),
+                    anima_model_adapters::ProviderCredential {
+                        api_key: None,
+                        base_url,
+                    },
+                )]
+                .into(),
+                key_source: None,
+            },
+            Duration::from_secs(5),
+        )
+    }
+
     async fn fixture(
         secondary: Vec<Step>,
     ) -> (
@@ -748,6 +772,7 @@ mod tests {
         );
         let (coordinator, agent) = coordinator_with(model.clone()).await;
         let state = coordinator_state(&coordinator);
+        state.write().await.provider_checks = local_reviewer().await;
         add_chat(&coordinator, &agent, "chat:review").await;
         coordinator
             .run(chat_request(&agent, "chat:review", "Check this claim"))
