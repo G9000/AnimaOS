@@ -59,6 +59,11 @@ jobs:
         run: "python -I tools/release/preflight.py --ci"
         env:
           "GH_TOKEN": ""
+      - name: "Test macOS signing with a disposable identity"
+        if: "runner.os == 'macOS'"
+        run: "python -I -m unittest discover -s tools/release -p test_preflight.py -k test_macos_signing_smoke"
+        env:
+          "GH_TOKEN": ""
       - name: "Install Node.js"
         uses: "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"
         with:
