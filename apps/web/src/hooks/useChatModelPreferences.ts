@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ChatModels,
   ChatModelPreference,
   ChatModelPreferencesView,
   Session,
 } from '@animaos/sdk';
+import { limitExpiry, useCatalogClock } from './useCatalogClock';
 import { useLatest } from './useLatest';
 import { useRenderScope } from './useRenderScope';
 
@@ -23,6 +24,7 @@ export function useChatModelPreferences(
   api: ChatModels | undefined,
   refreshKey: unknown,
 ) {
+  const [revision, setRevision] = useState(0);
   const agentId = session?.agentId ?? '';
   const sessionId = session?.id ?? '';
   const scope = session
@@ -104,6 +106,7 @@ export function useChatModelPreferences(
   }, [
     context,
     refreshKey,
+    revision,
     eligible,
     api,
     agentId,
@@ -166,8 +169,44 @@ export function useChatModelPreferences(
     stateFor(context).queue = operation.catch(() => undefined);
     await operation;
   }
+  const view = eligible && saved?.context === context ? saved.view : null;
+  const deadlines = useMemo(
+    () =>
+      view
+        ? [
+            view.primaryConnectionExpiresAtMs ?? 0,
+            ...(view.primaryLimits ?? []).map(limitExpiry),
+            ...view.availableModels.map((option) => option.expiresAtMs ?? 0),
+          ]
+        : [],
+    [view],
+  );
+  const now = useCatalogClock(deadlines);
+  const refresh = useCallback(
+    () => setRevision((previous) => previous + 1),
+    [],
+  );
+  const snapshot = useMemo(
+    () =>
+      view && {
+        ...view,
+        primaryConnection:
+          view.primaryConnectionExpiresAtMs != null &&
+          view.primaryConnectionExpiresAtMs <= now
+            ? ('stale' as const)
+            : view.primaryConnection,
+        primaryLimits: view.primaryLimits?.filter(
+          (limit) => limitExpiry(limit) > now,
+        ),
+        availableModels: view.availableModels.filter(
+          (option) => option.expiresAtMs == null || option.expiresAtMs > now,
+        ),
+      },
+    [view, now],
+  );
   return {
-    view: eligible && saved?.context === context ? saved.view : null,
+    view: snapshot,
+    refresh,
     busy: activity?.context === context ? activity.busy : false,
     error: activity?.context === context ? activity.error : null,
     update,

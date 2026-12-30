@@ -21,6 +21,40 @@ function fixture() {
 const choice = (model: string) => ({ mode: 'override' as const, provider: 'openai', model });
 
 describe('useChatModelPreferences request ordering', () => {
+  it('hides expired model listings and limits but keeps the selected model, without polling', async () => {
+    vi.useFakeTimers();
+    try {
+      const { api, get } = fixture();
+      const now = Date.now();
+      get.mockResolvedValueOnce({
+        ...view('owner/alias'),
+        primaryConnection: 'ready',
+        primaryConnectionExpiresAtMs: now + 2000,
+        primaryLimits: [{ observedAtMs: now, resetsAtMs: now + 1000, usedPercent: 30 }],
+        availableModels: [{
+          model: 'owner/alias', provider: 'openai', reasoningEfforts: [], expiresAtMs: now + 2000,
+        }],
+      });
+      const { result, unmount } = renderHook(() => useChatModelPreferences(sessionFixture('chat:one'), api, 0));
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(result.current.view?.primaryLimits).toHaveLength(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1001); });
+      expect(result.current.view?.primaryLimits).toEqual([]);
+      expect(result.current.view?.availableModels).toHaveLength(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(result.current.view?.availableModels).toEqual([]);
+      expect(result.current.view?.primaryConnection).toBe('stale');
+      expect(result.current.view?.primary.model).toBe('owner/alias');
+      expect(get).toHaveBeenCalledOnce();
+      await act(async () => result.current.refresh());
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(result.current.view?.primary.model).toBe('initial');
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('serializes updates and retains busy without reporting a superseded failure', async () => {
     const { api, update } = fixture();
     const first = deferred<ChatModelPreferencesView>(); const second = deferred<ChatModelPreferencesView>();

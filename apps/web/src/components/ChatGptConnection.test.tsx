@@ -72,6 +72,22 @@ describe('ChatGPT connection lifecycle', () => {
     expect(screen.getByText('ChatGPT is not connected.')).toBeVisible();
   });
 
+  it('updates the access-token expiry without exposing a token or polling the account', async () => {
+    const expiresAtMs = Date.now() + 5_000;
+    api.status.mockResolvedValue({
+      ...connected,
+      credentialExpiresAtMs: expiresAtMs,
+      accessToken: 'private-value',
+    });
+    render(<ChatGptConnection />);
+    await settle();
+    expect(screen.getByText(/Access token expires/)).toBeVisible();
+    expect(document.body).not.toHaveTextContent('private-value');
+    await act(async () => vi.advanceTimersByTimeAsync(5_001));
+    expect(screen.getByText(/access token needs renewal/)).toBeVisible();
+    expect(api.status).toHaveBeenCalledOnce();
+  });
+
   it('recovers pending login and stops polling when authorization completes', async () => {
     api.status.mockResolvedValueOnce(pending()).mockResolvedValue(connected);
     const changed = vi.fn();

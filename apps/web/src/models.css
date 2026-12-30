@@ -28,6 +28,55 @@
   gap: 6px;
 }
 
+.model-catalog-heading,
+.model-connection-heading,
+.model-connection-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  justify-content: space-between;
+}
+.model-catalog-heading > label {
+  margin: 0;
+}
+
+.model-connection {
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid var(--sk-hairline);
+  padding-top: 14px;
+  color: var(--color-ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.model-connection p {
+  margin: 0;
+}
+
+.model-connection-heading strong {
+  color: var(--color-ink);
+  font-size: 14px;
+}
+
+.model-connection-heading [data-connected] {
+  color: var(--color-accent);
+}
+
+.model-connection-actions {
+  margin-top: 6px;
+  justify-content: flex-start;
+}
+
+.model-connection-actions > span {
+  flex: 1 1 180px;
+  color: var(--color-ink-3);
+  font-size: 12px;
+}
+
 /* ── Fallbacks: numbered rows ── */
 .fallback-row {
   display: grid;

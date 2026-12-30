@@ -94,6 +94,145 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
       }
     });
 
+    it('keeps provider credentials out of saved agent settings', async () => {
+      const calls = modelStub!.requests.length;
+      for (const settings of [
+        { apiKey: 'private-example' },
+        { baseUrl: 'http://127.0.0.1:1' },
+      ]) {
+        await expect(
+          client.agents.create({
+            name: 'Unsupported override',
+            provider: 'openai',
+            model: 'sdk-catalog',
+            settings,
+          }),
+        ).rejects.toMatchObject({ status: 400 });
+      }
+      expect(modelStub!.requests).toHaveLength(calls);
+      const agents = await client.agents.list();
+      expect(
+        agents.some((entry) => entry.state.name === 'Unsupported override'),
+      ).toBe(false);
+    });
+
+    it('discovers local models, refreshes a key, and reads limits only after a reply', async () => {
+      const calls = modelStub!.requests.length;
+      const catalog = await client.providerCatalog.list();
+      expect(catalog.providers.find((row) => row.id === 'vllm')).toMatchObject({
+        state: 'ready',
+        models: [{ id: 'local/Chat', contextWindowTokens: 8192 }],
+      });
+      expect(
+        catalog.providers.find((row) => row.id === 'openai'),
+      ).toMatchObject({
+        state: 'configured',
+        models: [],
+        limits: [],
+      });
+      const listing = await client.providerCatalog.refresh('openai');
+      expect(listing).toMatchObject({
+        state: 'ready',
+        models: [{ id: 'sdk-catalog' }],
+        limits: [],
+      });
+      expect(JSON.stringify([catalog, listing])).not.toMatch(
+        /sdk-(local|integration)-key/,
+      );
+      expect(modelStub!.requests).toHaveLength(calls);
+
+      const { state } = await client.agents.create({
+        name: 'SDK catalog',
+        provider: 'openai',
+        model: 'sdk-catalog',
+      });
+      const chat = await client.sessions.create(state.id);
+      const send = async (idempotencyKey: string) => {
+        const { run } = await client.runs.start(
+          state.id,
+          chat.id,
+          { text: 'Count this reply' },
+          { idempotencyKey },
+        );
+        let current = run;
+        const deadline = Date.now() + 20_000;
+        while (!isTerminalRunStatus(current.status) && Date.now() < deadline) {
+          await delay(50);
+          current = await client.runs.get(state.id, run.id);
+        }
+        expect(current.status, current.error?.message).toBe('completed');
+      };
+      await send('catalog-turn');
+      const preference = await client.chatModels.get(state.id, chat.id);
+      expect(preference).toMatchObject({
+        primary: { provider: 'openai', model: 'sdk-catalog' },
+        primaryConnection: 'ready',
+        primaryLimits: [{ remainingTokens: 19986, limitTokens: 20000 }],
+      });
+      const { records } = await client.usage.records({
+        agentId: state.id,
+        to: Date.now() + 1000,
+      });
+      expect(
+        records.find(
+          (row) => row.sessionId === chat.id && row.source === 'chat',
+        ),
+      ).toMatchObject({
+        promptTokens: 10,
+        completionTokens: 4,
+        totalTokens: 14,
+      });
+      const local = await client.chatModels.update(state.id, chat.id, {
+        primary: { mode: 'override', provider: 'vllm', model: 'local/Chat' },
+        clearGeneration: preference.clearGeneration,
+      });
+      expect(local).toMatchObject({
+        primary: { provider: 'vllm', model: 'local/Chat' },
+        primaryConnection: 'ready',
+        primaryLimits: [],
+      });
+      await send('local-turn');
+      const next = await client.sessions.get(state.id, chat.id);
+      const callCount = next.usage?.calls ?? 0;
+      expect(callCount).toBeGreaterThanOrEqual(2);
+      // An automatic title also counts as a model call in the session ledger.
+      expect(next.usage).toMatchObject({
+        promptTokens: 10 * callCount,
+        completionTokens: 4 * callCount,
+        totalTokens: 14 * callCount,
+        bySource: expect.arrayContaining([
+          expect.objectContaining({
+            key: 'chat',
+            totals: expect.objectContaining({ calls: 2, totalTokens: 28 }),
+          }),
+        ]),
+      });
+      expect(next.contextUsage?.budgetTokens).toBe(2458);
+      const latest = await client.usage.records({
+        agentId: state.id,
+        to: Date.now() + 1000,
+      });
+      expect(
+        latest.records
+          .filter((row) => row.sessionId === chat.id && row.source === 'chat')
+          .map((row) => [row.provider, row.model, row.totalTokens])
+          .sort(),
+      ).toEqual([
+        ['openai', 'sdk-catalog', 14],
+        ['vllm', 'local/Chat', 14],
+      ]);
+      const byModel = await client.usage.summary({
+        agentId: state.id,
+        sessionId: chat.id,
+        groupBy: 'model',
+        to: Date.now() + 1000,
+      });
+      expect(byModel.groups.map((group) => group.key).sort()).toEqual([
+        'openai/sdk-catalog',
+        'vllm/local/Chat',
+      ]);
+    }, 60000);
+
     it('exercises health, memories, and agent reads against the Rust daemon', async () => {
       await expect(client.health()).resolves.toEqual({
         status: 'ok',
@@ -1117,6 +1256,9 @@ async function startTestDaemon(
         }),
         OPENAI_API_KEY: 'sdk-integration-key',
         OPENAI_BASE_URL: `${modelUrl}/v1`,
+        VLLM_API_KEY: 'sdk-local-key',
+        VLLM_BASE_URL: `${modelUrl}/vllm/v1`,
+        OLLAMA_BASE_URL: modelUrl,
       },
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -1219,7 +1361,40 @@ async function startOpenAiCompatibleStub(): Promise<{
 }> {
   const requests: Array<Record<string, unknown>> = [];
   const server = createHttpServer(async (request, response) => {
-    if (request.method !== 'POST' || request.url !== '/v1/chat/completions') {
+    const local = request.url?.startsWith('/vllm/v1/');
+    if (local && request.headers.authorization !== 'Bearer sdk-local-key') {
+      response.writeHead(401).end();
+      return;
+    }
+    if (request.method === 'GET') {
+      const cloud =
+        request.url === '/v1/models' &&
+        request.headers.authorization === 'Bearer sdk-integration-key';
+      if (
+        cloud ||
+        request.url === '/vllm/v1/models' ||
+        request.url === '/api/tags'
+      ) {
+        response.setHeader('content-type', 'application/json');
+        response.end(
+          JSON.stringify(
+            request.url === '/api/tags'
+              ? { models: [] }
+              : {
+                  data: cloud
+                    ? [{ id: 'sdk-catalog' }]
+                    : [{ id: 'local/Chat', max_model_len: 8192 }],
+                },
+          ),
+        );
+        return;
+      }
+    }
+    if (
+      request.method !== 'POST' ||
+      (request.url !== '/v1/chat/completions' &&
+        request.url !== '/vllm/v1/chat/completions')
+    ) {
       response.statusCode = 404;
       response.end('not found');
       return;
@@ -1228,6 +1403,10 @@ async function startOpenAiCompatibleStub(): Promise<{
     const rawBody = await readIncomingMessage(request);
     const body = JSON.parse(rawBody) as Record<string, unknown>;
     requests.push(body);
+    if (local !== (body.model === 'local/Chat')) {
+      response.writeHead(400).end();
+      return;
+    }
 
     const messages = Array.isArray(body.messages)
       ? (body.messages as Array<Record<string, unknown>>)
@@ -1277,6 +1456,10 @@ async function startOpenAiCompatibleStub(): Promise<{
               args: { command: 'echo sdk-mode-ok' },
             }
           : undefined;
+    if (body.model === 'sdk-catalog') {
+      response.setHeader('x-ratelimit-limit-tokens', '20000');
+      response.setHeader('x-ratelimit-remaining-tokens', '19986');
+    }
     response.setHeader('content-type', 'application/json');
     response.end(
       JSON.stringify({

@@ -33,7 +33,7 @@ const client = createDaemonClient(options);
 | `requestNoBody(path, init, expectedStatus)` | Status-only call; the body is discarded                                                     |
 | `subscribe<T>(path, init?)`                 | Async generator of `DaemonEvent<T>` (`event`, `data`, optional `id`) over SSE               |
 
-Sub-clients: `agents`, `swarms`, `memories`, `sessions`, `runs`, `events`, `attachments`, `approvals`, `automations`, `goals`, `mcp`, `skills`, `communityBundles`, `learning`, `usage`, `logs`, `status`, `system`, `workspace`, `agentFiles`, `agencies`, `connectors`, `voice`, `speech`, `browserScopes`, `chatgpt`.
+Sub-clients: `agents`, `swarms`, `memories`, `sessions`, `runs`, `events`, `attachments`, `approvals`, `automations`, `goals`, `mcp`, `skills`, `communityBundles`, `learning`, `usage`, `logs`, `status`, `system`, `workspace`, `agentFiles`, `agencies`, `connectors`, `voice`, `speech`, `browserScopes`, `chatgpt`, `providerCatalog`, `chatModels`.
 
 ### Errors
 
@@ -214,6 +214,8 @@ See [Connectors](/sdk/connectors/). Owner routes.
 | `speech`        | `capabilities`, `generate`                                                                                                              | Opt-in OpenAI speech output (`ANIMAOS_TTS_ENABLED`)                             |
 | `speech`        | `cancel`                                                                                                                                | Cancel a saved reply on any engine. `speechTextIsValid(text)` checks input.     |
 | `browserScopes` | `get(agentId, runId)`, `list(agentId)`, `policies(agentId)`, `save(agentId, runId, input)`, `stop(agentId, runId, { expectedVersion })` | Owner transport for scoped browser work; never grants a tool or starts a worker |
+| `providerCatalog` | `list`, `refresh` | Local discovery and explicit provider metadata checks |
+| `chatModels` | `get`, `update` | Chat model preferences and recent provider limits |
 | `chatgpt`       | `status`, `login`, `cancel`, `disconnect`, `models`, `refreshModels`                                                                    | Daemon-owned ChatGPT subscription state; credentials never leave the daemon     |
 
 ## Core Types

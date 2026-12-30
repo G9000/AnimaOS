@@ -51,6 +51,7 @@ mod tests {
 }
 
 use crate::connectors::oauth_apps::{InMemoryOAuthAppVault, OAuthVaultBackend, OsOAuthVault};
+use anima_model_adapters::RateLimits;
 use async_trait::async_trait;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
@@ -85,6 +86,8 @@ pub(crate) struct Status {
     pub connected: bool,
     pub account_id: Option<String>,
     pub plan_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credential_expires_at_ms: Option<u64>,
     pub login: Option<LoginStatus>,
     pub error: Option<String>,
 }
@@ -288,6 +291,26 @@ struct Lifecycle {
     generation: u64,
     login: Option<LoginStatus>,
     error: Option<String>,
+    limits: Option<(String, RateLimits)>,
+}
+impl Lifecycle {
+    fn authorize(
+        &mut self,
+        manifest: Manifest,
+        credential: Credential,
+    ) -> models::AuthorizedModels {
+        if self
+            .limits
+            .as_ref()
+            .is_some_and(|(id, _)| id != &manifest.generation)
+        {
+            self.limits = None;
+        }
+        let (_, limits) = self
+            .limits
+            .get_or_insert_with(|| (manifest.generation.clone(), RateLimits::default()));
+        models::AuthorizedModels::new(self.generation, manifest, credential, limits.clone())
+    }
 }
 #[derive(Clone)]
 pub(crate) struct ChatGptAuth {
@@ -591,6 +614,7 @@ impl ChatGptAuth {
             connected: c.is_some(),
             account_id: c.as_ref().map(|c| c.account_id.clone()),
             plan_type: c.as_ref().and_then(|c| c.plan_type.clone()),
+            credential_expires_at_ms: c.as_ref().map(|c| c.expires_at_ms),
             login: l.login.clone(),
             error: l.error.clone(),
         })
@@ -648,6 +672,7 @@ impl ChatGptAuth {
             match result {
                 Ok(Some(c)) => {
                     l.error = self.save(&c).err();
+                    l.limits = None;
                     l.generation += 1;
                     l.login = None;
                     return;
@@ -675,12 +700,13 @@ impl ChatGptAuth {
             l.login = None;
             l.error = None;
             if disconnect {
+                l.limits = None;
                 self.disconnect_vault()?;
             }
         }
         self.status().await
     }
-    pub async fn usable_credential(&self) -> Result<(String, String), String> {
+    pub async fn usable_credential(&self) -> Result<(String, String, RateLimits), String> {
         let context = self
             .usable_context(false)
             .await?
@@ -688,6 +714,7 @@ impl ChatGptAuth {
         Ok((
             context.credential.access_token.clone(),
             context.credential.account_id.clone(),
+            context.limits,
         ))
     }
     async fn usable_context(
@@ -696,8 +723,9 @@ impl ChatGptAuth {
     ) -> Result<Option<models::AuthorizedModels>, String> {
         let _refresh = self.refresh_lock.lock().await;
         let (generation, manifest, c) = {
-            let l = self.lifecycle.lock().await;
+            let mut l = self.lifecycle.lock().await;
             let Some((mut manifest, credential)) = self.load_with_manifest()? else {
+                l.limits = None;
                 return Ok(None);
             };
             if self.layout == VaultLayout::Single && manifest.version == 1 {
@@ -707,11 +735,11 @@ impl ChatGptAuth {
                     manifest = migrated;
                 }
             }
+            if credential.expires_at_ms > now_ms() + 60_000 {
+                return Ok(Some(l.authorize(manifest, credential)));
+            }
             (l.generation, manifest, credential)
         };
-        if c.expires_at_ms > now_ms() + 60_000 {
-            return Ok(Some(models::AuthorizedModels::new(generation, manifest, c)));
-        }
         let refreshed = self.transport.refresh(&c).await;
         let mut l = self.lifecycle.lock().await;
         if l.generation != generation
@@ -724,7 +752,7 @@ impl ChatGptAuth {
             Ok(c) => {
                 let manifest = self.save_with_manifest(&c)?;
                 l.error = None;
-                Ok(Some(models::AuthorizedModels::new(generation, manifest, c)))
+                Ok(Some(l.authorize(manifest, c)))
             }
             Err(e) => {
                 l.error = Some(e.clone());
@@ -763,6 +791,38 @@ mod lifecycle_tests {
             plan_type: Some("plus".into()),
             expires_at_ms: if expired { 0 } else { now_ms() + 3600_000 },
         }
+    }
+    #[tokio::test]
+    async fn status_reports_only_saved_credential_expiry_and_clears_on_disconnect() {
+        let service = ChatGptAuth::in_memory();
+        let saved = credential(false);
+        service.save(&saved).unwrap();
+        let status = serde_json::to_value(service.status().await.unwrap()).unwrap();
+        assert_eq!(status["credentialExpiresAtMs"], saved.expires_at_ms);
+        assert!(!status.to_string().contains("secret"));
+        service.usable_credential().await.unwrap();
+        assert!(service.lifecycle.lock().await.limits.is_some());
+        let disconnected = serde_json::to_value(service.cancel(true).await.unwrap()).unwrap();
+        assert!(disconnected.get("credentialExpiresAtMs").is_none());
+        assert!(service.lifecycle.lock().await.limits.is_none());
+    }
+
+    #[tokio::test]
+    async fn reading_limits_discards_a_different_saved_login_without_refreshing_it() {
+        let service = ChatGptAuth::in_memory();
+        service.save(&credential(false)).unwrap();
+        let (_, _, _old_request) = service.usable_credential().await.unwrap();
+        assert!(service.lifecycle.lock().await.limits.is_some());
+        let mut replacement = credential(true);
+        replacement.account_id = "replacement".into();
+        service.save(&replacement).unwrap();
+        let (snapshot, limits) = service.models_with_limits().await.unwrap();
+        assert_eq!(snapshot.state, "unrequested");
+        assert!(limits.is_empty());
+        assert!(service.lifecycle.lock().await.limits.is_none());
+        let status = service.status().await.unwrap();
+        assert_eq!(status.account_id.as_deref(), Some("replacement"));
+        assert!(status.error.is_none());
     }
     #[async_trait]
     impl AuthTransport for Transport {
@@ -1201,7 +1261,7 @@ mod single_layout_tests {
         let status = auth.status().await.unwrap();
         assert!(status.connected);
         assert_eq!(status.account_id.as_deref(), Some("legacy"));
-        let (_, account) = auth.usable_credential().await.unwrap();
+        let (_, account, _) = auth.usable_credential().await.unwrap();
         assert_eq!(account, "legacy");
         assert_eq!(vault.keys(), vec![SINGLE.to_string()]);
         assert_eq!(auth.manifest().unwrap().unwrap().version, 2);

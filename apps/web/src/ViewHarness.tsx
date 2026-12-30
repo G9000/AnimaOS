@@ -1585,7 +1585,7 @@ export function ViewHarness() {
   const chatModel = useChatModelPreferences(
     activeSession,
     daemon.chatModels,
-    sessionRereads,
+    JSON.stringify([sessionRereads, messagesRefresh, settingsShown]),
   );
   // Second opinions live on each reply; /review asks about the latest one
   // and bumps this so the reply reads its review.
@@ -2107,20 +2107,18 @@ export function ViewHarness() {
                 ? chatModel.busy || !chatModel.view
                 : savingSettings,
               error: activeSession ? chatModel.error : settingsSaveError,
-              choices:
-                activeSession && chatModel.view
-                  ? chatModel.view.availableModels
-                      .filter(
-                        (choice) =>
-                          choice.provider === chatModel.view?.primary.provider,
-                      )
-                      .map((choice) => choice.model)
-                  : undefined,
-              onPick: (model: string) => {
+              catalog: chatModel.view?.availableModels ?? [],
+              connection: chatModel.view?.primaryConnection,
+              limits: chatModel.view?.primaryLimits,
+              refresh: chatModel.refresh,
+              onInherit: chatModel.view?.preferences.primary.mode === 'override'
+                ? () => void chatModel.update({ mode: 'inherit' })
+                : undefined,
+              onPick: (model: string, provider?: string) => {
                 if (activeSession && chatModel.view)
                   void chatModel.update({
                     mode: 'override',
-                    provider: chatModel.view.primary.provider,
+                    provider: provider ?? chatModel.view.primary.provider,
                     model,
                   });
                 else chooseChatModel();
@@ -2130,7 +2128,7 @@ export function ViewHarness() {
                     const view = chatModel.view;
                     const primary = view.primary;
                     const efforts =
-                      view.availableModels.find(
+                      view.primaryReasoningEfforts ?? view.availableModels.find(
                         (choice) =>
                           choice.provider === primary.provider &&
                           choice.model === primary.model,

@@ -1,5 +1,9 @@
 # Documentation changelog
 
+## 2026-12-30
+
+- Document [model discovery and token usage](../apps/docs/src/content/docs/cli/providers.mdx) for ChatGPT, API providers, Ollama and vLLM. Add the [models command](../apps/docs/src/content/docs/cli/daemon.mdx) and [SDK catalog reads](../apps/docs/src/content/docs/sdk/client.mdx). Explain how the daemon handles provider credentials.
+
 ## 2026-12-13
 
 - Add a [Rust Core Quick Start](../apps/docs/src/content/docs/rust-core.mdx) for standalone agents, provider setup and tool use. Add a [direct runtime example](../packages/core-rust/crates/anima-core/README.md#implementing-a-host) and update the contributor guides for controlled model calls, snapshot restore and durable execution.

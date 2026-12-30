@@ -38,6 +38,101 @@ fn resting_until(pool: &KeyPool, provider: &str, key_id: &str) -> Option<u64> {
 }
 
 #[test]
+fn discovery_skips_resting_keys_without_changing_rotation_or_usage() {
+    let pool = memory_pool();
+    let first = add(&pool, "openai", "first");
+    let second = add(&pool, "openai", "second");
+    pool.set_strategy("openai", Strategy::RoundRobin).unwrap();
+    let before = pool.list(1);
+    assert_eq!(pool.discovery_key("openai", 1).unwrap().id, first.id);
+    assert_eq!(before, pool.list(1));
+    assert_eq!(pool.pick("openai", 2).unwrap().id, first.id);
+    pool.report(
+        "openai",
+        &first.id,
+        failure(ModelFailureKind::RateLimited, Some(429), None),
+        3,
+    );
+    assert_eq!(pool.discovery_key("openai", 4).unwrap().id, second.id);
+    assert_eq!(
+        pool.last_picked("openai").as_deref(),
+        Some(first.id.as_str())
+    );
+}
+
+#[tokio::test]
+async fn usage_limits_are_scoped_to_the_last_picked_key_and_never_persist() {
+    use anima_core::{AgentConfig, ModelAdapter, ModelGenerateRequest};
+    use anima_model_adapters::{ProviderAdapterConfig, ProviderCredential, ProviderModelAdapter};
+    use axum::{routing::post, Json, Router};
+    use serde_json::json;
+
+    let api = Router::new().route(
+        "/v1/chat/completions",
+        post(|| async {
+            (
+                [
+                    ("x-ratelimit-limit-tokens", "12000"),
+                    ("x-ratelimit-remaining-tokens", "7488"),
+                    ("x-ratelimit-reset-tokens", "1m12s"),
+                ],
+                Json(json!({
+                    "choices":[{"message":{"content":"hi"},"finish_reason":"stop"}],
+                    "usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
+                })),
+            )
+        }),
+    );
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}/v1", socket.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(socket, api).await.unwrap() });
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("provider-keys.json");
+    let pool = KeyPool::open(Some(file.clone()), &BTreeMap::new()).unwrap();
+    let first = add(&pool, "openai", "first");
+    let second = add(&pool, "openai", "second");
+    pool.set_strategy("openai", Strategy::RoundRobin).unwrap();
+    let adapter = ProviderModelAdapter::new(ProviderAdapterConfig {
+        providers: BTreeMap::from([(
+            "openai".into(),
+            ProviderCredential {
+                api_key: None,
+                base_url,
+            },
+        )]),
+        key_source: Some(std::sync::Arc::new(pool.clone())),
+    });
+    let config: AgentConfig = serde_json::from_value(json!({
+        "name":"test", "model":"gpt-test", "provider":"openai"
+    }))
+    .unwrap();
+    let request = ModelGenerateRequest {
+        system: String::new(),
+        messages: vec![],
+        temperature: None,
+        max_tokens: None,
+    };
+    adapter.generate(&config, &request).await.unwrap();
+    server.abort();
+    let limits = serde_json::to_value(pool.usage_limits("openai")).unwrap();
+    assert_eq!(limits[0]["limitTokens"], 12000);
+    assert_eq!(limits[0]["remainingTokens"], 7488);
+    assert!(limits[0]["observedAtMs"].is_u64());
+    assert!(limits[0]["resetsAtMs"].is_u64());
+    assert!(!limits.to_string().contains("first"));
+    assert_eq!(pool.pick("openai", 1).unwrap().id, second.id);
+    assert!(pool.usage_limits("openai").is_empty());
+    assert_eq!(pool.pick("openai", 2).unwrap().id, first.id);
+    assert_eq!(pool.usage_limits("openai").len(), 1);
+    assert!(pool.detached("openai").usage_limits("openai").is_empty());
+    pool.set_strategy("openai", Strategy::FillFirst).unwrap();
+    let stored = std::fs::read_to_string(file).unwrap();
+    assert!(!stored.contains("remainingTokens") && !stored.contains("limits"));
+    pool.remove("openai", &first.id).unwrap();
+    assert!(pool.usage_limits("openai").is_empty());
+}
+
+#[test]
 fn fill_first_uses_the_first_ready_key_and_skips_resting_ones() {
     let pool = memory_pool();
     let first = add(&pool, "openai", "sk-first-0000");

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Input } from '@ui-sdk/react/input';
-import { MODEL_SUGGESTIONS } from '../../lib/daemon-api';
+import { CatalogModelSelect } from '../models/CatalogModelSelect';
+import { connectionLabel } from '../../lib/model-catalog';
 import { ChatGptConnection } from '../ChatGptConnection';
 import { ChatGptModelSelect } from '../ChatGptModelSelect';
 import { AddKeyForm } from '../models/AddKeyForm';
@@ -80,7 +80,11 @@ export function ModelFields({
         ))}
       </div>
       {source === 'local' ? (
-        <LocalModels choice={choice} replied={replied} />
+        <LocalModels
+          choice={choice}
+          replied={replied}
+          onProvidersChanged={onProvidersChanged}
+        />
       ) : source === 'chatgpt' ? (
         <ChatGptModels
           choice={choice}
@@ -117,7 +121,9 @@ function ModelLabel({ replied }: { replied: boolean }) {
 function LocalModels({
   choice,
   replied,
+  onProvidersChanged,
 }: {
+  onProvidersChanged(): Promise<void>;
   choice: ModelChoice;
   replied: boolean;
 }) {
@@ -136,6 +142,7 @@ function LocalModels({
     (item) =>
       item.provider === chosen?.provider && item.model === chosen?.model,
   );
+  const protectedServers = servers?.filter((server) => server.needsKey) ?? [];
   const running = servers?.filter((server) => server.running) ?? [];
   return (
     <>
@@ -164,17 +171,38 @@ function LocalModels({
               <li key={server.id}>
                 <span>{shortLabel(server.label)}</span>
                 <span data-running={server.running || undefined}>
-                  {!server.running
-                    ? 'Not running'
-                    : server.models.length
-                      ? 'Running'
-                      : 'Running, no models'}
+                  {server.needsKey
+                    ? 'Key required'
+                    : !server.running
+                      ? 'Not running'
+                      : server.models.length
+                        ? 'Running'
+                        : 'Running, no models'}
                 </span>
               </li>
             ))}
           </ul>
         )}
       </div>
+      {protectedServers.map((server) => (
+        <div key={server.id} className="onboarding__section">
+          <span className="onboarding__label">
+            {shortLabel(server.label)} API key
+          </span>
+          <AddKeyForm
+            providers={[{ id: server.id, label: shortLabel(server.label) }]}
+            variant="onboarding"
+            buttonLabel={'Connect ' + shortLabel(server.label)}
+            disabled={checking}
+            warnIfNotPersisted
+            onAdded={async () => {
+              choice.keyAdded();
+              check();
+              await onProvidersChanged();
+            }}
+          />
+        </div>
+      ))}
       {(options.length > 0 || (servers && chosen)) && (
         <div className="onboarding__section">
           <ModelLabel replied={replied} />
@@ -205,15 +233,19 @@ function LocalModels({
           </select>
         </div>
       )}
-      {servers && (!options.length || (chosen && listed < 0)) && (
-        <Note tone="warning">
-          {chosen
-            ? `${choice.providerLabel} isn’t offering this model right now. Start it and check again, or choose another.`
-            : running.length
-              ? `${shortLabel(running[0].label)} has no chat models yet. Download one, then check again.`
-              : 'No model server is running. Start one and check again, or use ChatGPT or an API key.'}
-        </Note>
-      )}
+      {servers &&
+        ((!options.length && !protectedServers.length) ||
+          (chosen && listed < 0)) && (
+          <Note tone="warning">
+            {chosen
+              ? `${choice.providerLabel} isn’t offering this model right now. Start it and check again, or choose another.`
+              : running.length
+                ? running[0].id === 'vllm'
+                  ? 'vLLM has no chat models yet. Serve a model, then check again.'
+                  : 'Ollama has no chat models yet. Download one, then check again.'
+                : 'No model server is running. Start one and check again, or use ChatGPT or an API key.'}
+          </Note>
+        )}
     </>
   );
 }
@@ -280,12 +312,18 @@ function KeyModels({
         >
           {keyProviders.map((item) => (
             <option key={item.id} value={item.id}>
-              {item.label}
+              {item.label} ·{' '}
+              {connectionLabel(
+                item.id,
+                choice.catalog.providers?.find((entry) => entry.id === item.id)
+                  ?.catalog?.state,
+                item.configured,
+              )}
             </option>
           ))}
         </select>
       </div>
-      {(!configured || keyRejected) && (
+      {(!configured || keyRejected || choice.keyNeedsAttention) && (
         <div className="onboarding__section">
           <span className="onboarding__label">
             {configured ? 'Use a different key' : 'API key'}
@@ -307,39 +345,16 @@ function KeyModels({
       )}
       {configured && (
         <div className="onboarding__section">
-          <ModelLabel replied={replied} />
-          <select
-            ref={modelSelect}
-            id="onboarding-model"
-            className="onboarding__input"
-            value={pick.model}
-            onChange={(event) => choice.setPick({ model: event.target.value })}
-          >
-            {(MODEL_SUGGESTIONS[provider] ?? []).map((suggestion) => (
-              <option key={suggestion} value={suggestion}>
-                {suggestion}
-              </option>
-            ))}
-            <option value="__custom__">Custom model…</option>
-          </select>
-          {pick.model === '__custom__' && (
-            <>
-              <label
-                htmlFor="onboarding-custom-model"
-                className="onboarding__label"
-              >
-                Custom model
-              </label>
-              <Input
-                id="onboarding-custom-model"
-                className="onboarding__input onboarding__input--mono"
-                value={pick.custom}
-                onValueChange={(custom) => choice.setPick({ custom })}
-                placeholder="Enter a model ID"
-                spellCheck={false}
-              />
-            </>
-          )}
+          <CatalogModelSelect
+            catalog={choice.catalog}
+            provider={provider}
+            model={pick.model}
+            customModel={pick.custom}
+            onModelChange={(model) => choice.setPick({ model })}
+            onCustomModelChange={(custom) => choice.setPick({ custom })}
+            onboardingRef={modelSelect}
+            replied={replied}
+          />
         </div>
       )}
     </>

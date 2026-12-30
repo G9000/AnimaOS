@@ -6,6 +6,7 @@ import {
 } from '../provider-config.js';
 
 const mockDaemonClient = {
+  providerCatalog: { list: vi.fn() },
   agents: {
     create: vi.fn(),
     run: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock('./launch.js', () => ({
 describe('CLI daemon-backed command cutover', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDaemonClient.providerCatalog.list.mockReset();
     mockDaemonClient.agents.create.mockReset();
     mockDaemonClient.agents.run.mockReset();
     mockDaemonClient.agents.list.mockReset();
@@ -73,6 +75,8 @@ describe('CLI daemon-backed command cutover', () => {
   });
 
   it('run command delegates task execution to the daemon client', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'private-value');
+    vi.stubEnv('OPENAI_BASE_URL', 'https://private.example/v1');
     mockDaemonClient.agents.create.mockResolvedValue({
       state: {
         id: 'agent-1',
@@ -212,6 +216,71 @@ describe('CLI daemon-backed command cutover', () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
+  it('runs the only served local model with its exact ID when no model was passed', async () => {
+    mockDaemonClient.providerCatalog.list.mockResolvedValueOnce({
+      providers: [
+        { id: 'vllm', state: 'ready', models: [{ id: 'Org/Served-Chat' }] },
+      ],
+    });
+    mockDaemonClient.agents.create.mockResolvedValueOnce({
+      state: { id: 'local' },
+    });
+    mockDaemonClient.agents.run.mockResolvedValueOnce({
+      agent: { state: { tokenUsage: { totalTokens: 4 } } },
+      result: { status: 'success', data: { text: 'ok' }, durationMs: 1 },
+    });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { buildProgram } = await import('../index.js');
+    await buildProgram().parseAsync([
+      'node',
+      'animaos',
+      'run',
+      'Hi',
+      '-p',
+      'vllm',
+      '--no-tui',
+    ]);
+    expect(mockDaemonClient.agents.create).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'Org/Served-Chat', provider: 'vllm' }),
+    );
+    expect(mockDaemonClient.agents.run).toHaveBeenCalledWith('local', {
+      text: 'Hi',
+    });
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('never guesses a plan model, a partial local result or one of several aliases', async () => {
+    const { executeChatCommand } = await import('./chat.js');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const provider of ['chatgpt', 'anthropic']) {
+      await executeChatCommand(
+        { name: 'Chat', provider },
+        { client: mockDaemonClient },
+      );
+    }
+    expect(mockDaemonClient.providerCatalog.list).not.toHaveBeenCalled();
+    for (const row of [
+      { state: 'ready', models: [{ id: 'a' }, { id: 'b' }] },
+      { state: 'ready', models: [{ id: 'a' }], truncated: true },
+      { state: 'stale', models: [{ id: 'a' }] },
+    ]) {
+      mockDaemonClient.providerCatalog.list.mockResolvedValueOnce({
+        providers: [{ id: 'ollama', ...row }],
+      });
+      await executeChatCommand(
+        { name: 'Chat', provider: 'ollama' },
+        { client: mockDaemonClient },
+      );
+    }
+    expect(mockDaemonClient.agents.create).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledTimes(5);
+    expect(error).toHaveBeenCalledWith(
+      'Error:',
+      expect.stringContaining('--model'),
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
   it('parses swarm-mode run requests through the daemon swarm client', async () => {
     mockDaemonClient.swarms.create.mockResolvedValue({
       id: 'swarm-1',
@@ -328,61 +397,27 @@ describe('CLI daemon-backed command cutover', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('forwards api-key overrides to daemon-backed run', async () => {
-    mockDaemonClient.agents.create.mockResolvedValue({
-      state: {
-        id: 'agent-run-override',
-        name: 'task-agent',
-        status: 'idle',
-        tokenUsage: {
-          totalTokens: 7,
-        },
-      },
-    });
-    mockDaemonClient.agents.run.mockResolvedValue({
-      agent: {
-        state: {
-          tokenUsage: {
-            totalTokens: 7,
-          },
-        },
-      },
-      result: {
-        status: 'success',
-        data: { text: 'daemon handled override' },
-        durationMs: 5,
-      },
-    });
-
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('rejects a one-off provider key before creating an agent or swarm', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { executeRunCommand } = await import('./run.js');
-
-    await expect(
-      executeRunCommand('Reject ignored api key', {
-        model: 'gpt-4o-mini',
+    for (const strategy of [undefined, 'supervisor'] as const) {
+      await executeRunCommand('Check my plan', {
         provider: 'openai',
+        model: 'gpt-4o-mini',
         name: 'task-agent',
-        apiKey: 'secret',
+        apiKey: 'private-value',
         tui: false,
-      }),
-    ).resolves.toBeUndefined();
-
-    expect(mockDaemonClient.agents.create).toHaveBeenCalledWith({
-      model: 'gpt-4o-mini',
-      name: 'task-agent',
-      permissionMode: 'operate',
-      provider: 'openai',
-      settings: { apiKey: 'secret' },
-      system:
-        'You are a helpful task agent. Use tools when needed. Be concise.',
-    });
-    expect(mockDaemonClient.agents.run).toHaveBeenCalledWith(
-      'agent-run-override',
-      { text: 'Reject ignored api key' },
+        strategy,
+      });
+    }
+    expect(mockDaemonClient.agents.create).not.toHaveBeenCalled();
+    expect(mockDaemonClient.swarms.create).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(
+      'Error:',
+      expect.stringContaining('daemon'),
     );
-    expect(logSpy).toHaveBeenCalled();
-    expect(errorSpy).not.toHaveBeenCalled();
+    expect(JSON.stringify(error.mock.calls)).not.toContain('private-value');
+    expect(process.exitCode).toBe(1);
   });
 
   it('chat uses a single daemon-backed agent session without forcing a provider', async () => {
@@ -443,50 +478,25 @@ describe('CLI daemon-backed command cutover', () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it('forwards api-key overrides to daemon-backed chat', async () => {
-    mockDaemonClient.agents.create.mockResolvedValue({
-      state: {
-        id: 'agent-chat-override',
-        name: 'task-agent',
-        status: 'idle',
-      },
-    });
-
-    const readline = {
-      question: vi.fn((_: string, callback: (input: string) => void) => {
-        callback('exit');
-      }),
-      close: vi.fn(),
-    };
-
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('rejects a one-off chat key before creating a session', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { executeChatCommand } = await import('./chat.js');
-
-    await expect(
-      executeChatCommand(
-        {
-          model: 'gpt-4o-mini',
-          name: 'task-agent',
-          apiKey: 'secret',
-        },
-        {
-          client: mockDaemonClient,
-          createReadline: () => readline as any,
-        },
-      ),
-    ).resolves.toBeUndefined();
-
-    expect(mockDaemonClient.agents.create).toHaveBeenCalledWith({
-      model: 'gpt-4o-mini',
-      name: 'task-agent',
-      permissionMode: 'operate',
-      provider: 'openai',
-      settings: { apiKey: 'secret' },
-      system:
-        'You are a helpful task agent. Use tools when needed. Be concise.',
-    });
-    expect(readline.close).toHaveBeenCalledOnce();
-    expect(errorSpy).not.toHaveBeenCalled();
+    await executeChatCommand(
+      {
+        model: 'served/model',
+        name: 'task-agent',
+        provider: 'vllm',
+        apiKey: 'private-value',
+      },
+      { client: mockDaemonClient },
+    );
+    expect(mockDaemonClient.agents.create).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(
+      'Error:',
+      expect.stringContaining('daemon'),
+    );
+    expect(JSON.stringify(error.mock.calls)).not.toContain('private-value');
+    expect(process.exitCode).toBe(1);
   });
 
   it('reports daemon setup failures without throwing from chat', async () => {

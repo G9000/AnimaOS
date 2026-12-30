@@ -6,6 +6,8 @@
 //! put to rest (or written to the key file) because the owner tried it.
 //! Upstream error text is only read to pick a reason; it never reaches the
 //! caller, because it can hold provider response bodies.
+pub(crate) mod catalog;
+mod discovery;
 #[cfg(test)]
 mod tests;
 
@@ -70,6 +72,8 @@ pub(crate) struct LocalServer {
     pub label: String,
     /// Whether a model server answered with its model list.
     pub running: bool,
+    #[serde(rename = "needsKey", skip_serializing_if = "Option::is_none")]
+    pub needs_key: Option<bool>,
     /// Models that can chat, as the server names them.
     pub models: Vec<String>,
 }
@@ -86,6 +90,7 @@ pub(crate) struct CheckContext {
 pub(crate) struct ProviderChecks {
     config: Arc<ProviderAdapterConfig>,
     timeout: Duration,
+    catalog_cache: catalog::CatalogCache,
     turns: Arc<Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
@@ -101,6 +106,7 @@ impl ProviderChecks {
         Self {
             config: Arc::new(config),
             timeout,
+            catalog_cache: catalog::CatalogCache::default(),
             turns: Arc::default(),
         }
     }
@@ -211,91 +217,6 @@ impl ProviderChecks {
             })
             .to_owned()
     }
-
-    /// Every provider that needs no key, with whether its server is up. The
-    /// addresses are the daemon's own settings, never a caller's.
-    pub(crate) async fn local_servers(&self, keys: &KeyPool) -> Vec<LocalServer> {
-        let probes = provider_definitions()
-            .iter()
-            .filter(|definition| !definition.requires_key)
-            .map(|definition| async move {
-                let models = self.probe(definition, keys).await;
-                LocalServer {
-                    id: definition.id.to_owned(),
-                    label: definition.label.to_owned(),
-                    running: models.is_some(),
-                    models: models.unwrap_or_default(),
-                }
-            });
-        futures::future::join_all(probes).await
-    }
-
-    /// The server's models, or `None` when nothing there answers with a model
-    /// list: another program on the same port is not a model server.
-    async fn probe(&self, definition: &ProviderDefinition, keys: &KeyPool) -> Option<Vec<String>> {
-        let base = self.base_url(definition);
-        let base = base.trim_end_matches('/');
-        // Ollama lists what is downloaded at its own endpoint, beside `/v1`.
-        let ollama = definition.id == "ollama";
-        let url = if ollama {
-            format!("{}/api/tags", base.strip_suffix("/v1").unwrap_or(base))
-        } else {
-            format!("{base}/models")
-        };
-        let mut request = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(PROBE_TIMEOUT)
-            .build()
-            .ok()?
-            .get(url);
-        let key = keys
-            .detached(definition.id)
-            .pick(definition.id, anima_core::primitives::now_millis())
-            .map(|picked| picked.key)
-            .or_else(|| self.config.providers.get(definition.id)?.api_key.clone());
-        if let Some(key) = key {
-            request = request.bearer_auth(key);
-        }
-        let mut response = request.send().await.ok()?;
-        if !response.status().is_success() {
-            return None;
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.ok()? {
-            if bytes.len() + chunk.len() > MAX_PROBE_BYTES {
-                return None;
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        let body: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-        let (list, name) = if ollama {
-            ("models", "name")
-        } else {
-            ("data", "id")
-        };
-        Some(
-            body.get(list)?
-                .as_array()?
-                .iter()
-                .filter(|model| !only_embeds(model, name))
-                .filter_map(|model| model.get(name)?.as_str())
-                .filter(|id| !id.trim().is_empty() && id.chars().count() <= MAX_MODEL_CHARS)
-                .map(str::to_owned)
-                .collect(),
-        )
-    }
-}
-
-/// Embedding models are listed beside chat models but cannot answer.
-fn only_embeds(model: &serde_json::Value, name: &str) -> bool {
-    let text = |value: Option<&serde_json::Value>| {
-        value
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-            .to_ascii_lowercase()
-    };
-    text(model.get(name)).contains("embed")
-        || text(model.pointer("/details/family")).contains("bert")
 }
 
 /// When every real key rests, runs are refused without asking the provider.

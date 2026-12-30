@@ -1,12 +1,9 @@
+import { modelIds } from '../../lib/model-catalog';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { DelegationPolicy, ModelChoice } from '@animaos/sdk';
 
-import {
-  isMockProvider,
-  MODEL_SUGGESTIONS,
-  type DaemonProvider,
-} from '../../lib/daemon-api';
+import { isMockProvider, type DaemonProvider } from '../../lib/daemon-api';
 import { PhosphorIcon, type PhosphorIconName } from '../PhosphorIcon';
 import { ghostBtnCls, primaryBtnCls } from '../ui-bits';
 import {
@@ -227,7 +224,7 @@ function ModelPicker({
   providers: readonly DaemonProvider[] | null;
   onChange: (choice: ModelChoice) => void;
 }) {
-  const models = MODEL_SUGGESTIONS[choice.provider] ?? [];
+  const models = modelIds(providers, choice.provider);
   const [custom, setCustom] = useState(!models.includes(choice.model));
   useResetOnChange([choice.provider, choice.model], () => {
     if (!models.includes(choice.model)) setCustom(true);
@@ -247,7 +244,7 @@ function ModelPicker({
           onChange={(event) =>
             onChange({
               provider: event.target.value,
-              model: MODEL_SUGGESTIONS[event.target.value]?.[0] ?? '',
+              model: modelIds(providers, event.target.value)[0] ?? '',
             })
           }
         >
@@ -375,7 +372,7 @@ export function DelegationSettings({
       model:
         !fallback && provider === main.provider
           ? main.model
-          : (MODEL_SUGGESTIONS[provider]?.[0] ?? ''),
+          : (modelIds(providers, provider)[0] ?? ''),
     };
   };
   const next = policyFrom(draft);

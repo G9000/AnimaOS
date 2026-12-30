@@ -164,6 +164,10 @@ beforeEach(() => {
   });
   vi.spyOn(daemon, 'providerKeys').mockResolvedValue({ providers: [] });
   vi.spyOn(daemon, 'sideModel').mockResolvedValue(null);
+  vi.spyOn(daemon.providerCatalog, 'list').mockResolvedValue({ providers: [] });
+  vi.spyOn(daemon, 'usageSummary').mockRejectedValue(
+    new Error('No fixture usage'),
+  );
 });
 
 it('grants programmatic chains separately while preserving current custom permissions', async () => {
@@ -1814,6 +1818,8 @@ describe('SettingsPanel access', () => {
       }),
     );
     expect(network).not.toHaveBeenCalled();
+    expect(daemon.providerCatalog.list).not.toHaveBeenCalled();
+    expect(daemon.usageSummary).not.toHaveBeenCalled();
   });
 
   it('retains the draft and focuses an announced save error', async () => {

@@ -1,3 +1,10 @@
+import { useEffect, useState } from 'react';
+import type {
+  CatalogState,
+  ChatModelOption,
+  ProviderUsageLimit,
+} from '@animaos/sdk';
+import { connectionLabel, providerName } from '../lib/model-catalog';
 import { useMenuButton } from '../hooks/useMenuButton';
 import { ComposerMenu } from './ComposerMenu';
 import { MODEL_SUGGESTIONS } from '../lib/daemon-api';
@@ -17,9 +24,14 @@ export interface ComposerModelState {
   current: string;
   busy?: boolean;
   choices?: readonly string[];
+  catalog?: readonly ChatModelOption[];
+  connection?: CatalogState | null;
+  limits?: readonly ProviderUsageLimit[];
+  refresh?(): void;
+  onInherit?(): void;
   moreLabel?: string;
   error?: string | null;
-  onPick(model: string): void;
+  onPick(model: string, provider?: string): void;
   /** Every other model lives in Settings. */
   onMore?(): void;
   /** How hard the chosen model thinks, when it offers a choice. */
@@ -27,6 +39,102 @@ export interface ComposerModelState {
   /** null: the model's own default. */
   effort?: string | null;
   onEffort?(effort: string | null): void;
+}
+
+function ModelGroup({
+  model,
+  provider,
+  choices,
+  close,
+}: {
+  model: ComposerModelState;
+  provider: string;
+  choices: readonly ChatModelOption[];
+  close: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const primary = provider === model.provider;
+  const ids = [
+    ...new Set([
+      ...(primary ? [model.current] : []),
+      ...choices.map((choice) => choice.model),
+    ]),
+  ].filter(Boolean);
+  const label = providerName(provider);
+  const suggested = choices.some((choice) => choice.source === 'suggested');
+  const state = primary
+    ? model.connection
+    : choices[0]?.source === 'discovered'
+      ? 'ready'
+      : null;
+  const status = state ? connectionLabel(provider, state) : '';
+  const limit = primary ? 4 : 2;
+  const visible = expanded ? ids : ids.slice(0, limit);
+  return (
+    <>
+      <span className="composer-menu-label">
+        {[label, status, suggested && 'Suggestions']
+          .filter(Boolean)
+          .join(' · ')}
+      </span>
+      {visible.map((name) => {
+        const current = primary && name === model.current;
+        return (
+          <button
+            key={name}
+            type="button"
+            role="menuitemradio"
+            aria-label={primary ? name : label + ' · ' + name}
+            aria-checked={current}
+            disabled={model.busy}
+            className="composer-menu-item composer-menu-item--model"
+            title={name}
+            onClick={() => {
+              close();
+              if (current) return;
+              if (primary) model.onPick(name);
+              else model.onPick(name, provider);
+            }}
+          >
+            <span>
+              <strong>{name}</strong>
+            </span>
+            {current && <PhosphorIcon name="check" />}
+          </button>
+        );
+      })}
+      {ids.length > limit && (
+        <button
+          type="button"
+          role="menuitem"
+          className="composer-menu-item composer-menu-more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded
+            ? 'Show fewer'
+            : 'Show ' + (ids.length - limit) + ' more from ' + label}
+        </button>
+      )}
+    </>
+  );
+}
+
+function modelGroups(model: ComposerModelState) {
+  const groups = new Map<string, ChatModelOption[]>([[model.provider, []]]);
+  const choices =
+    model.catalog ??
+    (model.choices ?? MODEL_SUGGESTIONS[model.provider] ?? []).map((name) => ({
+      provider: model.provider,
+      model: name,
+      reasoningEfforts: [],
+    }));
+  for (const choice of choices) {
+    const group = groups.get(choice.provider);
+    if (group) group.push(choice);
+    else groups.set(choice.provider, [choice]);
+  }
+  return [...groups];
 }
 
 const EFFORT_LABELS: Record<string, string> = {
@@ -53,17 +161,14 @@ export function ComposerMode({
 }) {
   const { open, close, triggerProps, menuProps } = useMenuButton();
 
+  const refresh = model?.refresh;
+  useEffect(() => {
+    if (open) refresh?.();
+  }, [open, refresh]);
+
   if (!mode && !model) return null;
 
   const planning = mode?.plan === true && mode.canPlan;
-  const models = model
-    ? [
-        ...new Set([
-          model.current,
-          ...(model.choices ?? MODEL_SUGGESTIONS[model.provider] ?? []),
-        ]),
-      ].filter(Boolean)
-    : [];
 
   return (
     <div className="composer-mode">
@@ -133,25 +238,28 @@ export function ComposerMode({
           )}
           {model && (
             <div role="group" aria-label="Model">
-              <span className="composer-menu-label">Model</span>
-              {models.map((name) => (
+              {model.onInherit && (
                 <button
-                  key={name}
                   type="button"
-                  role="menuitemradio"
-                  aria-checked={name === model.current}
+                  role="menuitem"
+                  className="composer-menu-item composer-menu-more"
                   disabled={model.busy}
-                  className="composer-menu-item composer-menu-item--model"
                   onClick={() => {
                     close();
-                    if (name !== model.current) model.onPick(name);
+                    model.onInherit?.();
                   }}
                 >
-                  <span>
-                    <strong>{name}</strong>
-                  </span>
-                  {name === model.current && <PhosphorIcon name="check" />}
+                  Use agent default
                 </button>
+              )}
+              {modelGroups(model).map(([provider, choices]) => (
+                <ModelGroup
+                  key={provider}
+                  model={model}
+                  provider={provider}
+                  choices={choices}
+                  close={close}
+                />
               ))}
               {model.onEffort && model.efforts && model.efforts.length > 0 && (
                 <div

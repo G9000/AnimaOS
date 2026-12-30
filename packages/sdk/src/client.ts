@@ -6,6 +6,7 @@ import { VoiceClient } from './voice.js';
 import { SpeechClient } from './speech.js';
 import { GoalsClient } from './goals.js';
 import { WorkspaceClient } from './workspace.js';
+import { ProviderCatalogClient } from './provider-catalog.js';
 import { ChatGptClient } from './chatgpt.js';
 import { ConnectorsClient } from './connectors.js';
 import { MemoriesClient } from './memories.js';
@@ -87,6 +88,7 @@ export class DaemonClient {
   readonly voice: VoiceClient;
   readonly speech: SpeechClient;
   readonly workspace: WorkspaceClient;
+  readonly providerCatalog: ProviderCatalogClient;
   readonly chatgpt: ChatGptClient;
   readonly agents: AgentsClient;
   readonly goals: GoalsClient;
@@ -146,6 +148,7 @@ export class DaemonClient {
     this.workspace = new WorkspaceClient(this);
     this.agents = new AgentsClient(this);
     this.goals = new GoalsClient(this);
+    this.providerCatalog = new ProviderCatalogClient(this);
     this.chatgpt = new ChatGptClient(this);
     this.connectors = new ConnectorsClient(this);
     this.memories = new MemoriesClient(this);

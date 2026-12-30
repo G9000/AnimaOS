@@ -870,11 +870,13 @@ fn session_daemon() -> (Arc<RwLock<DaemonState>>, String) {
 #[tokio::test]
 async fn session_get_includes_usage_totals_and_the_list_does_not() {
     let (state, agent) = session_daemon();
+    let mut title = row("u2", &agent, Some("chat:plans"), 2_000);
+    title.source = UsageSource::Title;
     seed(
         &state,
         vec![
             row("u1", &agent, Some("chat:plans"), 1_000),
-            row("u2", &agent, Some("chat:plans"), 2_000),
+            title,
             row("u3", &agent, Some("chat:other"), 3_000),
         ],
     )
@@ -894,6 +896,12 @@ async fn session_get_includes_usage_totals_and_the_list_does_not() {
     assert_eq!(usage["calls"], 2);
     assert_eq!(usage["totalTokens"], 30);
     assert_eq!(usage["costMicros"], 200);
+    let sources = usage["bySource"].as_array().unwrap();
+    assert_eq!(sources.len(), 2);
+    assert_eq!(sources[0]["key"], "chat");
+    assert_eq!(sources[0]["totals"]["totalTokens"], 15);
+    assert_eq!(sources[1]["key"], "title");
+    assert_eq!(sources[1]["totals"]["totalTokens"], 15);
 
     for uri in [
         format!("/api/agents/{agent}/sessions"),

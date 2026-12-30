@@ -71,7 +71,7 @@ describe('ProviderKeys', () => {
     expect(screen.getByRole('heading', { name: 'API keys' })).toBeVisible();
     expect(
       screen.getByText(
-        "Keys stay in the operating-system keychain, never in anima's files.",
+        'Anima masks saved keys here. When persistence is enabled, the daemon stores added keys in a local file.',
       ),
     ).toBeVisible();
 
@@ -247,7 +247,15 @@ describe('ProviderKeys', () => {
     // One key: nothing to take turns between.
     expect(screen.queryByLabelText('How OpenAI picks a key')).toBeNull();
     expect(within(listed).queryByText('Anthropic')).toBeNull();
-    // The form starts on a provider without a key.
+    const picker = screen.getByLabelText('Provider for the new key');
+    await user.type(
+      screen.getByLabelText('API key for Anthropic'),
+      'unfinished',
+    );
+    await user.selectOptions(picker, 'openai');
+    expect(screen.getByLabelText('API key for OpenAI')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Add key' })).toBeDisabled();
+    await user.selectOptions(picker, 'anthropic');
     await user.type(screen.getByLabelText('API key for Anthropic'), 'sk-ant-x');
     await user.click(screen.getByRole('button', { name: 'Add key' }));
     expect(add).toHaveBeenCalledWith('anthropic', { key: 'sk-ant-x' });

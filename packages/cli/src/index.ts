@@ -7,6 +7,7 @@ import { runCommand } from './commands/run.js';
 import { chatCommand } from './commands/chat.js';
 import { createCommand } from './commands/create.js';
 import { launchCommand } from './commands/launch.js';
+import { modelsCommand } from './commands/models.js';
 import { agentsCommand } from './commands/agents.js';
 import { assistantCommand } from './commands/assistant.js';
 export { createCliDaemonClient } from './client.js';
@@ -24,6 +25,7 @@ export function buildProgram(): Command {
   program.addCommand(createCommand);
   program.addCommand(launchCommand);
   program.addCommand(agentsCommand);
+  program.addCommand(modelsCommand);
   program.addCommand(assistantCommand);
 
   return program;

@@ -1,9 +1,9 @@
+import { modelIds } from '../../lib/model-catalog';
 import { useEffect, useState } from 'react';
 
 import {
   daemon,
   isMockProvider,
-  MODEL_SUGGESTIONS,
   type DaemonProvider,
   type ModelChoice,
 } from '../../lib/daemon-api';
@@ -111,7 +111,7 @@ export function SideModel({
               onChange={(event) => {
                 const next = event.target.value;
                 setProvider(next);
-                setModel(next ? (MODEL_SUGGESTIONS[next]?.[0] ?? '') : '');
+                setModel(next ? (modelIds(providers, next)[0] ?? '') : '');
               }}
             >
               <option value="">Each agent's own model</option>
@@ -131,7 +131,7 @@ export function SideModel({
               onChange={(event) => setModel(event.target.value)}
             />
             <datalist id="side-model-suggestions">
-              {(MODEL_SUGGESTIONS[provider] ?? []).map((m) => (
+              {modelIds(providers, provider).map((m) => (
                 <option key={m} value={m} />
               ))}
             </datalist>

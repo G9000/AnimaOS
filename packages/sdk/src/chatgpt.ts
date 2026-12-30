@@ -11,6 +11,8 @@ export interface ChatGptStatus {
   connected: boolean;
   accountId: string | null;
   planType: string | null;
+  /** Saved access credential lifetime. The daemon can refresh it on demand. */
+  credentialExpiresAtMs?: number;
   login: ChatGptLogin | null;
   error: string | null;
 }

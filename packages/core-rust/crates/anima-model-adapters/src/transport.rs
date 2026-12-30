@@ -34,7 +34,9 @@ pub(crate) fn retry_after_seconds(headers: &HeaderMap) -> Option<u64> {
     if let Some(epoch) = text("anthropic-ratelimit-requests-reset").and_then(parse_rfc3339) {
         return Some(until(epoch));
     }
-    text("x-ratelimit-reset-requests").and_then(parse_reset_duration)
+    text("x-ratelimit-reset-requests")
+        .and_then(parse_reset_millis)
+        .map(|ms| ms.div_ceil(1_000))
 }
 
 /// The error with ` (retry after Ns)` appended when the response carried a hint.
@@ -88,7 +90,7 @@ fn parse_http_date(value: &str) -> Option<u64> {
 }
 
 /// `2024-05-01T12:30:00Z`, with optional fraction or numeric offset.
-fn parse_rfc3339(value: &str) -> Option<u64> {
+pub(crate) fn parse_rfc3339(value: &str) -> Option<u64> {
     let (date, time) = value.split_once(['T', 't'])?;
     let mut ymd = date.split('-').map(|part| part.parse::<i64>().ok());
     let (y, mo, d) = (ymd.next()??, ymd.next()??, ymd.next()??);
@@ -118,8 +120,8 @@ fn parse_rfc3339(value: &str) -> Option<u64> {
     u64::try_from(epoch).ok()
 }
 
-/// `1s`, `6m0s`, `20ms`, `1h2m3.5s`; fractions round up.
-fn parse_reset_duration(value: &str) -> Option<u64> {
+/// `1s`, `6m0s`, `20ms`, `1h2m3.5s`. Only retry delays need whole seconds.
+pub(crate) fn parse_reset_millis(value: &str) -> Option<u64> {
     let mut rest = value;
     let mut millis = 0.0_f64;
     while !rest.is_empty() {
@@ -140,7 +142,7 @@ fn parse_reset_duration(value: &str) -> Option<u64> {
         millis += number * factor;
         rest = &rest[unit_len..];
     }
-    Some((millis / 1_000.0).ceil() as u64)
+    Some(millis.ceil() as u64)
 }
 
 #[cfg(test)]

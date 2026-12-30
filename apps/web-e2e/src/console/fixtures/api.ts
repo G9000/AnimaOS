@@ -1008,6 +1008,23 @@ export async function installConsoleFixture(
           },
         ],
       });
+    if (get && path === '/api/providers/catalog')
+      return json(route, {
+        providers: [
+          {
+            id: 'openai',
+            state: 'configured',
+            models: [],
+            suggestions: [
+              { id: 'gpt-4o', contextWindowTokens: 128000, reasoningEfforts: [] },
+            ],
+            checkedAtMs: null,
+            expiresAtMs: null,
+            retryAtMs: null,
+            limits: [],
+          },
+        ],
+      });
     if (get && path === '/api/providers/local')
       return json(route, {
         servers: [

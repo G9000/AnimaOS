@@ -227,6 +227,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         run_swarm_entry,
         swarm_events_entry,
         list_providers_entry, provider_checks::test_provider, provider_checks::local_providers,
+        provider_checks::catalog, provider_checks::refresh_catalog,
         chatgpt::status, chatgpt::login, chatgpt::cancel, chatgpt::disconnect,
         chatgpt::models, chatgpt::refresh_models,
         get_workspace_entry,
@@ -350,6 +351,8 @@ use crate::runtime_model::provider_summaries_with_pool;
         self::contracts::VoicePackState, self::contracts::KokoroVoice, self::contracts::MingVoice, self::contracts::LocalVoice, self::contracts::VoicePackStatus,
         self::contracts::VoicePackInstallRequest, self::contracts::VoicePreviewRequest, self::contracts::LocalSpeechRequest,
         self::contracts::TalkRequest, self::contracts::TalkWarmRequest, self::contracts::TalkVoice, self::contracts::BrowserVoice,
+        crate::provider_check::catalog::CatalogModel, crate::provider_check::catalog::CatalogState,
+        crate::provider_check::catalog::ProviderCatalog, crate::provider_check::catalog::ModelCatalog, crate::runtime_model::UsageLimit,
         crate::chatgpt_auth::ChatGptModelsSnapshot,crate::chatgpt_auth::ChatGptModelEntry,chatgpt::ModelsRefreshRequest,
         crate::skills::experience::SkillFeedback, crate::skills::feedback::Correction, crate::skills::feedback::RunFeedback,
         self::contracts::mcp::McpToolDescriptorResponse, self::contracts::mcp::ReviewedMcpToolResponse,
@@ -1642,6 +1645,8 @@ fn router_with_services_with_policies_and_integrations(
         .route("/api/swarms/{swarm_id}", get(get_swarm_entry))
         .route("/api/providers", get(list_providers_entry))
         .route("/api/providers/local", get(provider_checks::local_providers))
+        .route("/api/providers/catalog", get(provider_checks::catalog))
+        .route("/api/providers/{provider}/catalog/refresh", axum::routing::post(provider_checks::refresh_catalog))
         .route("/api/providers/chatgpt/status", get(chatgpt::status))
         .route("/api/providers/chatgpt/models",get(chatgpt::models))
         .route("/api/providers/chatgpt/models/refresh",axum::routing::post(chatgpt::refresh_models))

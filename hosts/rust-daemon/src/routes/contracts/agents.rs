@@ -729,8 +729,19 @@ impl PluginDescriptorRequest {
     }
 }
 
+fn provider_override(name: &str) -> bool {
+    ["apiKey", "api_key", "baseUrl", "base_url"]
+        .iter()
+        .any(|field| field.eq_ignore_ascii_case(name))
+}
+
 impl AgentSettingsRequest {
     fn into_domain(mut self) -> Result<AgentSettings, &'static str> {
+        if self.additional.keys().any(|key| provider_override(key)) {
+            return Err(
+                "Configure provider keys and endpoints on the daemon, outside agent settings",
+            );
+        }
         if self.additional.contains_key(MODE_KEY) || self.additional.contains_key("permissionMode")
         {
             return Err("Select permissionMode on the agent, outside settings");
@@ -871,7 +882,7 @@ impl From<&AgentSettings> for AgentSettingsResponse {
             additional: value
                 .additional
                 .iter()
-                .filter(|(key, _)| key.as_str() != MODE_KEY)
+                .filter(|(key, _)| key.as_str() != MODE_KEY && !provider_override(key))
                 .map(|(key, value)| (key.clone(), data_value_to_json(value)))
                 .collect(),
         }
@@ -1034,6 +1045,32 @@ mod execution_limit_tests {
         );
         let update = serde_json::to_value(update.unwrap()).unwrap();
         assert_eq!(update["execution_limits"]["maxModelAttempts"], 1);
+    }
+
+    #[test]
+    fn provider_credentials_are_never_saved_or_returned_as_agent_settings() {
+        for key in ["apiKey", "api_key", "baseUrl", "base_url", "API_KEY"] {
+            let request: AgentSettingsRequest =
+                serde_json::from_value(serde_json::json!({ (key): "private-value" })).unwrap();
+            let Err(message) = request.into_domain() else {
+                panic!("accepted a provider override in {key}");
+            };
+            assert!(!message.contains("private-value"));
+
+            let mut legacy = AgentSettings::default();
+            legacy
+                .additional
+                .insert(key.into(), DataValue::String("private-value".into()));
+            legacy
+                .additional
+                .insert("customFlag".into(), DataValue::Bool(true));
+            let view = serde_json::to_value(AgentSettingsResponse::from(&legacy)).unwrap();
+            assert_eq!(
+                view["additional"],
+                serde_json::json!({ "customFlag": true })
+            );
+            assert!(legacy.additional.contains_key(key));
+        }
     }
 
     #[test]

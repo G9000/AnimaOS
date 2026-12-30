@@ -19,7 +19,11 @@ import {
   vi,
   type MockInstance,
 } from 'vitest';
-import { DEFAULT_APPROVAL_POLICY, type ProviderTestResult } from '@animaos/sdk';
+import {
+  DEFAULT_APPROVAL_POLICY,
+  type ProviderTestResult,
+  type ModelCatalog,
+} from '@animaos/sdk';
 import {
   personalitySection,
   updatePersonalitySection,
@@ -64,6 +68,7 @@ let setAutonomy: MockInstance<typeof daemon.setAutonomy>;
 let testProvider: MockInstance<typeof daemon.testProvider>;
 let localProviders: MockInstance<typeof daemon.localProviders>;
 beforeEach(() => {
+  vi.spyOn(daemon.providerCatalog, 'list').mockResolvedValue({ providers: [] });
   vi.spyOn(daemon, 'inspectWorkspace').mockResolvedValue({ found: false });
   testProvider = vi
     .spyOn(daemon, 'testProvider')
@@ -1177,6 +1182,84 @@ describe('CompanionSetup first reply', () => {
     return (result: ProviderTestResult) => act(async () => answer(result));
   }
 
+  it('waits for a custom endpoint and never tests the temporary OpenAI suggestion', async () => {
+    let resolveList!: (view: ModelCatalog) => void;
+    vi.mocked(daemon.providerCatalog.list).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveList = resolve;
+      }),
+    );
+    renderSetup({ onCreated: created });
+    const user = userEvent.setup();
+    await toModel(user);
+    expect(button('Create workspace')).toBeDisabled();
+    fireEvent.submit(modelField().closest('form')!);
+    expect(testProvider).not.toHaveBeenCalled();
+    const row = {
+      id: 'openai',
+      state: 'configured' as const,
+      suggestions: [],
+      models: [],
+      checkedAtMs: null,
+      expiresAtMs: null,
+      retryAtMs: null,
+      limits: [],
+    };
+    await act(async () => resolveList({ providers: [row] }));
+    expect(button('Create workspace')).toBeDisabled();
+    expect(screen.queryByRole('option', { name: firstModel })).toBeNull();
+    expect(screen.getByText(/enter a model ID or refresh/i)).toBeVisible();
+    await user.type(screen.getByLabelText('Custom model'), 'tenant/Private');
+    await user.click(button('Create workspace'));
+    await waitFor(() => expect(created).toHaveBeenCalledOnce());
+    expect(testProvider).toHaveBeenCalledExactlyOnceWith(
+      'openai',
+      'tenant/Private',
+    );
+  });
+
+  it('keeps the familiar default when available and requires a choice between unfamiliar IDs', async () => {
+    const candidate = (id: string) => ({
+      id,
+      contextWindowTokens: null,
+      reasoningEfforts: [],
+    });
+    const row = {
+      id: 'openai',
+      state: 'configured' as const,
+      suggestions: [candidate('new-premium'), candidate(firstModel)],
+      models: [],
+      checkedAtMs: null,
+      expiresAtMs: null,
+      retryAtMs: null,
+      limits: [],
+    };
+    vi.mocked(daemon.providerCatalog.list).mockResolvedValueOnce({
+      providers: [row],
+    });
+    vi.spyOn(daemon.providerCatalog, 'refresh').mockResolvedValueOnce({
+      ...row,
+      state: 'ready',
+      suggestions: [],
+      models: [candidate('tenant/two'), candidate('tenant/one')],
+    });
+    renderSetup({ onCreated: created });
+    const user = userEvent.setup();
+    await toModel(user);
+    expect(modelField()).toHaveValue(firstModel);
+    await user.click(button('Refresh models'));
+    expect(modelField()).toHaveValue('');
+    expect(button('Create workspace')).toBeDisabled();
+    expect(testProvider).not.toHaveBeenCalled();
+    await user.selectOptions(modelField(), 'tenant/one');
+    await user.click(button('Create workspace'));
+    await waitFor(() => expect(created).toHaveBeenCalledOnce());
+    expect(testProvider).toHaveBeenCalledExactlyOnceWith(
+      'openai',
+      'tenant/one',
+    );
+  });
+
   it('creates the workspace once, only after the model replies', async () => {
     const answer = heldTest();
     renderSetup({ onCreated: created });
@@ -1340,6 +1423,43 @@ describe('CompanionSetup first reply', () => {
     await user.click(button('Create workspace'));
     await waitFor(() => expect(created).toHaveBeenCalledOnce());
     expect(testProvider).toHaveBeenCalledTimes(2);
+  });
+
+  it('connects protected vLLM and selects only the model returned after adding the key', async () => {
+    localProviders
+      .mockResolvedValueOnce({
+        servers: [{ ...servers(false)[1], needsKey: true }],
+      })
+      .mockResolvedValue({
+        servers: [
+          { ...servers(false)[1], running: true, models: ['served/alias'] },
+        ],
+      });
+    const add = vi
+      .spyOn(daemon, 'addProviderKey')
+      .mockResolvedValue({} as never);
+    vi.spyOn(daemon, 'providerKeys').mockResolvedValue({ providers: [] });
+    renderSetup({
+      providers: [{ ...providers[0], configured: false }],
+      onCreated: created,
+    });
+    const user = userEvent.setup();
+    await toModel(user);
+    expect(await screen.findByText('Key required')).toBeVisible();
+    expect(screen.queryByText(/No model server is running/)).toBeNull();
+    expect(button('Create workspace')).toBeDisabled();
+    await user.type(screen.getByLabelText('API key for vLLM'), 'local-key');
+    await user.click(button('Connect vLLM'));
+    await screen.findByText('Running');
+    expect(add).toHaveBeenCalledExactlyOnceWith('vllm', { key: 'local-key' });
+    expect(modelField()).toHaveDisplayValue('vLLM · served/alias');
+    expect(testProvider).not.toHaveBeenCalled();
+    await user.click(button('Create workspace'));
+    await waitFor(() => expect(created).toHaveBeenCalledOnce());
+    expect(testProvider).toHaveBeenCalledExactlyOnceWith(
+      'vllm',
+      'served/alias',
+    );
   });
 
   it('never calls a stopped local server ready', async () => {

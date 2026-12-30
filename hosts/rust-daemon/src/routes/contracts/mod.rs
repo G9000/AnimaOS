@@ -78,8 +78,8 @@ pub(crate) use swarms::{
     SwarmsEnvelope,
 };
 pub(crate) use usage::{
-    PricingEnvelope, PricingOverrideBody, PricingPutRequest, UsageRecordResponse,
-    UsageRecordsEnvelope, UsageSummaryResponse, UsageTotalsResponse,
+    PricingEnvelope, PricingOverrideBody, PricingPutRequest, SessionUsageResponse,
+    UsageRecordResponse, UsageRecordsEnvelope, UsageSummaryResponse,
 };
 pub(crate) use workspace::{
     BootstrapAgentRequest, WorkspaceBootstrapRequest, WorkspaceBootstrapResponse,

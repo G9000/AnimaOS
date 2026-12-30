@@ -559,6 +559,39 @@ async fn app_with_session() -> (axum::Router, Arc<RwLock<DaemonState>>, String) 
 }
 
 #[tokio::test]
+async fn conversation_context_uses_the_chats_next_model_without_changing_the_agent() {
+    let (app, state, agent) = app_with_session().await;
+    let expected = {
+        let mut guard = state.write().await;
+        let mut config = guard.agents[&agent].config().clone();
+        config.provider = Some("openai".into());
+        config.model = "gpt-4o".into();
+        let budget = crate::sessions::context::ContextBudget::for_config(&config);
+        guard
+            .sessions
+            .get_mut(&agent, "chat:plans")
+            .unwrap()
+            .model_preferences
+            .primary = crate::chat_models::ModelPreference::Override {
+            provider: "openai".into(),
+            model: config.model,
+            reasoning_effort: None,
+        };
+        budget.history_tokens(0)
+    };
+    let response = app
+        .oneshot(get(
+            &format!("/api/agents/{agent}/sessions/chat%3Aplans"),
+            OWNER_ORIGIN,
+        ))
+        .await
+        .unwrap();
+    let body = json(response).await;
+    assert_eq!(body["session"]["contextUsage"]["budgetTokens"], expected);
+    assert_ne!(state.read().await.agents[&agent].config().model, "gpt-4o");
+}
+
+#[tokio::test]
 async fn conversation_context_usage_counts_selected_history_and_summary_with_native_calibration() {
     let (app, state, agent) = app_with_session().await;
     {

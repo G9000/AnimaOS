@@ -13,6 +13,7 @@ These commands talk to the Rust daemon instead of writing local workspace files.
 |---------|-------------|-------|
 | `run` | You want one result now | Creates a temporary agent (or swarm with `-s`) and prints plain text |
 | `chat` | You want an interactive REPL with one agent | Creates one daemon agent and keeps the conversation open |
+| `models` | You want to check connections | Shows provider status, model IDs and recent limits |
 | `agents` | You want to inspect what the daemon holds | Lists and shows registered agents |
 | `assistant` | You want to chat with an existing agent by name | Sends your user id and name as metadata |
 
@@ -28,14 +29,13 @@ animaos run "Build a landing page" -s supervisor -m gpt-4o
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-m, --model` | `gpt-4o-mini` | Model to use |
+| `-m, --model` | [Provider dependent](/cli/providers/) | Exact model ID. A local server with one listed model can supply it. |
 | `-p, --provider` | `openai` | Provider (see [Providers](/cli/providers/)) |
 | `-n, --name` | `task-agent` | Agent name (single-agent mode) |
 | `-s, --strategy` | | `supervisor`, `dynamic` or `round-robin` |
-| `--api-key` | | API key override |
 | `--no-tui` | | Skips the "TUI not available" note |
 
-In single-agent mode `run` creates an agent with the system prompt `You are a helpful task agent. Use tools when needed. Be concise.` and runs your task. With `-s` it creates a swarm with a manager and one worker using the same model and provider, runs the task, and prints the swarm's result and token total. Credentials are forwarded with the request (`--api-key`, otherwise the provider's environment variables), so switching keys never needs a daemon restart.
+In single-agent mode `run` creates an agent with the system prompt `You are a helpful task agent. Use tools when needed. Be concise.` and runs your task. With `-s` it creates a swarm with a manager and one worker using the same model and provider, runs the task, and prints the swarm's result and token total. The daemon resolves the selected provider's credentials. Connect a provider in **Settings → Model and skills** before running a task.
 
 The agent or swarm stays registered in the daemon after the command finishes. They appear in `animaos agents list`, and agents can be removed with the SDK's `client.agents.remove()`.
 
@@ -45,7 +45,17 @@ The agent or swarm stays registered in the daemon after the command finishes. Th
 animaos chat -m claude-sonnet-4-5 -p anthropic
 ```
 
-`chat` creates a daemon agent and opens a terminal REPL at `you >`. Type `exit` or press Enter on an empty line to quit. Replies print as `agent > ...`; a failed run prints `[error] ...` and the prompt returns. Options match `run` except for `-s`: `-p`, `-m`, `-n` and `--api-key`.
+`chat` creates a daemon agent and opens a terminal REPL at `you >`. Type `exit` or press Enter on an empty line to quit. Replies print as `agent > ...`; a failed run prints `[error] ...` and the prompt returns. Use `-p`, `-m` and `-n` as you would with `run`.
+
+## `animaos models`
+
+```bash
+animaos models
+animaos models vllm
+animaos models chatgpt --refresh
+```
+
+The summary checks local servers and reads saved metadata for hosted providers. Specify a provider to see exact IDs and context sizes when available. Use `--refresh` with one provider to check its model list. No prompt is sent. A listed model may still require separate generation access.
 
 ## `animaos agents`
 
@@ -80,7 +90,7 @@ ANIMA_DAEMON_URL=http://127.0.0.1:8787 animaos agents list
 ANIMA_DAEMON_URL=http://127.0.0.1:8081 animaos agents list
 ```
 
-The CLI sends no authorization headers. It cannot reach a daemon that sets `ANIMAOS_RS_API_KEY`, and it does not use the owner routes (sessions, approvals and so on). For those, use the [SDK](/sdk/client/#authentication) with a custom `fetch`.
+The CLI uses `ANIMAOS_RS_API_KEY` when the daemon requires it. Model discovery also requires the [local owner connection](/sdk/client/#authentication). The CLI checks `ANIMA_LOCAL_ADMIN_TOKEN_FILE`, then `ANIMA_LOCAL_ADMIN_TOKEN`. For loopback connections it can also read the matching local profile’s admin token file. Use only a daemon you trust.
 
 ## Where Next
 

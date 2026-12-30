@@ -36,6 +36,8 @@ const explicitClient = createDaemonClient({
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `baseUrl` | `string` | `http://127.0.0.1:8080` | Daemon origin or path prefix. An empty string means same-origin requests in a browser; Node needs an absolute URL. Trailing slashes are removed. |
+| `ownerToken` | `string` | unset | Local owner bearer token for a native client. |
+| `apiKey` | `string` | unset | Optional daemon-wide `x-api-key`. Configure model provider keys separately on the daemon. |
 | `fetch` | `typeof fetch` | `globalThis.fetch` | Custom fetch, used to add headers (see [Authentication](#authentication)). Construction throws if no fetch is available. |
 
 <Aside type="note">
@@ -64,6 +66,7 @@ Use `baseUrl: 'http://127.0.0.1:8787'` (or `ANIMA_DAEMON_URL`) to target an inst
 | `approvals` | Tool-call approvals, policy and rules ([Approvals](/sdk/approvals/)) |
 | `automations`, `goals` | Scheduled prompts and goals ([Jobs & Automations](/sdk/automations/)) |
 | `mcp`, `skills`, `communityBundles`, `learning` | Extensions and learning reviews ([MCP & Skills](/sdk/extensions/)) |
+| `providerCatalog`, `chatModels` | Available models, chat choices and recent provider limits |
 | `usage`, `logs`, `status`, `system` | Owner observability ([Usage, Logs & Status](/sdk/observability/)) |
 | `workspace`, `agentFiles`, `agencies` | Workspace config, files and agency drafts ([Workspace & Capabilities](/sdk/workspace/)) |
 | `connectors` | Mail, Calendar, Drive, Discord and OAuth apps ([Connectors](/sdk/connectors/)) |
@@ -90,21 +93,36 @@ The daemon distinguishes two kinds of access:
 - **Owner routes** (sessions, runs and the event stream, approvals, skills, usage, logs, status, automations, jobs, memory editing, core memory and export, and similar) act as the machine's owner. The daemon accepts them only when it is bound to a loopback address and the request's `Host` is loopback with no forwarding headers, and then requires either an approved browser `Origin` (the web console) or `Authorization: Bearer <ANIMA_LOCAL_ADMIN_TOKEN>`. A script has no browser origin, so it needs the token. Without a configured token the daemon refuses with `403 local owner authorization required`.
 - **A global API key.** When `ANIMAOS_RS_API_KEY` is set on the daemon, every route except health, readiness, metrics and the docs pages needs it as `Authorization: Bearer <key>` or `x-api-key: <key>`. When both the API key and the admin token are set and differ, send the key in `x-api-key` and the admin token in `Authorization`.
 
-The SDK has no auth option; supply headers through a custom `fetch`:
+Pass daemon authorization separately from provider credentials. A local owner script can use the built-in client options.
 
 ```typescript
 import { createDaemonClient } from '@animaos/sdk';
 
-const withOwnerToken: typeof fetch = (input, init) => {
-  const headers = new Headers(init?.headers);
-  headers.set('authorization', `Bearer ${process.env.ANIMA_LOCAL_ADMIN_TOKEN}`);
-  return fetch(input, { ...init, headers });
-};
-
-const client = createDaemonClient({ fetch: withOwnerToken });
+const client = createDaemonClient({
+  ownerToken: process.env.ANIMA_LOCAL_ADMIN_TOKEN,
+  apiKey: process.env.ANIMAOS_RS_API_KEY,
+});
 ```
 
 Keep the token out of logs and agent-visible text. See [`hosts/rust-daemon/README.md`](https://github.com/G9000/animaos/blob/main/hosts/rust-daemon/README.md) for the full authorization rules.
+
+## Discover models and inspect usage
+
+```typescript
+const { providers } = await client.providerCatalog.list();
+const local = providers.find((provider) => provider.id === 'vllm');
+console.log(local?.state, local?.models.map(({ id }) => id));
+
+const next = await client.chatModels.get(agentId, sessionId);
+console.log(next.primary, next.primaryConnection, next.primaryLimits);
+
+const chat = await client.sessions.get(agentId, sessionId);
+console.log(chat.usage, chat.contextUsage);
+```
+
+`list()` checks local servers and reads cached cloud metadata. To refresh one API provider, call `client.providerCatalog.refresh('anthropic')`. For subscription metadata use `client.chatgpt.refreshModels()`. Neither request generates a reply. Suggested IDs are unverified. Treat a partial list as a subset of available IDs.
+
+`chat.usage` reports all calls for the conversation. When present, `chat.usage.bySource` separates replies from calls for tasks such as generating a title or compacting history. `chat.contextUsage` estimates the conversation history available for its next model. `primaryLimits` contains recent provider-reported windows or token rate limits when available. An empty array means the daemon has no current observation.
 
 ## Generic Requests
 
