@@ -2,6 +2,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 export const RUST_CACHE_WARNING_BYTES = 32 * 1024 ** 3;
+const CACHE_SCAN_BATCH_SIZE = 128;
 
 export function resolveRustCacheDir(workspaceRoot: string): string {
   return resolve(workspaceRoot, 'target', 'cargo');
@@ -19,32 +20,30 @@ export function cargoCleanArgs(workspaceRoot: string): string[] {
 
 export async function measureRustCacheBytes(cacheDir: string): Promise<number> {
   let total = 0;
-  const pending = [cacheDir];
+  const pending = [{ path: cacheDir, directory: true }];
 
-  while (pending.length > 0) {
-    const directory = pending.pop();
-    if (!directory) continue;
-
-    let entries;
+  async function measure({ path, directory }: (typeof pending)[number]) {
     try {
-      entries = await readdir(directory, { withFileTypes: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      throw error;
-    }
-
-    for (const entry of entries) {
-      const entryPath = resolve(directory, entry.name);
-      if (entry.isDirectory()) {
-        pending.push(entryPath);
-      } else if (entry.isFile()) {
-        try {
-          total += (await stat(entryPath)).size;
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      if (!directory) return (await stat(path)).size;
+      for (const entry of await readdir(path, { withFileTypes: true })) {
+        if (entry.isDirectory() || entry.isFile()) {
+          pending.push({
+            path: resolve(path, entry.name),
+            directory: entry.isDirectory(),
+          });
         }
       }
+      return 0;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+      throw error;
     }
+  }
+
+  while (pending.length > 0) {
+    const batch = pending.splice(-CACHE_SCAN_BATCH_SIZE);
+    const sizes = await Promise.all(batch.map(measure));
+    for (const size of sizes) total += size;
   }
 
   return total;

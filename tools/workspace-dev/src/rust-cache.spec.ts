@@ -21,6 +21,7 @@ import {
 const temporaryDirectories: string[] = [];
 
 afterEach(async () => {
+  vi.mocked(filesystem.stat).mockReset();
   vi.restoreAllMocks();
   await Promise.all(
     temporaryDirectories.splice(0).map((directory) =>
@@ -55,6 +56,39 @@ describe('Rust build cache maintenance', () => {
     await writeFile(join(root, 'target', 'notes', 'keep.log'), 'user data');
 
     expect(await measureRustCacheBytes(cache)).toBe(5);
+  });
+
+  it('overlaps a bounded number of file reads and counts every result once', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'anima-rust-cache-batch-'));
+    temporaryDirectories.push(root);
+    const files = 257;
+    for (let index = 1; index <= files; index++) {
+      await writeFile(join(root, `lib${index}.rlib`), Buffer.alloc(index));
+    }
+    const original = await vi.importActual<typeof filesystem>('node:fs/promises');
+    let active = 0;
+    let peak = 0;
+    vi.mocked(filesystem.stat).mockImplementation((async (path: PathLike) => {
+      peak = Math.max(peak, ++active);
+      try {
+        return await original.stat(path);
+      } finally {
+        active--;
+      }
+    }) as typeof filesystem.stat);
+
+    expect(await measureRustCacheBytes(root)).toBe((files * (files + 1)) / 2);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThan(files);
+  });
+
+  it('fails the measurement when a file cannot be read', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'anima-rust-cache-error-'));
+    temporaryDirectories.push(root);
+    await writeFile(join(root, 'restricted.rlib'), 'cargo');
+    const denied = Object.assign(new Error('access denied'), { code: 'EACCES' });
+    vi.mocked(filesystem.stat).mockRejectedValueOnce(denied);
+    await expect(measureRustCacheBytes(root)).rejects.toBe(denied);
   });
 
   it('warns at the cache budget and stays quiet below it', () => {

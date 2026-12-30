@@ -307,7 +307,11 @@ async function maintain(context: MaintenanceContext): Promise<void> {
   const candidates = await Promise.all((await cleanupCandidates(context)).map(async (scope) => ({
     scope, bytes: measuredBytes(await context.dependencies.measure(scope.outputDir)),
   })));
-  candidates.sort((a, b) => b.bytes - a.bytes);
+  // Keep bun dev warm if another single output can cover the excess.
+  const excess = total - context.budgetBytes;
+  const sparesDev = ({ scope, bytes }: (typeof candidates)[number]) =>
+    scope.profile !== 'dev' && bytes >= excess;
+  candidates.sort((a, b) => Number(sparesDev(b)) - Number(sparesDev(a)) || b.bytes - a.bytes);
   const blocked: string[] = [];
   for (const { scope, bytes } of candidates) {
     if (bytes === 0) continue;
@@ -398,33 +402,35 @@ export async function runningProcesses(stateDir: string): Promise<RustCacheProce
 }
 
 export function isRustCacheScopeBusy(scope: RustCacheScope, cacheDir: string, processes: RustCacheProcess[]): boolean {
-  const insideManagedCache = (entry: RustCacheProcess) => isAbsolute(entry.executable) && within(cacheDir, entry.executable);
-  const descendants = (pid: number): RustCacheProcess[] => {
-    const result: RustCacheProcess[] = [];
-    const pending = [pid];
+  // Cargo and its toolchain shim stay alive while the launched program runs.
+  // Follow only Cargo parents, never arbitrary children of a build script.
+  const hasRunningProgram = (cargo: RustCacheProcess): boolean => {
+    const pending = [cargo];
     const seen = new Set<number>();
     while (pending.length) {
       const parent = pending.pop()!;
-      if (seen.has(parent)) continue;
-      seen.add(parent);
-      for (const child of processes.filter((entry) => entry.parentPid === parent)) {
-        result.push(child);
-        pending.push(child.pid);
+      if (seen.has(parent.pid)) continue;
+      seen.add(parent.pid);
+      if (!/^(?:"[^"]+"|\S+)\s+(?:\+\S+\s+)?run(?:\s|$)/i.test(parent.command)) continue;
+      for (const child of processes) {
+        if (child.parentPid !== parent.pid) continue;
+        if (/^cargo(?:\.exe)?$/i.test(child.name)) {
+          pending.push(child);
+        } else if (isAbsolute(child.executable) && (
+          within(cacheDir, child.executable) ||
+          /[\\/](?:debug|release)[\\/](?:examples[\\/])?[^\\/]+$/.test(child.executable)
+        )) {
+          return true;
+        }
       }
     }
-    return result;
+    return false;
   };
   for (const entry of processes) {
     if (isAbsolute(entry.executable) && within(scope.outputDir, entry.executable)) return true;
     const name = entry.name.toLowerCase().replace(/\.exe$/, '');
     if (['rustc', 'rustdoc', 'clippy-driver'].includes(name)) return true;
-    if (name === 'cargo') {
-      // `cargo run` remains alive with a running daemon/game. Its live child
-      // narrows protection to that output rather than blocking all validation.
-      const children = descendants(entry.pid);
-      const isRunningChild = /\brun\b/.test(entry.command) && children.some(insideManagedCache);
-      if (!isRunningChild) return true;
-    }
+    if (name === 'cargo' && !hasRunningProgram(entry)) return true;
   }
   return false;
 }
