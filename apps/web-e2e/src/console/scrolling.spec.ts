@@ -255,9 +255,8 @@ test('a side chat keeps its actions in the bar and its messages uncut', async ({
   ).toContainText('Workshop');
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 700 });
-    await scroller.evaluate((el) => {
-      el.scrollTop = 420;
-    });
+    await scroller.hover();
+    await page.mouse.wheel(0, -500);
     await expectCenteredJump(scroller);
     expect((await scroller.boundingBox())!.y).toBe(0);
     await page.getByRole('button', { name: 'Chat options' }).click();
