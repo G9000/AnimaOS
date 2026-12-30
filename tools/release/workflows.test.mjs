@@ -53,11 +53,38 @@ test('rehearsals are read-only tag creations with no path to publication', () =>
   for (const job of ['build-local-artifacts', 'custom-sign-release']) {
     expect(rehearsal.jobs[job].uses).toEqual(release[job].uses);
     expect(release[job].permissions).toEqual({ contents: 'read' });
-    expect(release[job].secrets).toBeUndefined();
   }
   expect(rehearsal.jobs['custom-sign-release'].needs).toContain(
     'build-local-artifacts',
   );
+});
+
+test('both callers pass only the named signing secrets and keep builds isolated', () => {
+  const signer = loadWorkflow('sign-release');
+  const expected = {
+    'sign-macos': [
+      'CODESIGN_CERTIFICATE',
+      'CODESIGN_CERTIFICATE_PASSWORD',
+      'CODESIGN_IDENTITY',
+    ],
+    sign: ['MINISIGN_SECRET_KEY', 'MINISIGN_PASSWORD'],
+  };
+  const names = Object.values(expected).flat();
+  const bindings = (keys) =>
+    Object.fromEntries(keys.map((key) => [key, '${{ secrets.' + key + ' }}']));
+  expect(signer.on.workflow_call.secrets).toEqual(
+    Object.fromEntries(names.map((name) => [name, { required: true }])),
+  );
+  for (const jobs of [release, workflow('rehearse-release')]) {
+    expect(jobs['build-local-artifacts'].secrets).toBeUndefined();
+    expect(jobs['custom-sign-release'].secrets).toEqual(bindings(names));
+  }
+  for (const [id, keys] of Object.entries(expected)) {
+    const steps = signer.jobs[id].steps.filter((step) =>
+      Object.keys(step.env ?? {}).some((name) => names.includes(name)),
+    );
+    expect(steps.map((step) => step.env)).toEqual([bindings(keys)]);
+  }
 });
 
 test('only the isolated macOS signer gets the certificate before Minisign or installers', () => {

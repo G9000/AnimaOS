@@ -9,6 +9,17 @@ on:
       plan:
         required: true
         type: string
+    secrets:
+      CODESIGN_CERTIFICATE:
+        required: true
+      CODESIGN_CERTIFICATE_PASSWORD:
+        required: true
+      CODESIGN_IDENTITY:
+        required: true
+      MINISIGN_SECRET_KEY:
+        required: true
+      MINISIGN_PASSWORD:
+        required: true
 
 jobs:
   sign-macos:

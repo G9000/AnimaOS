@@ -75,8 +75,18 @@ def guarded(source):
     source = replace_once(source, "\n  plan:\n", "\n  plan:\n    if: github.event_name == 'pull_request' || github.event.created\n")
     source = replace_once(source, "  build-global-artifacts:\n    needs:\n",
                           "  build-global-artifacts:\n    needs:\n      - custom-sign-release\n")
-    source = replace_once(source, "    secrets: inherit\n    permissions:\n      \"contents\": \"read\"",
-                          "    permissions:\n      \"contents\": \"read\"")
+    # GitHub requires explicit forwarding even for environment-only secrets.
+    signer = """    uses: ./.github/workflows/sign-release.yml
+    with:
+      plan: ${{ needs.plan.outputs.val }}
+"""
+    source = replace_once(source, signer + "    secrets: inherit\n", signer + """    secrets:
+      CODESIGN_CERTIFICATE: ${{ secrets.CODESIGN_CERTIFICATE }}
+      CODESIGN_CERTIFICATE_PASSWORD: ${{ secrets.CODESIGN_CERTIFICATE_PASSWORD }}
+      CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY }}
+      MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+      MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+""")
     source = insert_once(source, "      - name: Cache dist\n", PYTHON + """      - name: Check release workflow and signing gate
         run: python -I tools/release/generate_workflow.py --check
         env:
