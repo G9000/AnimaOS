@@ -201,6 +201,7 @@ impl SkillService {
     /// `autonomy:free`, and recorded in the ledger. An automatic approval
     /// that cannot happen (an unreviewed `SKILL.md` in the folder, a failed
     /// save) leaves the draft for the owner.
+    #[cfg(test)]
     pub(crate) async fn propose_from_agent(
         &self,
         proposal: Proposal,

@@ -52,12 +52,30 @@
         'Model',
         section(
           'Main model',
-          select('Use for this agent', modelList, 'computer-small'),
+          select(
+            'Use for this agent',
+            ['Studio · Everyday', 'Studio · Fast'],
+            'chip',
+          ),
           actions(
             quiet('Browse models', 'model-picker', 'search'),
-            link('Check model', '!check-service', 'pulse'),
+            link('Refresh models', '!refresh', 'again'),
           ),
         ) +
+          section(
+            'Provider status and usage',
+            box(
+              row(
+                'plug',
+                'Studio',
+                '128,000-token context window',
+                status('Connected', 'good'),
+              ),
+              note('In Anima · 12,480 tokens today · 9,600 in · 2,880 out'),
+              note('5-hour window · 32% used · Resets at 3:00 pm'),
+              actions(b('Test reply', '!check-service', 'pulse')),
+            ),
+          ) +
           section(
             'Routing',
             list(

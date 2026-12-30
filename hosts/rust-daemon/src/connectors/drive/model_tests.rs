@@ -32,7 +32,6 @@ fn drive_consent_has_only_readonly_scope_offline_and_pkce_without_secrets() {
         "client".into(),
         Zeroizing::new("secret-sentinel".into()),
         "http://127.0.0.1:8080/api/connectors/gdrive/callback".into(),
-        8,
     )
     .unwrap();
     let consent = config.consent_url("opaque-state", "pkce-challenge");

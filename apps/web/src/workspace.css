@@ -1,0 +1,54 @@
+@import './studio.css';
+@import './cockpit.css';
+@import './operator.css';
+@import './companion.css';
+@import './sessions.css';
+@import './live-runs.css';
+@import './approvals.css';
+@import './models.css';
+@import './skills.css';
+@import './automations.css';
+@import './memory.css';
+@import './system.css';
+@import './attachments.css';
+@import './scenic.css';
+@import './settings-kit.css';
+@import './components/artifacts/workspace-artifact-preview.css';
+@import './friendly.css';
+@import './settings-pages.css';
+@import './components/voice/voice.css';
+@import './settings-view.css';
+
+/* One error notice: what went wrong, in the affected place, with the way
+ * out beside it as an ordinary button. */
+.inline-error,
+.memory-error,
+.key-error,
+.skills-error,
+.approvals-error,
+.automations-error,
+.system-error {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 32%, transparent);
+  border-radius: var(--control-radius);
+  background: color-mix(in srgb, var(--color-danger) 7%, transparent);
+  color: var(--color-danger);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.inline-error--action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: min(100% - 32px, 760px);
+  margin: 12px auto 0;
+}
+
+.inline-error--action > p {
+  margin: 0;
+}

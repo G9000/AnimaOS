@@ -20,9 +20,6 @@ use super::{
         },
         shell::execute_bash_command_from_root,
     },
-    todo::{
-        read_todo_list_from_root, todo_file_path_from_root, write_todo_list_from_root, TodoItem,
-    },
     utility::evaluate_expression,
     web::strip_html_text,
     workspace_root_path, ToolExecutionContext, ToolRegistry, DEFAULT_MAX_BACKGROUND_PROCESSES,
@@ -1756,6 +1753,52 @@ fn glob_workspace_paths_returns_workspace_relative_matches() {
 }
 
 #[test]
+fn search_walk_stops_across_directory_boundaries() {
+    use std::ops::ControlFlow;
+
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join("a")).unwrap();
+    for file in ["a/first", "a/second", "last"] {
+        fs::write(root.path().join(file), "match").unwrap();
+    }
+    let mut visited = Vec::new();
+    let result = super::workspace::walk_search_tree(root.path(), &mut |file| {
+        visited.push(file.to_owned());
+        Ok(ControlFlow::Break(()))
+    })
+    .unwrap();
+    assert!(result.is_break());
+    assert_eq!(visited, [root.path().join("a/first")]);
+}
+
+#[test]
+fn grep_workspace_files_truncates_only_after_the_last_allowed_character() {
+    let root = tempfile::tempdir().unwrap();
+    let prefix = "a.txt:2:";
+    let line = "🦀".repeat(50_000 - prefix.len());
+    fs::write(root.path().join("a.txt"), format!("skip\r\n{line}\r\n")).unwrap();
+    let expected = format!("{prefix}{line}");
+    let grep = |path| grep_workspace_files_from_root(root.path(), "🦀", path, None).unwrap();
+    assert_eq!(grep("a.txt"), expected);
+
+    fs::write(root.path().join("b.txt"), "🦀").unwrap();
+    assert_eq!(grep("."), format!("{expected}..."));
+
+    fs::write(root.path().join("a.txt"), format!("skip\n{line}尾")).unwrap();
+    assert_eq!(grep("a.txt"), format!("{expected}..."));
+}
+
+#[test]
+fn grep_workspace_files_skips_invalid_utf8_even_after_a_match() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("binary"), b"target\n\xff").unwrap();
+    let grep = || grep_workspace_files_from_root(root.path(), "target", ".", None).unwrap();
+    assert_eq!(grep(), "No matches found");
+    fs::write(root.path().join("text"), "target\r\nnext target\n").unwrap();
+    assert_eq!(grep(), "text:1:target\ntext:2:next target");
+}
+
+#[test]
 fn grep_workspace_files_respects_include_glob() {
     let workspace = create_temp_workspace("grep");
     fs::create_dir_all(workspace.join("src")).expect("create src dir");
@@ -2458,153 +2501,6 @@ fn background_process_manager_enforces_running_process_limit() {
     assert_eq!(stopped, "Stopped and removed bg-1.");
 
     fs::remove_dir_all(workspace).expect("remove workspace");
-}
-
-#[test]
-fn todo_write_and_read_persist_structured_todos() {
-    let workspace = create_temp_workspace("todo-list");
-    let todos = vec![
-        TodoItem {
-            parent_specified: false,
-            id: None,
-            parent: None,
-            content: "Inspect the daemon registry".into(),
-            status: "completed".into(),
-            active_form: "Inspecting the daemon registry".into(),
-        },
-        TodoItem {
-            parent_specified: false,
-            id: None,
-            parent: None,
-            content: "Port todo tools".into(),
-            status: "in_progress".into(),
-            active_form: "Porting todo tools".into(),
-        },
-        TodoItem {
-            parent_specified: false,
-            id: None,
-            parent: None,
-            content: "Run validation".into(),
-            status: "pending".into(),
-            active_form: "Running validation".into(),
-        },
-    ];
-
-    let write_result = write_todo_list_from_root(&workspace, &todos).expect("write todos");
-    assert_eq!(
-        write_result,
-        "Todos updated (1 completed, 1 in progress, 1 pending). Proceed with current tasks."
-    );
-
-    let todo_file = todo_file_path_from_root(&workspace, "todo_read").expect("todo file path");
-    let persisted = fs::read_to_string(&todo_file).expect("read persisted todos");
-    assert!(persisted.contains("activeForm"));
-
-    let read_result = read_todo_list_from_root(&workspace).expect("read todos");
-    assert_eq!(
-        read_result,
-        "[x] 1. [completed] Inspect the daemon registry\n[>] 2. [in_progress] Port todo tools\n[ ] 3. [pending] Run validation"
-    );
-
-    fs::remove_dir_all(workspace).expect("remove workspace");
-}
-
-#[test]
-fn todo_write_warns_when_multiple_items_are_in_progress() {
-    let workspace = create_temp_workspace("todo-warning");
-    let todos = vec![
-        TodoItem {
-            parent_specified: false,
-            id: None,
-            parent: None,
-            content: "One".into(),
-            status: "in_progress".into(),
-            active_form: "Doing one".into(),
-        },
-        TodoItem {
-            parent_specified: false,
-            id: None,
-            parent: None,
-            content: "Two".into(),
-            status: "in_progress".into(),
-            active_form: "Doing two".into(),
-        },
-    ];
-
-    let write_result = write_todo_list_from_root(&workspace, &todos).expect("write todos");
-    assert!(
-        write_result.contains("Warning: 2 todos are in_progress -- ideally only one at a time.")
-    );
-
-    fs::remove_dir_all(workspace).expect("remove workspace");
-}
-
-#[cfg(unix)]
-#[test]
-fn todo_write_rejects_symlinked_animaos_swarm_directory_pointing_outside() {
-    let sandbox = create_temp_workspace("todo-symlinked-dir");
-    let workspace = sandbox.join("workspace");
-    fs::create_dir_all(&workspace).expect("create workspace");
-    let outside = sandbox.join("outside");
-    fs::create_dir_all(&outside).expect("create outside dir");
-    std::os::unix::fs::symlink(&outside, workspace.join(".animaos-swarm")).expect("create symlink");
-
-    let todos = vec![TodoItem {
-        parent_specified: false,
-        id: None,
-        parent: None,
-        content: "Leak".into(),
-        status: "pending".into(),
-        active_form: "Leaking".into(),
-    }];
-
-    let error = write_todo_list_from_root(&workspace, &todos)
-        .expect_err("symlinked .animaos-swarm directory must be rejected");
-
-    assert_eq!(
-        error,
-        "todo_write path escapes workspace root: .animaos-swarm/todos.json"
-    );
-    assert!(!outside.join("todos.json").exists());
-    assert!(fs::read_dir(&outside)
-        .expect("read outside dir")
-        .next()
-        .is_none());
-    fs::remove_dir_all(sandbox).expect("remove sandbox");
-}
-
-#[cfg(unix)]
-#[test]
-fn todo_write_rejects_symlinked_todos_json_pointing_outside() {
-    let sandbox = create_temp_workspace("todo-symlinked-file");
-    let workspace = sandbox.join("workspace");
-    let todo_dir = workspace.join(".animaos-swarm");
-    fs::create_dir_all(&todo_dir).expect("create todo directory");
-    let outside = sandbox.join("outside.json");
-    fs::write(&outside, "original").expect("write outside file");
-    std::os::unix::fs::symlink(&outside, todo_dir.join("todos.json")).expect("create symlink");
-
-    let todos = vec![TodoItem {
-        parent_specified: false,
-        id: None,
-        parent: None,
-        content: "Leak".into(),
-        status: "pending".into(),
-        active_form: "Leaking".into(),
-    }];
-
-    let error = write_todo_list_from_root(&workspace, &todos)
-        .expect_err("symlinked todos.json must be rejected");
-
-    assert_eq!(
-        error,
-        "todo_write path escapes workspace root: .animaos-swarm/todos.json"
-    );
-    assert_eq!(
-        fs::read_to_string(&outside).expect("read outside file"),
-        "original"
-    );
-    fs::remove_dir_all(sandbox).expect("remove sandbox");
 }
 
 #[test]

@@ -1,11 +1,18 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { App } from './app';
+import { lazyView } from '../lib/lazy-view';
 import { SharedConversation } from '../components/sessions/SharedConversation';
 import { claimConsoleSession } from '../lib/console-session';
 import { ConsoleEntry } from '../components/ConsoleEntry';
 import { OwnerApiKeyGate } from '../components/OwnerApiKeyGate';
 import { clearOwnerApiKey, ownerApiKeyHeaders } from '../lib/owner-api-key';
 import { isViewerHash } from '../lib/hash-route';
+
+const App = lazyView(
+  async () => (await import('./app')).App,
+  <ConsoleEntry title="Open your Anima console" checking>
+    <p role="status">Loading console…</p>
+  </ConsoleEntry>,
+);
 
 let ownerClaim: ReturnType<typeof claimConsoleSession> | undefined;
 const subscribe = (notify: () => void) => {
@@ -31,5 +38,9 @@ export function AppEntry() {
   ownerClaim ??= claimConsoleSession(window, (url, init) => globalThis.fetch(url, {
     ...init, headers: { ...ownerApiKeyHeaders(), ...Object.fromEntries(new Headers(init?.headers).entries()) },
   }));
-  return <OwnerApiKeyGate sessionClaim={ownerClaim}><App consoleClaim={ownerClaim} /></OwnerApiKeyGate>;
+  return (
+    <OwnerApiKeyGate sessionClaim={ownerClaim}>
+      <App consoleClaim={ownerClaim} />
+    </OwnerApiKeyGate>
+  );
 }

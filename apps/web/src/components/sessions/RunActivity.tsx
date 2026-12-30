@@ -45,7 +45,7 @@ import {
   type KnownRunAttachments,
 } from '../../lib/run-attachments';
 
-type RenderMessage = (message: ChatMessage) => ReactNode;
+type RenderMessage = (message: ChatMessage, streaming?: boolean) => ReactNode;
 
 function useElapsed(
   startedAtMs: number | null,
@@ -496,14 +496,17 @@ export function RunActivity({
         .filter((step) => step.text)
         .map((step) => (
           <div key={step.stepId}>
-            {renderMessage({
-              id: step.stepId,
-              role: 'Assistant',
-              content: {
-                text: step.textOffset > 0 ? `…${step.text}` : step.text,
+            {renderMessage(
+              {
+                id: step.stepId,
+                role: 'Assistant',
+                content: {
+                  text: step.textOffset > 0 ? `…${step.text}` : step.text,
+                },
+                created_at_ms: at,
               },
-              created_at_ms: at,
-            })}
+              active && step === live.steps.at(-1),
+            )}
           </div>
         ))}
     </section>

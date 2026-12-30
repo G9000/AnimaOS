@@ -99,12 +99,9 @@ export type {
   ProviderKey,
   ProviderKeys,
   DiscordConnector,
-  DiscordConnectorStatus,
   DiscordConnectorSettings,
-  DiscordConversation,
   DiscordBotCheck,
   CreateDiscordConnectorInput,
-  DriveConnector,
   DriveStatus,
   DriveConnectResult,
   ConnectDriveInput,
@@ -112,12 +109,10 @@ export type {
   McpOAuthStart,
   McpOAuthStatus,
   McpToolDescriptor,
-  ReviewedMcpTool,
   McpGrantOutcome,
   BundleSummary,
   BundleView,
   BundleReview,
-  BundleComponentView,
   ComponentReview,
   CommunityManifest,
 } from '@animaos/sdk';
@@ -136,7 +131,6 @@ const setupClient = createDaemonClient({
 /** The Anima app's lifecycle (`/api/system`), with the owner transport. */
 export const systemApi = setupClient.system;
 export const chatCapabilitiesApi = setupClient.chatCapabilities;
-export const chatModelsApi = setupClient.chatModels;
 export const chatSharesApi = setupClient.conversationShares;
 
 /** All external-tool owner actions use the shared owner transport policy. */
@@ -581,11 +575,6 @@ export const daemon = {
     setupClient.agents.createJob(id, input),
   listWorkflows: (agentId: string, options: { signal?: AbortSignal } = {}) =>
     setupClient.workflows.list(agentId, options),
-  getWorkflow: (
-    agentId: string,
-    id: string,
-    options: { signal?: AbortSignal } = {},
-  ) => setupClient.workflows.get(agentId, id, options),
   inspectWorkflowAttempt: (
     agentId: string,
     workflowId: string,
@@ -826,11 +815,6 @@ export const daemon = {
     agentId: string,
     options: { signal?: AbortSignal } = {},
   ) => setupClient.workflowTemplates.list(agentId, options),
-  getWorkflowTemplate: (
-    agentId: string,
-    slug: string,
-    options: { signal?: AbortSignal } = {},
-  ) => setupClient.workflowTemplates.get(agentId, slug, options),
   saveWorkflowTemplate: (agentId: string, input: WorkflowTemplateInput) =>
     setupClient.workflowTemplates.save(agentId, input),
   deleteWorkflowTemplate: (

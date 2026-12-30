@@ -11,13 +11,6 @@ pub(crate) const PDF_MIME: &str = "application/pdf";
 pub(crate) const XLSX_MIME: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 pub(crate) const MAX_DOCUMENT_INPUT_BYTES: u64 = 2 * 1024 * 1024;
-#[allow(dead_code)]
-pub(crate) const MAX_DOCX_INPUT_BYTES: u64 = MAX_DOCUMENT_INPUT_BYTES;
-
-#[allow(dead_code)]
-pub(crate) fn is_docx(record: &super::AttachmentRecord) -> bool {
-    document_format(record) == Some(anima_service_adapters::document_content::DocumentFormat::Docx)
-}
 
 pub(crate) fn document_format(
     record: &super::AttachmentRecord,

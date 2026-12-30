@@ -96,9 +96,11 @@ pub(crate) use process::{
     DEFAULT_MAX_BACKGROUND_PROCESSES,
 };
 pub(crate) use utility::PLAN_TOOL;
+#[cfg(test)]
+pub(crate) use workspace::write_workspace_bytes;
 pub(crate) use workspace::{
     canonical_workspace_root, normalized_relative_path, resolve_workspace_write_path,
-    workspace_root_path, write_workspace_bytes,
+    workspace_root_path,
 };
 
 type ToolHandler = fn(

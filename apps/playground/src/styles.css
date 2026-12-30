@@ -1,7 +1,5 @@
 @import 'tailwindcss';
 
-@source '../../packages/ui/src/**/*.{ts,tsx}';
-
 :root {
   --bg: #0a0a0a;
   --surface: #111113;

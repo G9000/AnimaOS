@@ -277,21 +277,6 @@ impl DriveManager {
         let _ = self.cleanup_record(id).await;
         Ok(())
     }
-    pub(crate) async fn disconnect_agent(&self, agent: &str) -> Result<(), DriveError> {
-        let shared = self.shared()?;
-        let ids = shared
-            .read()
-            .await
-            .drive_records
-            .values()
-            .filter(|r| r.agent_id == agent && r.status != DriveStatus::Disconnected)
-            .map(|r| r.id.clone())
-            .collect::<Vec<_>>();
-        for id in ids {
-            self.disconnect(agent.into(), id).await?;
-        }
-        Ok(())
-    }
 }
 fn now_ms() -> u64 {
     crate::connectors::gcalendar::now_ms()

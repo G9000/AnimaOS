@@ -3,18 +3,6 @@ import { daemon, type LegacyScheduleInput } from './daemon-api';
 // Browser records are legacy input only. New proactive prompts are persisted
 // and executed by anima-daemon, including while this tab is closed.
 
-export const CHECKIN_SENTINEL = 'CHECKIN_OK';
-
-export interface Checkin {
-  id: string;
-  prompt: string;
-  intervalSecs: number;
-  createdAtMs: number;
-  lastRunAtMs?: number;
-  lastOutcome?: 'silent' | 'spoke' | 'error';
-  lastReply?: string;
-}
-
 const storageKey = (agentId: string) => `animaos.checkins.${agentId}`;
 
 function isFiniteNonNegative(value: unknown): value is number {
@@ -97,40 +85,6 @@ export async function importLegacyCheckins(agentId: string): Promise<{
   return { imported: records.valid.length, malformed: 0, complete: true };
 }
 
-export function loadCheckins(agentId: string): Checkin[] {
-  try {
-    const raw = localStorage.getItem(storageKey(agentId));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as Checkin[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveCheckins(agentId: string, checkins: Checkin[]): void {
-  localStorage.setItem(storageKey(agentId), JSON.stringify(checkins));
-}
-
 export function clearCheckins(agentId: string): void {
   localStorage.removeItem(storageKey(agentId));
-}
-
-export function newCheckin(prompt: string, intervalSecs: number): Checkin {
-  return {
-    id: `ci-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    prompt,
-    intervalSecs,
-    createdAtMs: Date.now(),
-  };
-}
-
-export function isDue(c: Checkin, nowMs: number): boolean {
-  const base = c.lastRunAtMs ?? c.createdAtMs;
-  return nowMs - base >= c.intervalSecs * 1000;
-}
-
-/** Prompt actually sent to the agent: original intent + silence convention. */
-export function wrapPrompt(c: Checkin): string {
-  return `${c.prompt}\n\n(This is a scheduled check-in. If you have nothing worth saying right now, reply with exactly ${CHECKIN_SENTINEL} and nothing else.)`;
 }

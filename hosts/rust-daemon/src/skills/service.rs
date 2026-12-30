@@ -667,6 +667,7 @@ impl SkillService {
     /// The owner creates or replaces a skill's content, which approves it
     /// (spec §8.4). Returns the record and whether it is new. A folder whose
     /// `SKILL.md` the owner has not reviewed is refused.
+    #[cfg(test)]
     pub(crate) async fn save(
         &self,
         slug: &str,
@@ -1051,6 +1052,7 @@ impl SkillService {
 
     /// An enabled skill's instructions (spec §8.3), found by slug (with or
     /// without `/`) or by name, as the model's `load_skill { name }` asks.
+    #[cfg(test)]
     pub(crate) async fn load(&self, name: &str) -> Result<LoadedSkill, String> {
         self.load_file(name, None).await
     }

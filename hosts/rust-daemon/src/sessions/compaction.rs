@@ -423,6 +423,7 @@ pub(crate) async fn summarize(
 
 /// What a manual compaction folds into the summary: every model-visible
 /// message the summary does not cover yet, except the newest turn.
+#[cfg(test)]
 pub(crate) fn manual_compaction_input(
     history: &[Message],
     summary: Option<&SessionSummary>,

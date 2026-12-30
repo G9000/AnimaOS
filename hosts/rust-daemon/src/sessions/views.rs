@@ -67,6 +67,21 @@ impl Default for SessionListQuery {
     }
 }
 
+impl SessionListQuery {
+    pub(super) fn select_page(&self, records: &mut Vec<&SessionRecord>) {
+        if let Some(cursor) = &self.cursor {
+            let after = cursor.key();
+            records.retain(|record| sort_key(record) > after);
+        }
+        // Keep one extra row to determine whether there is another page.
+        let count = self.limit.saturating_add(1);
+        if records.len() > count {
+            records.select_nth_unstable_by(count, |a, b| sort_key(a).cmp(&sort_key(b)));
+            records.truncate(count);
+        }
+    }
+}
+
 /// A position in the list order: newest activity first, then agent and id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SessionCursor {
@@ -287,6 +302,7 @@ async fn complete(store: &dyn HistoryStore, candidates: Vec<Candidate>) -> Vec<S
 }
 
 /// `GET /api/agents/{id}/sessions`; `None` when the agent does not exist.
+#[cfg(test)]
 pub(crate) async fn list_sessions(
     state: &SharedDaemonState,
     agent_id: &str,
@@ -313,6 +329,7 @@ pub(crate) async fn list_sessions_for_project(
             &guard,
             agent_id,
             query.include_helpers && project_id.is_none(),
+            query.q.is_none().then_some(query),
             |record| {
                 record.archived == query.archived
                     && query.kind.map_or(true, |kind| record.kind == kind)
@@ -353,12 +370,12 @@ pub(crate) async fn list_sessions_for_project(
             candidate.matched = found;
             candidate.matched.is_some()
         });
+        if let Some(cursor) = &query.cursor {
+            let after = cursor.key();
+            candidates.retain(|candidate| sort_key(&candidate.record) > after);
+        }
     }
     candidates.sort_by(|left, right| sort_key(&left.record).cmp(&sort_key(&right.record)));
-    if let Some(cursor) = &query.cursor {
-        let after = cursor.key();
-        candidates.retain(|candidate| sort_key(&candidate.record) > after);
-    }
     let has_more = candidates.len() > query.limit;
     candidates.truncate(query.limit);
     let next_cursor = if has_more {
@@ -381,42 +398,6 @@ pub(crate) async fn list_sessions_for_project(
     })
 }
 
-/// Past sessions of `agent_id` matching `query` for `search_conversations`
-/// (spec §7.1): every kind, archived or not, newest activity first, without
-/// `exclude_session`. `None` when the agent does not exist.
-pub(crate) async fn search_conversations(
-    state: &SharedDaemonState,
-    agent_id: &str,
-    exclude_session: Option<&str>,
-    query: &str,
-    limit: usize,
-) -> Option<Vec<SessionView>> {
-    let mut found = Vec::new();
-    for archived in [false, true] {
-        let page = list_sessions(
-            state,
-            agent_id,
-            &SessionListQuery {
-                kind: None,
-                archived,
-                q: Some(query.to_string()),
-                cursor: None,
-                limit: limit + 1,
-                include_helpers: false,
-            },
-        )
-        .await?;
-        found.extend(
-            page.sessions
-                .into_iter()
-                .filter(|view| Some(view.record.id.as_str()) != exclude_session),
-        );
-    }
-    found.sort_by(|left, right| sort_key(&left.record).cmp(&sort_key(&right.record)));
-    found.truncate(limit);
-    Some(found)
-}
-
 /// One session with its derived fields; `None` when the agent or session is missing.
 pub(crate) async fn session_view(
     state: &SharedDaemonState,
@@ -425,7 +406,9 @@ pub(crate) async fn session_view(
 ) -> Option<SessionView> {
     let snapshot = {
         let guard = state.read().await;
-        capture_list_snapshot(&guard, agent_id, false, |record| record.id == session_id)?
+        capture_list_snapshot(&guard, agent_id, false, None, |record| {
+            record.id == session_id
+        })?
     };
     let store = snapshot.store.clone();
     complete(&*store, derive_candidates(snapshot, &[]))

@@ -195,6 +195,7 @@ impl MemoryEmbeddingRuntime {
     /// `ANIMAOS_RS_MEMORY_EMBEDDINGS` picks the mode; unset means `fastembed`,
     /// whose model loads later through [`Self::take_model_loader`] (see
     /// [`embeddings_mode`] for the one exception).
+    #[cfg(test)]
     pub(crate) fn from_env(
         default_sqlite_path: Option<PathBuf>,
         default_model_cache_dir: Option<PathBuf>,
@@ -1404,6 +1405,7 @@ struct StoredEmbedding {
 }
 
 impl SqliteMemoryEmbeddingStore {
+    #[cfg(test)]
     fn new(path: PathBuf) -> io::Result<Self> {
         Self::new_with_owner(path, None)
     }

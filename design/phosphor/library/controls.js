@@ -133,6 +133,12 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
         scope.querySelector('[data-act="remove-avatar"]').disabled = false;
         break;
       }
+      case 'Diagram zoom': {
+        const viewport = scope.querySelector('[data-diagram]');
+        viewport.querySelector('svg').style.width = state === 'Fit' ? '100%' : state;
+        viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+        break;
+      }
       case 'Reading density':
         scope.classList.toggle('compact-demo', state === 'Compact');
         break;
@@ -240,6 +246,26 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  async function saveDiagram(svg) {
+    const image = new Image();
+    image.src =
+      'data:image/svg+xml;charset=utf-8,' +
+      encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    try {
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth * 2;
+      canvas.height = image.naturalHeight * 2;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const link = document.createElement('a');
+      link.download = 'print-workflow.png';
+      link.href = canvas.toDataURL();
+      link.click();
+    } catch {
+      notify('Couldn’t save the sample diagram.');
+    }
   }
   function exportSample(scope, forChat) {
     const second =
@@ -560,6 +586,8 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
           .join('\n');
         return copy(body, 'Response copied');
       }
+      case 'diagram-png':
+        return saveDiagram(scope.querySelector('[data-diagram] svg'));
       case 'copy-table':
         return copy(
           scope.querySelector('table').innerText,

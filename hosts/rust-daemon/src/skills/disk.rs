@@ -19,7 +19,9 @@ use super::{
     SKILL_FILE_NOT_REGULAR, SKILL_FILE_OUTSIDE, SKILL_FILE_TOO_LARGE, SKILL_FOLDER_NOT_LOWERCASE,
     SKILL_SLUG_INVALID,
 };
-use crate::tools::{canonical_workspace_root, write_workspace_bytes};
+use crate::tools::canonical_workspace_root;
+#[cfg(test)]
+use crate::tools::write_workspace_bytes;
 
 /// What the hardened writer's messages name.
 const WRITER: &str = "skills";
@@ -28,6 +30,7 @@ const TRASH_ROOT: &str = ".anima-trash";
 const TRASH_OUTSIDE: &str = "the workspace trash resolves outside the workspace";
 
 /// `skills/<slug>/SKILL.md`, workspace-relative.
+#[cfg(test)]
 pub(crate) fn skill_file_path(slug: &str) -> String {
     format!("{SKILLS_FOLDER}/{slug}/{SKILL_FILE_NAME}")
 }
@@ -302,6 +305,7 @@ pub(crate) fn scan_skills_folder(
 /// Writes approved content through the hardened workspace writer: no `..`,
 /// no escaping link, parents re-verified (spec §14). Not atomic: a reader
 /// that catches it midway sees a hash that does not match and refuses it.
+#[cfg(test)]
 pub(crate) fn write_skill_file(workspace: &Path, slug: &str, bytes: &[u8]) -> Result<(), String> {
     checked(slug)?;
     write_workspace_bytes(workspace, &skill_file_path(slug), bytes, WRITER).map(|_| ())

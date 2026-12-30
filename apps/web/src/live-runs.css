@@ -631,6 +631,232 @@
   font-size: 14px;
 }
 
+.chat-code-tools {
+  min-height: var(--ph-touch);
+}
+
+.chat-code-tools > button,
+.diagram-viewer button {
+  flex: none;
+  height: var(--ph-touch);
+  min-width: var(--ph-touch);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ph-radius);
+  color: var(--ph-sub);
+  background: none;
+  box-shadow: none;
+  font: 500 0.8125rem/1.3 var(--ph-sans);
+}
+
+.chat-expand-diagram::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: url('../../../design/phosphor/icons/expand.svg') center / contain no-repeat;
+}
+
+.chat-code-tools > button {
+  margin-block: -8px;
+}
+
+.chat-code-tools button:hover:not(:disabled),
+.chat-code-tools button[aria-pressed='true'],
+.diagram-viewer button:hover:not(:disabled) {
+  color: var(--ph-ink);
+  background: var(--ph-raised);
+}
+
+.chat-code-tools button[aria-pressed='true'] {
+  color: var(--ph-focus);
+  box-shadow: inset 0 -2px var(--ph-focus);
+}
+
+.chat-code-tools button:focus-visible,
+.diagram-viewer button:focus-visible,
+.diagram-viewport:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: -2px;
+}
+
+[data-markdown-overflow='code'][data-wrap] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-code-line {
+  display: block;
+  min-height: 1lh;
+}
+
+[data-markdown-overflow='code'][data-numbered] {
+  counter-reset: code-line;
+}
+
+[data-numbered] .chat-code-line {
+  position: relative;
+  padding-inline-start: 4.5ch;
+  counter-increment: code-line;
+}
+
+[data-numbered] .chat-code-line::before {
+  content: counter(code-line) / '';
+  position: absolute;
+  inset-inline-start: 0;
+  width: 3.5ch;
+  color: var(--ph-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  user-select: none;
+}
+
+.diagram-backdrop {
+  background: rgb(0 0 0 / 0.8);
+}
+
+.diagram-viewer {
+  width: min(96vw, 100rem);
+  height: 92dvh;
+  max-height: 100dvh;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-radius);
+  background: var(--ph-canvas);
+  color: var(--ph-ink);
+}
+
+.diagram-viewer :is(header, footer) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  background: var(--ph-panel);
+}
+
+.diagram-viewer [data-slot='dialog-title'] {
+  min-width: 0;
+  margin-inline-end: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9375rem;
+}
+
+.diagram-viewer footer {
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.diagram-viewer output {
+  min-width: 6ch;
+  text-align: center;
+}
+
+.diagram-viewer footer button[aria-label^='Zoom'] {
+  font-size: 1.25rem;
+}
+
+.diagram-viewport {
+  container-type: size;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.diagram-viewport img {
+  flex: none;
+  max-width: none;
+  height: auto;
+  margin: auto;
+}
+
+@media (max-width: 600px), (max-height: 500px) {
+  .diagram-viewer {
+    width: 100%;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+#settings-replies .sk-line {
+  padding-block: 6px;
+}
+
+@media (max-width: 380px) {
+  .chat-code-tools {
+    padding-inline: 6px;
+    gap: 0;
+  }
+
+  .chat-code-tools > button {
+    padding-inline: 5px;
+  }
+}
+
+.reply-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  border-top: 1px solid var(--ph-line);
+  padding-top: 12px;
+}
+
+.reply-preview-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ph-muted);
+  font-size: 0.8125rem;
+}
+
+.chat-diagram {
+  max-height: min(70vh, 40rem);
+  overflow: auto;
+  padding: 0.75rem;
+}
+
+.chat-diagram img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+}
+
+.chat-equation {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  vertical-align: middle;
+  white-space: pre-wrap;
+}
+
+.chat-equation[data-markdown-overflow='math'] {
+  display: block;
+  margin-block: 0.75em;
+  padding-block: 0.25em;
+  text-align: center;
+}
+
+@media (max-width: 360px) {
+  .chat-equation[data-markdown-overflow='math'] {
+    font-size: 0.875em;
+  }
+}
+
+.chat-equation .katex-display {
+  margin: 0;
+  width: max-content;
+  min-width: 100%;
+}
+
 .chat-md p + p {
   margin-top: 0.7em;
 }

@@ -3,8 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "dependencies": {
-    "@animaos/sdk": "workspace:*",
-    "@animaos/ui": "workspace:*"
+    "@animaos/sdk": "workspace:*"
   },
   "scripts": {
     "dev": "bun run build-deps && vite",

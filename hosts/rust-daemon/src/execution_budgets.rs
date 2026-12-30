@@ -439,6 +439,7 @@ pub(crate) async fn context_for_run(
     })
 }
 
+#[cfg(test)]
 pub(crate) async fn standalone_context(
     state: &SharedDaemonState,
     transactions: Arc<Mutex<()>>,

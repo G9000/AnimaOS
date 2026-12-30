@@ -149,26 +149,6 @@ pub(super) fn revalidate_shell_launch(
     binding.ensure_unchanged(&current)
 }
 
-pub(super) fn execute_bash_command(
-    configured_root: Option<&Path>,
-    command: &str,
-    timeout_ms: u64,
-    cwd: &str,
-    cancel: Option<&CancelSignal>,
-) -> Result<BashCommandResult, String> {
-    let workspace_root = workspace_root_path("bash", configured_root)?;
-    execute_bash_command_with_requirement(
-        &workspace_root,
-        command,
-        timeout_ms,
-        cwd,
-        cancel,
-        None,
-        true,
-        None,
-    )
-}
-
 #[cfg(not(windows))]
 pub(super) fn execute_bash_command_bound(
     configured_root: Option<&Path>,
@@ -192,26 +172,7 @@ pub(super) fn execute_bash_command_bound(
     )
 }
 
-pub(in super::super) fn execute_bash_command_from_root_bound(
-    workspace_root: &Path,
-    command: &str,
-    timeout_ms: u64,
-    cwd: &str,
-    cancel: Option<&CancelSignal>,
-    binding: Arc<CommandBinding>,
-) -> Result<BashCommandResult, String> {
-    execute_bash_command_with_requirement(
-        workspace_root,
-        command,
-        timeout_ms,
-        cwd,
-        cancel,
-        None,
-        true,
-        Some(binding),
-    )
-}
-
+#[cfg(test)]
 pub(in super::super) fn execute_bash_command_from_root(
     workspace_root: &Path,
     command: &str,
@@ -231,6 +192,7 @@ pub(in super::super) fn execute_bash_command_from_root(
     )
 }
 
+#[cfg(any(test, not(windows)))]
 fn execute_bash_command_with_requirement(
     workspace_root: &Path,
     command: &str,
@@ -586,7 +548,7 @@ enum WindowsWait {
     TimedOut,
     Failed,
 }
-#[cfg(windows)]
+#[cfg(all(windows, test))]
 fn execute_windows_from_root(
     root: &Path,
     command: &str,

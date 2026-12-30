@@ -38,6 +38,9 @@ describe('session groups', () => {
       [today, helper, orphan, yesterday, week, older],
       NOW,
     );
+    expect(
+      groupSessions([helper, today, orphan, yesterday, week, older], NOW),
+    ).toEqual(groups);
 
     expect(
       groups.map((group) => [

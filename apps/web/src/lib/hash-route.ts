@@ -131,10 +131,6 @@ export function formatHashRoute(route: HashRoute): string {
   }
 }
 
-export function sameRoute(left: HashRoute, right: HashRoute): boolean {
-  return formatHashRoute(left) === formatHashRoute(right);
-}
-
 export type Navigate = (
   route: HashRoute,
   options?: { replace?: boolean },

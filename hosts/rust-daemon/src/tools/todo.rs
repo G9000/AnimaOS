@@ -14,12 +14,11 @@ use serde::{Deserialize, Serialize};
 
 use super::workspace::{
     canonical_workspace_root, ensure_path_within_workspace, resolve_workspace_write_path,
-    workspace_root_path, write_workspace_bytes,
+    workspace_root_path,
 };
 use super::{ctx_workspace_root, ToolExecutionContext};
 
 const TODO_DIRECTORY_NAME: &str = ".animaos-swarm";
-const TODO_FILE_NAME: &str = "todos.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub(crate) struct TodoItem {
@@ -106,13 +105,19 @@ pub(super) fn execute_todo_write(
         match write_agent_todos(root, owner_id, &todos, Some(&observed_revision)) {
             Ok(saved) => {
                 observe_snapshot(&context, saved.revision, &todos);
+                let (mut completed, mut in_progress, mut pending) = (0, 0, 0);
+                for task in &todos {
+                    match task.status.as_str() {
+                        "completed" => completed += 1,
+                        "in_progress" => in_progress += 1,
+                        "pending" => pending += 1,
+                        _ => {}
+                    }
+                }
                 TaskResult::success(
                     Content {
                         text: format!(
-                            "Todos updated ({} completed, {} in progress, {} pending). Proceed with current tasks.{}",
-                            todos.iter().filter(|task| task.status == "completed").count(),
-                            todos.iter().filter(|task| task.status == "in_progress").count(),
-                            todos.iter().filter(|task| task.status == "pending").count(),
+                            "Todos updated ({completed} completed, {in_progress} in progress, {pending} pending). Proceed with current tasks.{}",
                             if context.completion_review.is_some() || todos.iter().any(|t| t.id.is_some()) {
                                 saved_task_objects(&todos)
                             } else {
@@ -228,100 +233,7 @@ fn saved_task_objects(tasks: &[TodoItem]) -> String {
     }
 }
 
-fn write_todo_list(configured_root: Option<&Path>, todos: &[TodoItem]) -> Result<String, String> {
-    let workspace_root = workspace_root_path("todo_write", configured_root)?;
-    write_todo_list_from_root(&workspace_root, todos)
-}
-
-pub(super) fn write_todo_list_from_root(
-    workspace_root: &Path,
-    todos: &[TodoItem],
-) -> Result<String, String> {
-    let warnings = validate_todo_items(todos)?;
-    let serialized = serde_json::to_string_pretty(todos)
-        .map_err(|error| format!("todo_write failed to serialize todos: {error}"))?;
-    // Spec §14: every workspace writer must use the hardened write path (rejects
-    // `..`, root/drive prefixes, the workspace root itself, and dangling or
-    // escaping symlinks anywhere in `.animaos-swarm/todos.json`).
-    write_workspace_bytes(
-        workspace_root,
-        &format!("{TODO_DIRECTORY_NAME}/{TODO_FILE_NAME}"),
-        serialized.as_bytes(),
-        "todo_write",
-    )?;
-
-    let completed = todos
-        .iter()
-        .filter(|todo| todo.status == "completed")
-        .count();
-    let in_progress = todos
-        .iter()
-        .filter(|todo| todo.status == "in_progress")
-        .count();
-    let pending = todos.iter().filter(|todo| todo.status == "pending").count();
-    let mut message = format!(
-        "Todos updated ({} completed, {} in progress, {} pending).",
-        completed, in_progress, pending
-    );
-    if !warnings.is_empty() {
-        message.push(' ');
-        message.push_str(&warnings.join(" "));
-    }
-    message.push_str(" Proceed with current tasks.");
-
-    Ok(message)
-}
-
-fn read_todo_list(configured_root: Option<&Path>) -> Result<String, String> {
-    let workspace_root = workspace_root_path("todo_read", configured_root)?;
-    read_todo_list_from_root(&workspace_root)
-}
-
-pub(super) fn read_todo_list_from_root(workspace_root: &Path) -> Result<String, String> {
-    let todos = load_todo_items_from_root(workspace_root, "todo_read")?;
-    if todos.is_empty() {
-        return Ok("No todos set.".to_string());
-    }
-
-    Ok(todos
-        .iter()
-        .enumerate()
-        .map(|(index, todo)| {
-            let icon = match todo.status.as_str() {
-                "completed" => "[x]",
-                "in_progress" => "[>]",
-                _ => "[ ]",
-            };
-            format!("{} {}. [{}] {}", icon, index + 1, todo.status, todo.content)
-        })
-        .collect::<Vec<_>>()
-        .join("\n"))
-}
-
-fn load_todo_items_from_root(
-    workspace_root: &Path,
-    tool_name: &str,
-) -> Result<Vec<TodoItem>, String> {
-    let todo_file = todo_file_path_from_root(workspace_root, tool_name)?;
-    if !todo_file.exists() {
-        return Ok(Vec::new());
-    }
-
-    let content = fs::read_to_string(&todo_file)
-        .map_err(|error| format!("{tool_name} failed to read todo list: {error}"))?;
-    match serde_json::from_str::<Vec<TodoItem>>(&content) {
-        Ok(todos) => {
-            validate_todo_items(&todos)?;
-            Ok(todos)
-        }
-        Err(_) => Ok(Vec::new()),
-    }
-}
-
-fn validate_todo_items(todos: &[TodoItem]) -> Result<Vec<String>, String> {
-    let mut warnings = Vec::new();
-    let mut in_progress = 0usize;
-
+fn validate_todo_items(todos: &[TodoItem]) -> Result<(), String> {
     for (index, todo) in todos.iter().enumerate() {
         if todo.content.trim().is_empty() {
             return Err(format!(
@@ -341,15 +253,6 @@ fn validate_todo_items(todos: &[TodoItem]) -> Result<Vec<String>, String> {
                 "todos[{index}]: activeForm must be a non-empty string"
             ));
         }
-        if todo.status == "in_progress" {
-            in_progress += 1;
-        }
-    }
-
-    if in_progress > 1 {
-        warnings.push(format!(
-            "Warning: {in_progress} todos are in_progress -- ideally only one at a time."
-        ));
     }
 
     if todos.iter().any(|t| t.id.is_some() || t.parent.is_some()) {
@@ -360,7 +263,7 @@ fn validate_todo_items(todos: &[TodoItem]) -> Result<Vec<String>, String> {
             return Err("Every task must retain an explicit id in an ID-aware list".into());
         }
     }
-    Ok(warnings)
+    Ok(())
 }
 
 fn parse_todo_item(value: &DataValue, index: usize) -> Result<TodoItem, String> {
@@ -409,16 +312,6 @@ fn parse_todo_item(value: &DataValue, index: usize) -> Result<TodoItem, String> 
         status,
         active_form,
     })
-}
-
-pub(super) fn todo_file_path_from_root(
-    workspace_root: &Path,
-    tool_name: &str,
-) -> Result<PathBuf, String> {
-    let canonical_root = canonical_workspace_root(workspace_root, tool_name)?;
-    Ok(canonical_root
-        .join(TODO_DIRECTORY_NAME)
-        .join(TODO_FILE_NAME))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, utoipa::ToSchema)]
@@ -701,6 +594,68 @@ mod agent_tests {
         let root = std::env::temp_dir().join(format!("{label}-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[tokio::test]
+    async fn todo_tools_persist_statuses_and_active_forms_for_the_current_agent() {
+        let root = tempfile::tempdir().unwrap();
+        let owner = "agent-cas";
+        let initial = read_agent_todos(Some(root.path()), owner).unwrap();
+        let context = todo_context(root.path()).with_todo_baseline(Some(initial.revision));
+        let mut call = write_call(&["Inspect", "Port", "Test", "Publish"]);
+        let Some(DataValue::Array(items)) = call.args.get_mut("todos") else {
+            panic!("expected todos");
+        };
+        for (item, status) in items
+            .iter_mut()
+            .zip(["completed", "in_progress", "in_progress"])
+        {
+            let DataValue::Object(fields) = item else {
+                panic!("expected task object");
+            };
+            fields.insert("status".into(), DataValue::String(status.into()));
+        }
+        let saved =
+            execute_todo_write(context.clone(), todo_agent(owner), user_message(), call).await;
+        assert_eq!(
+            saved.data.unwrap().text,
+            "Todos updated (1 completed, 2 in progress, 1 pending). Proceed with current tasks."
+        );
+        let path = root.path().join(agent_todo_relative_path(owner));
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(json[1]["activeForm"], "Doing Port");
+        let result = execute_todo_read(
+            context,
+            todo_agent(owner),
+            user_message(),
+            ToolCall {
+                id: "read".into(),
+                name: "todo_read".into(),
+                args: Default::default(),
+            },
+        )
+        .await;
+        assert_eq!(
+            result.data.unwrap().text,
+            "[x] 1. [completed] Inspect\n[>] 2. [in_progress] Port\n[>] 3. [in_progress] Test\n[ ] 4. [pending] Publish"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn agent_task_reads_and_writes_refuse_a_file_link_outside_the_workspace() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let workspace = sandbox.path().join("workspace");
+        let path = workspace.join(agent_todo_relative_path("a"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let outside = sandbox.path().join("outside.json");
+        fs::write(&outside, "[]").unwrap();
+        std::os::unix::fs::symlink(&outside, &path).unwrap();
+        assert!(read_agent_todos(Some(&workspace), "a").is_err());
+        let error = write_agent_todos(Some(&workspace), "a", &[], None).unwrap_err();
+        assert!(error.contains("path escapes workspace root"), "{error}");
+        assert_eq!(fs::read_to_string(outside).unwrap(), "[]");
+        assert!(path.is_symlink());
     }
 
     #[tokio::test]

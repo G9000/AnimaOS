@@ -168,12 +168,6 @@
 }
 
 /* A footer inside a card: Save, Discard, Add… on the right. */
-.sk-card-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 16px;
-}
 
 /* Small mono status text on the right of a row (counts, times). */
 .sk-meta {
@@ -398,14 +392,6 @@
   color: var(--color-ink);
 }
 
-.sk-mono-list {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--color-ink-3);
-  overflow-wrap: anywhere;
-}
 
 .sk-checks {
   display: flex;
@@ -538,32 +524,6 @@
 .settings-window .settings-form,
 .settings-window .usage-page {
   gap: 32px;
-}
-
-.settings-window .personality-file-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.settings-window .personality-file-name {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-right: auto;
-}
-
-.settings-window .personality-file-name strong {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-ink);
-}
-
-.settings-window .personality-file-name small {
-  font-size: 13px;
-  color: var(--color-ink-3);
 }
 
 .settings-window .personality-import {
@@ -926,28 +886,6 @@
   margin-inline-start: 28px;
 }
 
-.settings-window .approvals-add-rule-details {
-  gap: 8px;
-}
-
-.settings-window .approvals-add-rule-details > summary {
-  font-size: 12px;
-  color: var(--color-ink-3);
-}
-
-.settings-window .approvals-add-rule-details > summary::before {
-  content: '+';
-  width: auto;
-  height: auto;
-  border: 0;
-  transform: none;
-}
-
-.settings-window .approvals-add-rule-details[open] > summary::before {
-  content: '−';
-  transform: none;
-}
-
 /* An empty save row adds no gap of its own. */
 .settings-window .settings-form > .settings-save:empty,
 .settings-window .settings-form > .settings-save:not(:has(:not([data-idle]))) {
@@ -1221,10 +1159,6 @@ button.back-button:disabled {
   transition: border-color 160ms ease;
 }
 
-.agent-work-field > .sk-composer {
-  margin-top: 0;
-}
-
 .sk-composer:hover {
   border-color: var(--control-line-hover);
 }
@@ -1258,10 +1192,6 @@ button.back-button:disabled {
   display: flex;
   justify-content: flex-end;
   padding: 6px;
-}
-
-.sk-composer-foot.is-start {
-  justify-content: flex-start;
 }
 
 .sk-composer-foot > .ui-button {
@@ -1337,19 +1267,6 @@ button.back-button:disabled {
   align-items: center;
   justify-content: flex-end;
   gap: 16px;
-}
-
-.agent-work-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-top: 10px;
-}
-
-.agent-work-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
 .agent-work .sk-row-control > select {

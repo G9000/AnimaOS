@@ -3,7 +3,6 @@
  * everything else. Controls come from styles.css (.ui-button, .field). */
 .mcp-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .mcp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
-.mcp-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--color-ink); }
 .mcp-lede { max-width: 62ch; margin: 4px 0 0; font-size: 13px; line-height: 1.55; color: var(--control-muted); }
 .mcp-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mcp-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--control-muted); }

@@ -96,14 +96,6 @@
 .system-header h2 {
   margin-right: auto;
 }
-.system-field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-ink-2);
-  font-size: 13px;
-}
-.system-field select,
 .system-search input {
   border: 1px solid var(--color-line);
   border-radius: var(--control-radius);
@@ -172,12 +164,6 @@
 .system-log-level-debug,
 .system-log-level-trace {
   color: var(--color-ink-3);
-}
-.system-card-warn {
-  border-color: var(--color-amber);
-}
-.system-card-bad {
-  border-color: var(--color-danger);
 }
 .system-card-summary {
   color: var(--color-ink);

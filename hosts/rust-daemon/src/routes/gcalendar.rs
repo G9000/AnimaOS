@@ -300,11 +300,6 @@ fn callback_page(status: StatusCode, message: &str) -> AxumResponse {
 fn calendar_error(error: CalendarError) -> AxumResponse {
     match error {
         CalendarError::AgentNotFound | CalendarError::ConnectorNotFound => not_found_error(),
-        CalendarError::AlreadyConnected => error_response(
-            StatusCode::CONFLICT,
-            "connector_already_exists",
-            "agent already has an active Google Calendar connector",
-        ),
         CalendarError::Unconfigured => error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "calendar_oauth_unconfigured",

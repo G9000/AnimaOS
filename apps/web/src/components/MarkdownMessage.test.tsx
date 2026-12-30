@@ -1,13 +1,16 @@
 import {
   act,
   fireEvent,
+  getConfig,
   render,
   screen,
   waitFor,
 } from '@testing-library/react';
+import { createAgent } from '@ui-sdk/react/agent';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MarkdownMessage } from './MarkdownMessage';
+import { DEFAULT_REPLY_PREFERENCES, ReplyDisplay } from '../lib/reply-preferences';
 import { WorkspaceArtifactLayout } from './artifacts/WorkspaceArtifactPreview';
 import { ChatExportScope } from './sessions/ChatExportDownload';
 import { daemon } from '../lib/daemon-api';
@@ -17,10 +20,13 @@ import { ProjectKnowledgeScope } from './projects/ProjectKnowledgeLink';
 const parses = vi.hoisted(() => vi.fn());
 const documentOwnerScope = { agentId: 'a', sessionId: 'current' };
 const pageOwnerScope = { agentId: 'a', sessionId: 'chat' };
+const sourceOnly = { ...DEFAULT_REPLY_PREFERENCES, math: false, diagrams: false };
+const diagramOnly = { ...sourceOnly, diagrams: true };
+const numberedCode = { ...DEFAULT_REPLY_PREFERENCES, lineNumbers: true };
 vi.mock('react-markdown', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-markdown')>();
   const Parsed = (props: Parameters<typeof actual.default>[0]) => {
-    parses();
+    parses(props.children);
     return <actual.default {...props} />;
   };
   return { ...actual, default: Parsed };
@@ -205,8 +211,24 @@ describe('MarkdownMessage', () => {
     expect(read).not.toHaveBeenCalled();
   });
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('skips the parser for plain chat and resumes when syntax arrives', () => {
+    parses.mockClear();
+    const view = render(<MarkdownMessage streaming>Hello</MarkdownMessage>);
+    view.rerender(<MarkdownMessage streaming>Hello, 世界!</MarkdownMessage>);
+    expect(screen.getByText('Hello, 世界!').tagName).toBe('P');
+    expect(parses).not.toHaveBeenCalled();
+
+    view.rerender(<MarkdownMessage streaming>Hello, **世界**!</MarkdownMessage>);
+    expect(screen.getByText('世界').tagName).toBe('STRONG');
+    view.rerender(<MarkdownMessage>See www.example.org</MarkdownMessage>);
+    expect(screen.getByRole('link')).toHaveTextContent('www.example.org');
+    view.rerender(<MarkdownMessage>1. First</MarkdownMessage>);
+    expect(screen.getByRole('listitem')).toHaveTextContent('First');
   });
 
   it('parses the same text once however often its parent renders', () => {
@@ -236,6 +258,344 @@ describe('MarkdownMessage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     expect(parses).toHaveBeenCalledTimes(2);
     expect(screen.getByText('changed').tagName).toBe('STRONG');
+  });
+
+  it('only parses the changing end of a streamed reply', () => {
+    const start = '## Results\n\n- [x] Ready\n\n```ts\nconst n = 1;\n```\n\n';
+    const view = render(
+      <MarkdownMessage streaming>{start + 'The total is\n'}</MarkdownMessage>,
+    );
+    const checkbox = screen.getByRole('checkbox');
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    parses.mockClear();
+    for (const ending of ['4', '42', '42.']) {
+      view.rerender(
+        <MarkdownMessage streaming>
+          {start + 'The total is\n' + ending}
+        </MarkdownMessage>,
+      );
+    }
+    expect(parses.mock.calls.flat()).toEqual([
+      'The total is\n4',
+      'The total is\n42',
+      'The total is\n42.',
+    ]);
+    expect(screen.getByRole('checkbox')).toBe(checkbox);
+    expect(screen.getByRole('button', { name: 'Copy' })).toBe(copy);
+    view.rerender(<MarkdownMessage streaming>Replacement</MarkdownMessage>);
+    expect(screen.getByTestId('markdown-message')).toHaveTextContent(
+      /^Replacement$/,
+    );
+  });
+
+  it('keeps a loose list, a fence with blank lines and late references intact', async () => {
+    const start =
+      '1. first\n\n2. second\n\n```ts\nconst x = 1;\n\nconst y = 2;';
+    const view = render(<MarkdownMessage streaming>{start}</MarkdownMessage>);
+    expect(screen.getByRole('list').children).toHaveLength(2);
+    expect(view.container.querySelector('pre')).toHaveTextContent(
+      'const y = 2;',
+    );
+    expect(view.container.querySelector('.token.keyword')).toBeNull();
+    const linked =
+      start + '\n```\n\nSee [guide][docs].\n\nMore details here.\n\n';
+    view.rerender(<MarkdownMessage streaming>{linked}</MarkdownMessage>);
+    await waitFor(() => expect(view.container.querySelector('.token.keyword')).toBeVisible());
+    view.rerender(
+      <MarkdownMessage streaming>
+        {linked + '[docs]: https://example.org'}
+      </MarkdownMessage>,
+    );
+    expect(screen.getByRole('link', { name: 'guide' })).toHaveAttribute(
+      'href',
+      'https://example.org',
+    );
+  });
+
+  it('typesets inline, display and fenced math with an accessible MathML copy', async () => {
+    const view = render(
+      <MarkdownMessage>
+        {[
+          'A $c^2$ side and \\(a^2 + b^2\\) together.',
+          '$$\\sum_{i=1}^n i$$',
+          '$$\n\\frac{1}{2}\n$$',
+          '\\[\nx = \\sqrt{y}\n\\]',
+          '```math\n\\pi r^2\n```',
+        ].join('\n\n')}
+      </MarkdownMessage>,
+    );
+    await waitFor(() =>
+      expect(view.container.querySelectorAll('.katex math')).toHaveLength(6),
+    );
+    expect(view.container.querySelectorAll('.katex-display')).toHaveLength(4);
+    expect(view.container.querySelector('math mfrac')).not.toBeNull();
+    expect(view.container.querySelector('math msqrt')).not.toBeNull();
+  });
+
+  it('keeps prices and literal math examples intact next to actual equations', async () => {
+    const view = render(
+      <MarkdownMessage>
+        {
+          'From $5 to $10, then $25 for $2x+1$. Escaped \\$9.\n\n`$x$` and `\\(y\\)`.\n\n```text\n\\[literal\\] $5 and $10\n```'
+        }
+      </MarkdownMessage>,
+    );
+    await waitFor(() =>
+      expect(view.container.querySelectorAll('math')).toHaveLength(1),
+    );
+    expect(view.container.querySelector('annotation')).toHaveTextContent(
+      '2x+1',
+    );
+    expect(view.container).toHaveTextContent('From $5 to $10, then $25 for');
+    expect(view.container).toHaveTextContent('Escaped $9.');
+    expect(screen.getByText('$x$').tagName).toBe('CODE');
+    expect(screen.getByText('\\(y\\)').tagName).toBe('CODE');
+    expect(view.container.querySelector('pre')).toHaveTextContent(
+      '\\[literal\\] $5 and $10',
+    );
+  });
+
+  it('preserves autolinks and Markdown destinations containing dollar signs', () => {
+    render(
+      <MarkdownMessage>
+        {[
+          'Visit https://example.org/$10',
+          '<https://example.org/$500>',
+          '[Plan $20](https://example.org/$20)',
+          'Pay $5 at https://example.org/users/$KEY',
+        ].join('\n\n')}
+      </MarkdownMessage>,
+    );
+    expect(
+      screen.getAllByRole('link').map((link) => link.getAttribute('href')),
+    ).toEqual([
+      'https://example.org/$10',
+      'https://example.org/$500',
+      'https://example.org/$20',
+      'https://example.org/users/$KEY',
+    ]);
+  });
+
+  it('keeps shell variables and spaced currency separate from real math', async () => {
+    const view = render(
+      <MarkdownMessage>
+        {'Compare $HOME and $PATH. Budget $ 5 to $ 10. Use $X^2$ or $2x$.'}
+      </MarkdownMessage>,
+    );
+    await waitFor(() =>
+      expect(view.container.querySelectorAll('math')).toHaveLength(2),
+    );
+    expect(view.container).toHaveTextContent(
+      'Compare $HOME and $PATH. Budget $ 5 to $ 10.',
+    );
+    expect(view.container.querySelector('msup')).not.toBeNull();
+  });
+
+  it('preserves TeX operators and multiline environments between slash delimiters', async () => {
+    const view = render(
+      <MarkdownMessage>
+        {[
+          'Evaluate \\(a*b*c\\).',
+          '\\[\\begin{aligned}a &= b \\\\\nc &= d\\end{aligned}\\]',
+          'The rest is **Markdown**.',
+        ].join('\n\n')}
+      </MarkdownMessage>,
+    );
+    await waitFor(() =>
+      expect(view.container.querySelectorAll('math')).toHaveLength(2),
+    );
+    expect(view.container.querySelector('annotation')).toHaveTextContent(
+      'a*b*c',
+    );
+    expect(view.container.querySelectorAll('mtr')).toHaveLength(2);
+    expect(screen.getByText('Markdown').tagName).toBe('STRONG');
+  });
+
+  it('keeps incomplete, invalid and untrusted math readable and inert', async () => {
+    const view = render(
+      <MarkdownMessage streaming>{'$$\n\\frac{1}{2}'}</MarkdownMessage>,
+    );
+    expect(screen.getByTestId('markdown-message')).toHaveTextContent('$$');
+    expect(view.container.querySelector('math')).toBeNull();
+    view.rerender(
+      <MarkdownMessage>
+        {
+          'From $5 to $10.\n\n$\\notARealCommand{x}$ and $\\href{https://example.org}{link}$ and $A = \\includegraphics{https://example.org/a.png}$ and $x^2$'
+        }
+      </MarkdownMessage>,
+    );
+    await waitFor(() =>
+      expect(view.container.querySelector('msup')).not.toBeNull(),
+    );
+    expect(view.container).toHaveTextContent('$\\notARealCommand{x}$');
+    expect(view.container).toHaveTextContent(
+      '$\\href{https://example.org}{link}$',
+    );
+    expect(view.container).toHaveTextContent(
+      '$A = \\includegraphics{https://example.org/a.png}$',
+    );
+    expect(view.container.querySelector('img, a, script')).toBeNull();
+  });
+
+  it('waits for a complete diagram and keeps its source available to keyboard and SDK users', async () => {
+    const worker = Object.assign(new EventTarget(), {
+      postMessage: vi.fn(),
+      terminate: vi.fn(),
+    });
+    vi.stubGlobal(
+      'Worker',
+      vi.fn(function () {
+        return worker;
+      }),
+    );
+    const graph = 'graph TD; A-->B;\n';
+    const open = '```mermaid\n' + graph;
+    const view = render(<MarkdownMessage streaming>{open}</MarkdownMessage>);
+    expect(worker.postMessage).not.toHaveBeenCalled();
+    expect(screen.getByText(graph.trim())).toBeVisible();
+    view.rerender(<MarkdownMessage streaming>{open + '```'}</MarkdownMessage>);
+    expect(worker.postMessage).toHaveBeenCalledWith(graph, []);
+    act(() => {
+      worker.dispatchEvent(
+        new MessageEvent('message', {
+          data: { url: 'data:image/svg+xml,test', width: 160, height: 80 },
+        }),
+      );
+    });
+    const image = screen.getByRole('img', { name: 'Mermaid diagram' });
+    expect(image).toHaveAttribute('src', 'data:image/svg+xml,test');
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    view.rerender(
+      <MarkdownMessage streaming>
+        {open + '```\n\nMore text\n'}
+      </MarkdownMessage>,
+    );
+    expect(screen.getByRole('img')).toBe(image);
+    expect(worker.postMessage).toHaveBeenCalledOnce();
+    const agent = createAgent();
+    expect(agent.snapshot().map(({ label }) => label)).toContain('Show source');
+    const result = await getConfig().asyncWrapper(() =>
+      agent.act({ steps: [{ ref: 'Show source', action: 'press' }] }),
+    );
+    expect(result.ok, result.error?.message).toBe(true);
+    expect(screen.getByText(graph.trim())).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Show diagram' }));
+    expect(screen.getByRole('img')).toBeVisible();
+    expect(worker.postMessage).toHaveBeenCalledOnce();
+  });
+
+  it('cancels stale diagrams, bounds work and falls back to copyable source', () => {
+    vi.useFakeTimers();
+    const workers: {
+      postMessage: ReturnType<typeof vi.fn>;
+      terminate: ReturnType<typeof vi.fn>;
+    }[] = [];
+    vi.stubGlobal(
+      'Worker',
+      class extends EventTarget {
+        postMessage = vi.fn();
+        terminate = vi.fn();
+        constructor() {
+          super();
+          workers.push(this);
+        }
+      },
+    );
+    const first = '```mermaid\ngraph TD; A-->B;\n```';
+    const next = '```mermaid\ngraph LR; A-->C;\n```';
+    const view = render(
+      <MarkdownMessage>{first + '\n\n' + next}</MarkdownMessage>,
+    );
+    expect(workers).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(workers[0].terminate).toHaveBeenCalledOnce();
+    expect(workers[1].postMessage).toHaveBeenCalledWith('graph LR; A-->C;\n', []);
+    expect(screen.getByText('Diagram unavailable')).toBeVisible();
+    expect(screen.getByText('graph TD; A-->B;')).toBeVisible();
+    view.rerender(
+      <MarkdownMessage>
+        {'```mermaid\n' + 'x'.repeat(20_000) + '\n```'}
+      </MarkdownMessage>,
+    );
+    expect(workers[1].terminate).toHaveBeenCalledOnce();
+    expect(workers).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
+    // Flush the UI SDK’s immediate focus check, leaving delayed cleanup timers visible.
+    act(() => vi.advanceTimersByTime(0));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('can show and copy the exact source of a typeset math fence', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const view = render(
+      <MarkdownMessage>{'```latex\nx^2\n```'}</MarkdownMessage>,
+    );
+    await waitFor(() =>
+      expect(view.container.querySelector('math msup')).not.toBeNull(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show source' }));
+    expect(view.container.querySelector('pre')).toHaveTextContent('x^2');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(writeText).toHaveBeenCalledWith('x^2\n');
+  });
+
+  it('keeps previews off until requested and cancels a pending diagram when the defaults change', async () => {
+    const worker = Object.assign(new EventTarget(), { postMessage: vi.fn(), terminate: vi.fn() });
+    const createWorker = vi.fn(function () { return worker; });
+    vi.stubGlobal('Worker', createWorker);
+    const message = [
+      'The area is $r^2$.',
+      '$$\nx^2\n$$',
+      '```tex\nx^2 + y^2\n```',
+      '```mermaid\nflowchart LR\nA-->B\n```',
+    ].join('\n\n');
+    const display = (diagrams: boolean) => {
+      return (
+        <ReplyDisplay.Provider value={diagrams ? diagramOnly : sourceOnly}>
+          <MarkdownMessage>{message}</MarkdownMessage>
+        </ReplyDisplay.Provider>
+      );
+    };
+    const view = render(display(false));
+    expect(createWorker).not.toHaveBeenCalled();
+    expect(view.container.querySelector('.katex')).toBeNull();
+    expect(screen.getByText('r^2')).toBeVisible();
+    expect(screen.getByText('x^2')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Show formula' }));
+    await waitFor(() => expect(view.container.querySelectorAll('.katex')).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Show diagram' }));
+    expect(worker.postMessage).toHaveBeenCalledWith('flowchart LR\nA-->B\n', []);
+    view.rerender(display(true));
+    view.rerender(display(false));
+    expect(worker.terminate).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Show diagram' })).toBeVisible();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('wraps and numbers code without copying visual breaks or line numbers', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const code = 'const name = "example";\n\n  finish();\n';
+    const view = render(
+      <ReplyDisplay.Provider value={numberedCode}>
+        <MarkdownMessage>{'```ts\n' + code + '```'}</MarkdownMessage>
+      </ReplyDisplay.Provider>
+    );
+    await waitFor(() => expect(view.container.querySelector('.token.keyword')).toBeVisible());
+    expect(view.container.querySelectorAll('.chat-code-line')).toHaveLength(3);
+    const wrap = screen.getByRole('button', { name: 'Wrap code' });
+    expect(wrap).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(wrap);
+    expect(wrap).toHaveAttribute('aria-pressed', 'true');
+    expect(view.container.querySelector('[data-markdown-overflow="code"]')).toHaveAttribute('data-wrap');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith(code);
+    await screen.findByRole('button', { name: 'Copied' });
   });
 
   it('renders safe GitHub-flavored Markdown semantics', () => {
@@ -419,14 +779,14 @@ describe('MarkdownMessage', () => {
     );
   });
 
-  it('applies Prism token classes for supported fenced TypeScript', () => {
+  it('applies Prism token classes for supported fenced TypeScript', async () => {
     render(
       <MarkdownMessage>
         {'```typescript\nconst answer = 42;\n```'}
       </MarkdownMessage>,
     );
 
-    expect(screen.getByText('const')).toHaveClass('token', 'keyword');
+    expect(await screen.findByText('const')).toHaveClass('token', 'keyword');
   });
 
   it('restores Copy after two seconds', async () => {
@@ -500,6 +860,7 @@ describe('MarkdownMessage', () => {
       await Promise.resolve();
     });
 
+    act(() => vi.advanceTimersByTime(0));
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -532,6 +893,7 @@ describe('MarkdownMessage', () => {
 
     expect(screen.getByText('typescript')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
+    act(() => vi.advanceTimersByTime(0));
     expect(vi.getTimerCount()).toBe(0);
   });
 

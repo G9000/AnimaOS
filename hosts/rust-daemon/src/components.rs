@@ -8,6 +8,7 @@ use self::providers::RecentMemoriesProvider;
 use crate::memory_embeddings::SharedMemoryEmbeddings;
 use crate::state::SharedMemoryStore;
 
+#[cfg(test)]
 pub(crate) fn default_providers(
     memory: SharedMemoryStore,
     memory_embeddings: SharedMemoryEmbeddings,

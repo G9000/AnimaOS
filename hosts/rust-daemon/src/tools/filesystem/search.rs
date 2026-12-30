@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Cursor, Read, Seek};
+use std::ops::ControlFlow::{self, Break, Continue};
 use std::path::Path;
 
 use regex::Regex;
@@ -267,12 +268,12 @@ pub(in super::super) fn glob_workspace_paths_from_root(
         .map_err(|error| format!("glob pattern is invalid: {error}"))?;
     let mut matches = Vec::new();
 
-    walk_search_tree(&search_root, &mut |file_path| {
+    let _ = walk_search_tree(&search_root, &mut |file_path| {
         let relative_path = normalized_relative_path(&canonical_root, file_path)?;
-        if glob_matches_path(pattern, &matcher, &relative_path) {
+        if path_matches_glob(pattern, &matcher, &relative_path) {
             matches.push(relative_path);
         }
-        Ok(())
+        Ok(Continue(()))
     })?;
 
     matches.sort();
@@ -304,74 +305,58 @@ pub(in super::super) fn grep_workspace_files_from_root(
     let search_path = resolve_workspace_search_path(&canonical_root, path, "grep")?;
     let matcher =
         Regex::new(pattern).map_err(|error| format!("grep pattern is not valid regex: {error}"))?;
-    let include_matcher = include
-        .map(compile_glob_matcher)
+    let include = include
+        .filter(|glob| !glob.is_empty())
+        .map(|glob| compile_glob_matcher(glob).map(|regex| (glob, regex)))
         .transpose()
         .map_err(|error| format!("grep include glob is invalid: {error}"))?;
-    let include_pattern = include.unwrap_or_default();
-    let mut matches = Vec::new();
-
-    if search_path.is_file() {
-        grep_single_file(
-            &canonical_root,
-            &search_path,
-            &matcher,
-            include_pattern,
-            include_matcher.as_ref(),
-            &mut matches,
-        )?;
-    } else {
-        walk_search_tree(&search_path, &mut |file_path| {
-            grep_single_file(
-                &canonical_root,
-                file_path,
-                &matcher,
-                include_pattern,
-                include_matcher.as_ref(),
-                &mut matches,
-            )
-        })?;
-    }
-
-    if matches.is_empty() {
-        Ok("No matches found".to_string())
-    } else {
-        Ok(truncate_chars(&matches.join("\n"), 50_000))
-    }
-}
-
-fn grep_single_file(
-    workspace_root: &Path,
-    file_path: &Path,
-    matcher: &Regex,
-    include_pattern: &str,
-    include_matcher: Option<&Regex>,
-    matches: &mut Vec<String>,
-) -> Result<(), String> {
-    if super::super::credential_paths::check_path(workspace_root, &file_path.to_string_lossy())
-        .is_err()
-    {
-        return Ok(());
-    }
-    let relative_path = normalized_relative_path(workspace_root, file_path)?;
-    if !include_pattern.is_empty()
-        && !path_matches_glob(include_pattern, include_matcher, &relative_path)
-    {
-        return Ok(());
-    }
-
-    let content = match fs::read_to_string(file_path) {
-        Ok(content) => content,
-        Err(_) => return Ok(()),
+    let mut output = String::new();
+    let mut remaining = 50_000;
+    let mut search = |file: &Path| -> Result<ControlFlow<()>, String> {
+        let relative = normalized_relative_path(&canonical_root, file)?;
+        if let Some((glob, regex)) = &include {
+            if !path_matches_glob(glob, regex, &relative) {
+                return Ok(Continue(()));
+            }
+        }
+        if super::super::credential_paths::check_path(&canonical_root, &file.to_string_lossy())
+            .is_err()
+        {
+            return Ok(Continue(()));
+        }
+        let Ok(content) = fs::read_to_string(file) else {
+            return Ok(Continue(()));
+        };
+        for (index, line) in content.lines().enumerate() {
+            if !matcher.is_match(line) {
+                continue;
+            }
+            let separator = if output.is_empty() { "" } else { "\n" };
+            let prefix = format!("{separator}{relative}:{}:", index + 1);
+            for part in [prefix.as_str(), line] {
+                if part.len() > remaining {
+                    if let Some((end, _)) = part.char_indices().nth(remaining) {
+                        output.push_str(&part[..end]);
+                        output.push_str("...");
+                        return Ok(Break(()));
+                    }
+                }
+                remaining -= part.chars().count();
+                output.push_str(part);
+            }
+        }
+        Ok(Continue(()))
     };
 
-    for (index, line) in content.lines().enumerate() {
-        if matcher.is_match(line) {
-            matches.push(format!("{}:{}:{}", relative_path, index + 1, line));
-        }
+    if search_path.is_file() {
+        let _ = search(&search_path)?;
+    } else {
+        let _ = walk_search_tree(&search_path, &mut search)?;
     }
-
-    Ok(())
+    if output.is_empty() {
+        output.push_str("No matches found");
+    }
+    Ok(output)
 }
 
 pub(in super::super) fn compile_glob_matcher(pattern: &str) -> Result<Regex, regex::Error> {
@@ -410,15 +395,7 @@ pub(in super::super) fn compile_glob_matcher(pattern: &str) -> Result<Regex, reg
     Regex::new(&regex)
 }
 
-fn glob_matches_path(pattern: &str, matcher: &Regex, relative_path: &str) -> bool {
-    path_matches_glob(pattern, Some(matcher), relative_path)
-}
-
-fn path_matches_glob(pattern: &str, matcher: Option<&Regex>, relative_path: &str) -> bool {
-    let Some(matcher) = matcher else {
-        return true;
-    };
-
+fn path_matches_glob(pattern: &str, matcher: &Regex, relative_path: &str) -> bool {
     if matcher.is_match(relative_path) {
         return true;
     }
@@ -431,15 +408,4 @@ fn path_matches_glob(pattern: &str, matcher: Option<&Regex>, relative_path: &str
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|file_name| matcher.is_match(file_name))
-}
-
-fn truncate_chars(input: &str, max_characters: usize) -> String {
-    if input.chars().count() <= max_characters {
-        return input.to_string();
-    }
-
-    format!(
-        "{}...",
-        input.chars().take(max_characters).collect::<String>()
-    )
 }

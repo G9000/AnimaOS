@@ -1202,6 +1202,7 @@ impl AgentRunCoordinator {
 
     /// The start of an accepted web message: the owner's turn in the
     /// session's room, run by this coordinator.
+    #[cfg(test)]
     pub(crate) fn web_start(
         &self,
         agent_id: String,
@@ -1215,6 +1216,7 @@ impl AgentRunCoordinator {
     /// `web_start` for a message sent with a skill (spec §8.3): its user
     /// message carries `metadata.skill`, which the run turns into the
     /// skill's instructions.
+    #[cfg(test)]
     pub(crate) fn web_start_with_skill(
         &self,
         agent_id: String,

@@ -203,6 +203,7 @@ impl From<rusqlite::Error> for HistoryError {
 
 pub(crate) struct SqliteHistoryStore {
     connection: Arc<OwnedHistoryConnection>,
+    #[cfg(test)]
     path: PathBuf,
 }
 
@@ -214,6 +215,7 @@ struct OwnedHistoryConnection {
 
 impl SqliteHistoryStore {
     /// Direct test/ephemeral stores deliberately have no production authority.
+    #[cfg(test)]
     pub(crate) async fn open(path: PathBuf) -> Result<Self, HistoryError> {
         Self::open_with_owner(path, None).await
     }
@@ -228,14 +230,15 @@ impl SqliteHistoryStore {
             .transpose()
             .map_err(HistoryError::new)?
             .unwrap_or(path);
-        let opening = path.clone();
+        #[cfg(test)]
+        let opened_path = path.clone();
         // The blocking task itself owns the guard. Cancelling startup cannot
         // release a lease while SQLite still opens/migrates its payload.
         let connection = tokio::task::spawn_blocking(move || {
             if let Some(owner) = &owner {
                 owner.ensure_owned().map_err(HistoryError::new)?;
             }
-            let connection = open_connection(&opening)?;
+            let connection = open_connection(&path)?;
             Ok::<_, HistoryError>(OwnedHistoryConnection {
                 connection: Mutex::new(connection),
                 owner,
@@ -245,10 +248,12 @@ impl SqliteHistoryStore {
         .map_err(|error| HistoryError::new(format!("history store worker stopped: {error}")))??;
         Ok(Self {
             connection: Arc::new(connection),
-            path,
+            #[cfg(test)]
+            path: opened_path,
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
@@ -816,6 +821,7 @@ impl HistoryStore for SqliteHistoryStore {
         .await
     }
 
+    #[cfg(test)]
     async fn search_messages(
         &self,
         agent_ids: &[String],

@@ -304,6 +304,7 @@ impl DaemonEngineBridge {
     pub(crate) fn handles(&self, agent: &str) -> bool {
         self.profiles.lock().is_ok_and(|p| p.contains_key(agent))
     }
+    #[cfg(test)]
     pub(crate) async fn submit(
         &self,
         agent: &str,
@@ -538,14 +539,6 @@ impl DaemonEngineBridge {
             .iter()
             .map(|hit| hit.record().clone())
             .collect())
-    }
-    pub(crate) async fn accept_preference(
-        &self,
-        agent: &str,
-        request: DialogueRequest,
-    ) -> Result<serde_json::Value, BridgeError> {
-        let _work = self.track()?;
-        self.accept_preference_reserved(agent, request).await
     }
     pub(crate) async fn accept_preference_reserved(
         &self,

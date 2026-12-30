@@ -28,7 +28,6 @@ export const LOGS_COPIED = 'Copied';
 export const LOGS_COPY_FAILED =
   'Couldn’t copy. Select the lines and copy them instead.';
 export const LOGS_TOO_OLD = 'Update the daemon to see its logs.';
-export const LOGS_LOADING = 'Loading logs…';
 
 export const LOG_RECONNECT_BASE_MS = 1_000;
 export const LOG_RECONNECT_MAX_MS = 30_000;

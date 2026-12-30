@@ -306,6 +306,7 @@ pub(crate) async fn status() -> (String, ProviderStatus) {
 
 /// Queues a finished owner turn for the provider. With none, `turn` is never
 /// built.
+#[cfg(test)]
 pub(crate) fn sync_turn(turn: impl FnOnce() -> TurnRecord) {
     sync_turn_with_owner(None, turn);
 }
@@ -326,10 +327,12 @@ pub(crate) fn sync_turn_with_owner(
 /// Queues a persisted memory change for the provider. With no provider
 /// (`none`) this returns before `current` runs, so the default path never
 /// snapshots or diffs.
+#[cfg(test)]
 pub(crate) fn mirror_persisted(previous: &[Memory], current: impl FnOnce() -> Vec<Memory>) {
     mirror_persisted_with_owner(previous, current, None);
 }
 
+#[cfg(test)]
 pub(crate) fn mirror_persisted_with_owner(
     previous: &[Memory],
     current: impl FnOnce() -> Vec<Memory>,

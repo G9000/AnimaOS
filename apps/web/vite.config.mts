@@ -1,57 +1,7 @@
 /// <reference types='vitest' />
-import { defineConfig, type ProxyOptions } from 'vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-
-type ViteProxy = Parameters<NonNullable<ProxyOptions['configure']>>[0];
-
-function isHarmlessWebSocketShutdown(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    (error.code === 'ECONNRESET' || error.code === 'ECONNABORTED')
-  );
-}
-
-function configureWebSocketProxy(proxy: ViteProxy) {
-  if (process.env.UI_SUPPRESS_WS_PROXY_RESET !== '1') {
-    return;
-  }
-
-  queueMicrotask(() => {
-    for (const listener of proxy.listeners('error')) {
-      proxy.off('error', listener);
-    }
-
-    for (const listener of proxy.listeners('proxyReqWs')) {
-      proxy.off('proxyReqWs', listener);
-    }
-
-    proxy.on('error', (error, _req, socket) => {
-      if (isHarmlessWebSocketShutdown(error)) {
-        if (typeof socket.end === 'function') {
-          socket.end();
-        }
-        return;
-      }
-
-      console.error('[vite] ws proxy error:', error);
-      if (typeof socket.end === 'function') {
-        socket.end();
-      }
-    });
-
-    proxy.on('proxyReqWs', (_proxyReq, _req, socket) => {
-      socket.on('error', (error) => {
-        if (isHarmlessWebSocketShutdown(error)) {
-          return;
-        }
-
-        console.error('[vite] ws proxy socket error:', error);
-      });
-    });
-  });
-}
 
 export default defineConfig(() => {
   const backendOrigin =
@@ -75,11 +25,40 @@ export default defineConfig(() => {
       port: 4200,
       host: 'localhost',
     },
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'katex-woff2',
+        enforce: 'pre',
+        transform: {
+          filter: { id: /\/katex\/dist\/katex\.min\.css$/ },
+          handler(css) {
+            // Keep the same font format as the console before Vite emits assets.
+            return css.replace(/(url\([^)]+\.woff2\)\s*format\("woff2"\)),[^;}]+/g, '$1');
+          },
+        },
+      },
+    ],
+    worker: { format: 'es' },
     build: {
       outDir: './dist',
       emptyOutDir: true,
       reportCompressedSize: true,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'controls',
+                test: /[/\\]@ui-sdk[/\\]/,
+                minShareCount: 2,
+                includeDependenciesRecursively: false,
+              },
+            ],
+          },
+        },
+      },
       commonjsOptions: {
         transformMixedEsModules: true,
       },

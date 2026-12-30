@@ -37,6 +37,7 @@ fn hash<T: serde::Serialize>(value: &T) -> String {
 pub(crate) fn task_hash(record: &RunRecord) -> String {
     hash(&record.effective_input())
 }
+#[cfg(test)]
 impl RunRecord {
     pub(crate) fn allows_outcome_review_delivery(&self) -> bool {
         self.stop.is_none()
@@ -49,13 +50,6 @@ impl RunRecord {
                     && outcome.report_sha256.is_some()
                     && outcome.terminal_reply_sha256 == self.reply_sha256
             })
-    }
-    pub(crate) fn awaits_outcome_acceptance(&self) -> bool {
-        self.allows_outcome_review_delivery()
-            && self
-                .outcome
-                .as_ref()
-                .is_some_and(|outcome| outcome.status == OutcomeStatus::AwaitingOwner)
     }
 }
 fn source_hash(record: &RunRecord) -> String {

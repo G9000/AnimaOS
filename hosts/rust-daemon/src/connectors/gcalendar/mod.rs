@@ -203,6 +203,7 @@ fn default_enabled() -> bool {
 // OAuth configuration (daemon-level, from environment)
 // ---------------------------------------------------------------------------
 
+#[cfg(test)]
 const DEFAULT_REDIRECT_URI: &str = "http://127.0.0.1:8080/api/connectors/gcalendar/callback";
 
 #[derive(Clone)]
@@ -278,7 +279,6 @@ pub(crate) fn url_encode(value: &str) -> String {
 pub(crate) enum CalendarError {
     AgentNotFound,
     ConnectorNotFound,
-    AlreadyConnected,
     /// OAuth client credentials are not configured on the daemon.
     Unconfigured,
     PairingNotFound,

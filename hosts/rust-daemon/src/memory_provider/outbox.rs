@@ -504,6 +504,7 @@ impl PublicationStore {
         Ok(count)
     }
 
+    #[cfg(test)]
     pub(crate) fn mapping(
         &self,
         publication_id: &str,
@@ -541,6 +542,7 @@ impl PublicationStore {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn mappings(
         &self,
         agent_id: &str,

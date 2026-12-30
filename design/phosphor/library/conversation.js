@@ -151,6 +151,36 @@
     );
   const recap = () =>
     reply('The latest saved quote is from Lumen Press.', chips(['Lumen.pdf']));
+  const workflow = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="88" viewBox="0 0 420 88" role="img" aria-label="Draft to review to print" style="display:block;width:100%;height:auto">
+    <rect width="420" height="88" fill="#000"/>
+    <path d="M124 44h28m-7-6 7 6-7 6m123-6h28m-7-6 7 6-7 6" fill="none" stroke="#ef67b1" stroke-width="2"/>
+    ${['Draft', 'Review', 'Print'].map((text, i) => `<g transform="translate(${8 + i * 144},21)"><rect width="116" height="46" fill="#17171a" stroke="#a4a3ad"/><text x="58" y="29" text-anchor="middle" fill="#f4f3ef" font-size="18" font-family="sans-serif">${text}</text></g>`).join('')}
+  </svg>`;
+  const rich = () =>
+    chat(
+      user('Show the print specs, export settings and steps for the field guide.') +
+        reply(
+          'Export a <strong>press-ready PDF</strong>. For a 3 mm bleed on each side, the full width is <math><mn>148</mn><mo>+</mo><mn>2</mn><mo>×</mo><mn>3</mn><mo>=</mo><mn>154</mn><mtext> mm</mtext></math>.',
+          `<ul><li>A5 portrait, 32 pages</li><li>Embed all fonts</li></ul>` +
+            `<pre><code>{
+  <span style="color:var(--ph-petal)">"file"</span>: <span style="color:var(--ph-success)">"guide-v3.pdf"</span>,
+  <span style="color:var(--ph-petal)">"bleedMm"</span>: <span style="color:var(--ph-warning)">3</span>
+}</code></pre>` +
+            section(
+              'Print workflow',
+              workflow,
+              actions(quiet('Expand diagram', 'diagram', 'expand')),
+              disclosure(
+                'Show source',
+                pre('flowchart LR\n  A[Draft] --> B[Review] --> C[Print]'),
+              ),
+            ) +
+            actions(
+              link('Source · page 4', 'pdf', 'doc'),
+              quiet('Save to memory', 'memory-save', 'memory'),
+            ),
+        ),
+    );
   add({
     conversation: () => chat(prompt + response),
     chat: () =>
@@ -194,18 +224,14 @@
             'At RM 840 for printing, you have <strong>RM 160 left</strong> from the RM 1,000 budget.',
           ),
       ),
-    rich: () =>
-      chat(
-        user('Give me the print specs and the filename.') +
-          reply(
-            'Use the <strong>press-ready PDF</strong> for the final run.',
-            `<ul><li>A5 portrait, 32 pages</li><li>3 mm bleed on every side</li><li>Embed all fonts</li></ul>` +
-              pre('field-guide/print/guide-v3.pdf') +
-              actions(
-                link('Source · page 4', 'pdf', 'doc'),
-                quiet('Save to memory', 'memory-save', 'memory'),
-              ),
-          ),
+    rich,
+    diagram: () =>
+      overlay(
+        'Print workflow',
+        `<div data-diagram tabindex="0" role="region" aria-label="Diagram preview" style="overflow:auto">${workflow}</div>` +
+          segments('Diagram zoom', ['Fit', '150%', '200%', '300%']) +
+          actions(quiet('Save PNG', '!diagram-png', 'download')),
+        { back: 'rich', base: rich(), type: 'large' },
       ),
     thinking: () =>
       chat(run + working, {

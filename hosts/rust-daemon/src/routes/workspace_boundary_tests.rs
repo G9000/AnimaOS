@@ -256,9 +256,9 @@ async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool
     let metadata_parent = private.path().join("work-area");
     // The archive's parent must itself be private: `initialize_owned_directory`
     // checks it. On Windows it inherits the private ACL of `private`.
-    let mut archive_builder = std::fs::DirBuilder::new();
+    let archive_builder = &mut std::fs::DirBuilder::new();
     #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut archive_builder, 0o700);
+    std::os::unix::fs::DirBuilderExt::mode(archive_builder, 0o700);
     archive_builder.create(&archive_parent).unwrap();
     std::fs::create_dir(&metadata_parent).unwrap();
     let store_root = archive_parent.join("private-archive");

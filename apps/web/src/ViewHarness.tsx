@@ -21,15 +21,8 @@ import {
 } from '@animaos/sdk';
 
 import { AlertIcon } from './components/icons';
-import { CompanionSetup } from './components/onboarding/CompanionSetup';
-import { SettingsPanel } from './components/SettingsPanel';
 import { PersonalSettings } from './components/SettingsNavigation';
-import {
-  LearningReviewPanel,
-  type LearningReviewApi,
-} from './components/learning/LearningReviewPanel';
-import { ConnectorsView } from './components/ConnectorsView';
-import { ChatReadiness } from './components/ChatReadiness';
+import type { LearningReviewApi } from './components/learning/LearningReviewPanel';
 import { SessionSidebar } from './components/sessions/SessionSidebar';
 import { ProjectHome } from './components/projects/ProjectHome';
 import { ProjectsSidebar } from './components/projects/ProjectsSidebar';
@@ -39,8 +32,6 @@ import {
 } from './components/projects/MoveChatDialog';
 import { FirstChatOffers } from './components/sessions/FirstChatOffers';
 import { SessionView } from './components/sessions/SessionView';
-import { TelegramSettings } from './components/TelegramSettings';
-import { DiscordSettings } from './components/DiscordSettings';
 import { WorkspaceShell, availablePage } from './components/WorkspaceShell';
 import { useConversationLifecycle } from './hooks/useConversationLifecycle';
 import { useDaemonCompatibility } from './hooks/useDaemonCompatibility';
@@ -63,18 +54,7 @@ import type { TalkReceipt } from './lib/talk-turn';
 import { useSkillCommands } from './hooks/useSkillCommands';
 import { useAutomations } from './hooks/useAutomations';
 import { useTranscriptActions } from './hooks/useTranscriptActions';
-import { ApprovalsPage } from './pages/ApprovalsPage';
-import { AutomationsPage } from './pages/AutomationsPage';
-import { MemoryPage } from './pages/MemoryPage';
-import { SkillsPage } from './pages/SkillsPage';
-import { SystemPage } from './pages/SystemPage';
-import { WorkPage } from './pages/WorkPage';
-import { AppearancePage } from './components/AppearancePage';
-import { NotificationsPage } from './components/NotificationsPage';
-import { ProfileVoice } from './components/ProfileVoice';
-import { WorkspaceIdentity } from './components/WorkspaceIdentity';
 import { WorkspaceWorkflows } from './components/WorkspaceWorkflows';
-import { WorkspaceCapabilities } from './components/WorkspaceCapabilities';
 import { SettingsMore } from './components/settings/SettingsKit';
 import { useSettingsNow } from './hooks/useSettingsNow';
 import { isSettingsPage, type SettingsPageId } from './lib/settings-pages';
@@ -134,6 +114,69 @@ import { useAttachments } from './hooks/useAttachments';
 import { recoveredDraft } from './lib/attachments';
 import type { ChatReasoningEffort } from '@animaos/sdk';
 import type { SendAttachments } from './hooks/useSessionSends';
+import { lazyView } from './lib/lazy-view';
+
+const CompanionSetup = lazyView(
+  async () =>
+    (await import('./components/onboarding/CompanionSetup')).CompanionSetup,
+  <p role="status">Loading setup…</p>,
+);
+const LearningReviewPanel = lazyView(
+  async () =>
+    (await import('./components/learning/LearningReviewPanel'))
+      .LearningReviewPanel,
+);
+const ChatReadiness = lazyView(
+  async () => (await import('./components/ChatReadiness')).ChatReadiness,
+);
+const SettingsPanel = lazyView(
+  async () => (await import('./components/SettingsPanel')).SettingsPanel,
+);
+const ConnectorsView = lazyView(
+  async () => (await import('./components/ConnectorsView')).ConnectorsView,
+);
+const TelegramSettings = lazyView(
+  async () => (await import('./components/TelegramSettings')).TelegramSettings,
+);
+const DiscordSettings = lazyView(
+  async () => (await import('./components/DiscordSettings')).DiscordSettings,
+);
+const ApprovalsPage = lazyView(
+  async () => (await import('./pages/ApprovalsPage')).ApprovalsPage,
+);
+const AutomationsPage = lazyView(
+  async () => (await import('./pages/AutomationsPage')).AutomationsPage,
+);
+const MemoryPage = lazyView(
+  async () => (await import('./pages/MemoryPage')).MemoryPage,
+);
+const SkillsPage = lazyView(
+  async () => (await import('./pages/SkillsPage')).SkillsPage,
+);
+const SystemPage = lazyView(
+  async () => (await import('./pages/SystemPage')).SystemPage,
+);
+const WorkPage = lazyView(
+  async () => (await import('./pages/WorkPage')).WorkPage,
+);
+const AppearancePage = lazyView(
+  async () => (await import('./components/AppearancePage')).AppearancePage,
+);
+const NotificationsPage = lazyView(
+  async () =>
+    (await import('./components/NotificationsPage')).NotificationsPage,
+);
+const ProfileVoice = lazyView(
+  async () => (await import('./components/ProfileVoice')).ProfileVoice,
+);
+const WorkspaceIdentity = lazyView(
+  async () =>
+    (await import('./components/WorkspaceIdentity')).WorkspaceIdentity,
+);
+const WorkspaceCapabilities = lazyView(
+  async () =>
+    (await import('./components/WorkspaceCapabilities')).WorkspaceCapabilities,
+);
 
 interface AgentOperation {
   generation: number;
@@ -2477,7 +2520,7 @@ export function ViewHarness() {
               : null
           }
           locked={settingsBusy}
-          settings={{
+          settings={settingsShown ? {
             you: (
               <PersonalSettings
                 section={route.kind === 'page' ? route.section : undefined}
@@ -2780,7 +2823,7 @@ export function ViewHarness() {
                 epoch={live.state.epoch}
               />
             ),
-          }}
+          } : undefined}
           settingsNow={settingsNow}
           onPickPrompt={(prompt) =>
             setDraft((current) =>

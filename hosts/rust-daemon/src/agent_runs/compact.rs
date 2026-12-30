@@ -199,6 +199,7 @@ impl AgentRunCoordinator {
     /// save fails, or the call outlasts `COMPACTION_TIMEOUT_MS`, the session
     /// records the error instead. The caller holds the session's room, so no
     /// run starts meanwhile, and the deadline bounds how long it holds it.
+    #[cfg(test)]
     pub(crate) async fn compact_session(
         &self,
         agent_id: &str,

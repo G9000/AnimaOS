@@ -1,5 +1,5 @@
 //! Owned list inputs captured under the state lock; all text derivation is outside it.
-use super::views::{automation_exists, preview_from_newest, SessionMatch};
+use super::views::{automation_exists, preview_from_newest, SessionListQuery, SessionMatch};
 use super::{hidden_message_ids, is_inbound_message, SessionCapabilities, SessionRecord};
 use crate::agent_runs::config_helper_parent;
 use crate::history::{search_snippet, searchable_text, snippet_text, text_matches, HistoryStore};
@@ -38,6 +38,7 @@ pub(super) fn capture_list_snapshot(
     state: &DaemonState,
     agent_id: &str,
     include_helpers: bool,
+    page: Option<&SessionListQuery>,
     select: impl Fn(&SessionRecord) -> bool,
 ) -> Option<SessionListSnapshot> {
     if !state.agents.contains_key(agent_id) {
@@ -53,7 +54,7 @@ pub(super) fn capture_list_snapshot(
     } else {
         HashSet::new()
     };
-    let records = state
+    let mut records = state
         .sessions
         .records()
         .filter(|record| {
@@ -65,6 +66,15 @@ pub(super) fn capture_list_snapshot(
                 && select(record)
         })
         .collect::<Vec<_>>();
+    if let Some(query) = page {
+        query.select_page(&mut records);
+    }
+    if records.is_empty() {
+        return Some(SessionListSnapshot {
+            seeds: Vec::new(),
+            store: state.history.store(),
+        });
+    }
     let selected_rooms = records
         .iter()
         .map(|r| (r.agent_id.as_str(), r.room_id()))
@@ -105,6 +115,8 @@ pub(super) fn capture_list_snapshot(
             }
         }
     }
+    let active = state.runs.active_counts_by_session();
+    let pending = state.approvals.pending_counts_by_session();
     let seeds = records
         .into_iter()
         .map(|record| {
@@ -116,16 +128,13 @@ pub(super) fn capture_list_snapshot(
                 .filter(|message| state.history.is_mirrored(&message.id))
                 .map(|message| message.id.clone())
                 .collect();
+            let key = (record.agent_id.as_str(), record.id.as_str());
             SessionSeed {
                 record: record.clone(),
                 messages,
                 mirrored,
-                active_runs: state
-                    .runs
-                    .active_count_for_session(&record.agent_id, &record.id),
-                pending_approvals: state
-                    .approvals
-                    .pending_count_for_session(&record.agent_id, &record.id),
+                active_runs: active.get(&key).copied().unwrap_or(0),
+                pending_approvals: pending.get(&key).copied().unwrap_or(0),
                 automation_exists: automation_exists(state, record),
             }
         })
@@ -147,16 +156,13 @@ pub(super) fn derive_candidates(
         .collect()
 }
 fn derive_candidate(seed: SessionSeed, tokens: &[String]) -> Candidate {
-    let record = &seed.record;
-    let hot = seed.messages.iter().collect::<Vec<_>>();
-    let hidden_ids = hidden_message_ids(hot.iter().copied());
-    let visible = hot
+    let hidden_ids = hidden_message_ids(seed.messages.iter());
+    let visible = seed
+        .messages
         .iter()
-        .copied()
         .filter(|message| !hidden_ids.contains(&message.id))
         .collect::<Vec<_>>();
-    let read_through = record.last_read_at_ms.unwrap_or(0);
-    let schedule_exists = seed.automation_exists;
+    let read_through = seed.record.last_read_at_ms.unwrap_or(0);
     let matched = if tokens.is_empty() {
         None
     } else {
@@ -170,7 +176,6 @@ fn derive_candidate(seed: SessionSeed, tokens: &[String]) -> Candidate {
             })
     };
     Candidate {
-        record: record.clone(),
         unmirrored_visible: visible
             .iter()
             .filter(|message| !seed.mirrored.contains(&message.id))
@@ -183,7 +188,8 @@ fn derive_candidate(seed: SessionSeed, tokens: &[String]) -> Candidate {
         }),
         active_runs: seed.active_runs,
         pending_approvals: seed.pending_approvals,
-        capabilities: record.capabilities(schedule_exists),
+        capabilities: seed.record.capabilities(seed.automation_exists),
+        record: seed.record,
         matched,
     }
 }
@@ -194,6 +200,56 @@ mod tests {
     use crate::sessions::test_support::{agent_config, message, seed_messages, within};
     use crate::sessions::{SessionKind, SessionOrigin, TitleSource};
     use tokio::sync::{oneshot, RwLock};
+
+    #[tokio::test]
+    async fn a_page_captures_only_its_rows_and_lookahead_but_search_checks_older_rooms() {
+        use super::super::views::{list_sessions, SessionCursor};
+
+        let mut state = DaemonState::new();
+        let agent = state.create_agent(agent_config("owner")).unwrap().state.id;
+        for id in ["d", "b", "a", "e", "c"] {
+            state.sessions.insert(SessionRecord::new(
+                &agent,
+                &format!("chat:{id}"),
+                SessionKind::Chat,
+                SessionOrigin::Web,
+                format!("room {id}"),
+                TitleSource::System,
+                1,
+            ));
+        }
+        let query = SessionListQuery {
+            limit: 1,
+            cursor: Some(SessionCursor {
+                last_activity_at_ms: 1,
+                agent_id: agent.clone(),
+                session_id: "chat:a".into(),
+            }),
+            ..SessionListQuery::default()
+        };
+        let snapshot =
+            capture_list_snapshot(&state, &agent, false, Some(&query), |_| true).unwrap();
+        let mut ids: Vec<_> = snapshot
+            .seeds
+            .iter()
+            .map(|seed| seed.record.id.as_str())
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["chat:b", "chat:c"]);
+
+        let state = Arc::new(RwLock::new(state));
+        let page = list_sessions(&state, &agent, &query).await.unwrap();
+        assert_eq!(page.sessions[0].record.id, "chat:b");
+        let cursor = SessionCursor::decode(page.next_cursor.as_deref().unwrap()).unwrap();
+        assert_eq!(cursor.session_id, "chat:b");
+        let search = SessionListQuery {
+            q: Some("room e".into()),
+            ..query
+        };
+        let page = list_sessions(&state, &agent, &search).await.unwrap();
+        assert_eq!(page.sessions[0].record.id, "chat:e");
+        assert!(page.next_cursor.is_none());
+    }
 
     #[tokio::test]
     async fn captured_list_derives_after_unlock_and_keeps_one_generation() {
@@ -259,8 +315,8 @@ mod tests {
         let state = Arc::new(RwLock::new(daemon));
         let snapshot = {
             let guard = state.read().await;
-            assert!(capture_list_snapshot(&guard, "missing", true, |_| true).is_none());
-            capture_list_snapshot(&guard, &agent, false, |_| true).unwrap()
+            assert!(capture_list_snapshot(&guard, "missing", true, None, |_| true).is_none());
+            capture_list_snapshot(&guard, &agent, false, None, |_| true).unwrap()
         };
         assert_eq!(snapshot.seeds.len(), 1);
         assert_eq!(snapshot.seeds[0].messages.len(), 1);
@@ -281,7 +337,7 @@ mod tests {
         assert_eq!(candidates[0].preview.as_deref(), Some("original reply"));
         assert!(candidates[0].matched.is_some());
         let guard = state.read().await;
-        assert!(capture_list_snapshot(&guard, &agent, false, |_| true)
+        assert!(capture_list_snapshot(&guard, &agent, false, None, |_| true)
             .unwrap()
             .seeds
             .is_empty());
@@ -290,7 +346,7 @@ mod tests {
     async fn list_history_calls_run_after_state_guard_release() {
         use super::lock_checking_store::LockCheckingStore;
         use crate::history::{HistoryService, MemoryHistoryStore};
-        use crate::sessions::views::{list_sessions, SessionListQuery};
+        use crate::sessions::views::list_sessions;
         let mut daemon = DaemonState::new();
         let agent = daemon.create_agent(agent_config("owner")).unwrap().state.id;
         daemon.sessions.insert(SessionRecord::new(

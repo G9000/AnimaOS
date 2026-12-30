@@ -1,18 +1,31 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
 import {
   Component,
+  lazy,
+  Suspense,
+  createContext,
   memo,
+  useContext,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
-import { Highlight, Prism, themes } from 'prism-react-renderer';
+import { Button } from '@ui-sdk/react/button';
+import { Toggle } from '@ui-sdk/react/toggle';
+import { ReplyDisplay } from '../lib/reply-preferences';
 import ReactMarkdown, {
   defaultUrlTransform,
   type Components,
 } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import {
+  isOpenFence,
+  markdownPlugins,
+  normalizeMath,
+  splitStream,
+} from '../lib/streaming-markdown';
+import { DiagramCache, requestDiagram, type Diagram } from './markdown/diagram';
 import {
   ArtifactLinkBoundary,
   WorkspaceArtifactLink,
@@ -26,8 +39,14 @@ import {
   ChatExportDownload,
   chatExportTarget,
 } from './sessions/ChatExportDownload';
-import { isKnowledgeCitationLink, ProjectKnowledgeLink } from './projects/ProjectKnowledgeLink';
-import { AttachmentPageLink, isAttachmentPageLink } from './attachments/AttachmentPageLink';
+import {
+  isKnowledgeCitationLink,
+  ProjectKnowledgeLink,
+} from './projects/ProjectKnowledgeLink';
+import {
+  AttachmentPageLink,
+  isAttachmentPageLink,
+} from './attachments/AttachmentPageLink';
 
 function isAbsoluteWebUrl(href: string | undefined): boolean {
   return href !== undefined && /^https?:\/\//i.test(href);
@@ -39,14 +58,85 @@ function sourceText(children: ReactNode): string {
     : String(children);
 }
 
-function PlainCode({ source }: { source: string }) {
+const Equation = memo(function Equation({
+  source,
+  literal,
+  display,
+}: {
+  source: string;
+  literal: string;
+  display: boolean;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const target = ref.current;
+    if (!target) return;
+    target.textContent = literal;
+    if (!source.trim() || source.length > 4096) return;
+    let current = true;
+    void import('./markdown/typeset')
+      .then(({ typeset }) => {
+        if (current) typeset(target, source, display);
+      })
+      .catch(() => {
+        // Keep the original text on a parse error or unavailable chunk.
+      });
+    return () => {
+      current = false;
+    };
+  }, [source, literal, display]);
+
   return (
-    <code className="block font-mono text-xs leading-5 text-ink">{source}</code>
+    <span
+      className="chat-equation"
+      data-markdown-overflow={display ? 'math' : undefined}
+      ref={ref}
+    />
+  );
+});
+
+function MathText(props: {
+  source: string;
+  literal: string;
+  display: boolean;
+}) {
+  const { math } = useContext(ReplyDisplay);
+  if (math) return <Equation {...props} />;
+  return (
+    <code
+      className="chat-equation"
+      data-markdown-overflow={props.display ? 'math' : undefined}
+    >
+      {props.source}
+    </code>
   );
 }
 
-class HighlightFallback extends Component<
-  { children: ReactNode; source: string },
+const HighlightedCode = lazy(() => import('./markdown/HighlightedCode'));
+const DiagramViewer = lazy(() => import('./markdown/DiagramViewer'));
+
+function PlainCode({
+  source,
+  numbered,
+}: {
+  source: string;
+  numbered?: boolean;
+}) {
+  return (
+    <code className="block font-mono text-xs leading-5 text-ink">
+      {numbered
+        ? Array.from(source.replace(/\n$/, '').matchAll(/^.*$/gm), (line) => (
+            <span className="chat-code-line" key={line.index}>
+              {line[0]}
+            </span>
+          ))
+        : source}
+    </code>
+  );
+}
+
+class PreviewFallback extends Component<
+  { children: ReactNode; fallback: ReactNode },
   { failed: boolean }
 > {
   override state = { failed: false };
@@ -56,23 +146,62 @@ class HighlightFallback extends Component<
   }
 
   override render() {
-    return this.state.failed ? (
-      <PlainCode source={this.props.source} />
-    ) : (
-      this.props.children
-    );
+    return this.state.failed ? this.props.fallback : this.props.children;
   }
 }
 
-function CodeBlock({
-  className,
-  children,
+const MAX_STYLED_CODE = 65_536;
+
+const CodeSource = memo(function CodeSource({
+  language,
+  source,
+  incomplete,
+  numbered,
 }: {
-  className?: string;
-  children: ReactNode;
+  language: string;
+  source: string;
+  incomplete: boolean;
+  numbered: boolean;
 }) {
-  const source = sourceText(children);
-  const language = className?.match(/language-([\w-]+)/)?.[1] ?? 'text';
+  const plain = <PlainCode source={source} numbered={numbered} />;
+  if (
+    incomplete ||
+    source.length > MAX_STYLED_CODE ||
+    /^(text|mermaid|math|tex|latex)$/i.test(language)
+  )
+    return plain;
+  return (
+    <PreviewFallback key={language + ':' + source} fallback={plain}>
+      <Suspense fallback={plain}>
+        <HighlightedCode language={language} source={source}>
+          {plain}
+        </HighlightedCode>
+      </Suspense>
+    </PreviewFallback>
+  );
+});
+
+const CodeBlock = memo(function CodeBlock({
+  language,
+  source,
+  incomplete,
+}: {
+  language: string;
+  source: string;
+  incomplete: boolean;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const diagrams = useContext(DiagramCache);
+  const display = useContext(ReplyDisplay);
+  const isDiagram = !incomplete && language.toLowerCase() === 'mermaid';
+  const isMath = !incomplete && /^(math|latex|tex)$/i.test(language);
+  const [diagram, setDiagram] = useState<Diagram | null>();
+  const autoPreview = isDiagram ? display.diagrams : isMath && display.math;
+  const [showSource, setShowSource] = useState(!autoPreview);
+  const [wrap, setWrap] = useState(display.wrapCode);
+  useResetOnChange([language, display.wrapCode], () =>
+    setWrap(display.wrapCode),
+  );
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>(
     'idle',
   );
@@ -91,7 +220,21 @@ function CodeBlock({
     };
   }, []);
 
-  useResetOnChange([language, source], () => setCopyState('idle'));
+  useResetOnChange(
+    [language.toLowerCase(), source, incomplete, diagrams, autoPreview],
+    () => {
+      setCopyState('idle');
+      setShowSource(!autoPreview);
+      setDiagram(undefined);
+    },
+  );
+  useLayoutEffect(
+    () =>
+      isDiagram && !showSource && diagram === undefined
+        ? requestDiagram(source, diagrams, setDiagram, container.current)
+        : undefined,
+    [diagrams, isDiagram, source, showSource, diagram],
+  );
   useEffect(() => {
     copyOperation.current += 1;
     clearTimeout(resetTimer.current);
@@ -114,30 +257,55 @@ function CodeBlock({
     resetTimer.current = setTimeout(() => setCopyState('idle'), 2_000);
   };
 
-  const highlighted = Prism.languages[language] ? (
-    <Highlight code={source} language={language} theme={themes.vsDark}>
-      {({ getLineProps, getTokenProps, tokens }) => (
-        <code className="block font-mono text-xs leading-5">
-          {tokens.map((line, index) => (
-            <span key={index} {...getLineProps({ line })} className="block">
-              {line.map((token, tokenIndex) => (
-                <span key={tokenIndex} {...getTokenProps({ token })} />
-              ))}
-            </span>
-          ))}
-        </code>
-      )}
-    </Highlight>
-  ) : (
-    <PlainCode source={source} />
-  );
-
+  const diagramLabel = isDiagram
+    ? (source.match(/^\s*acc(?:Descr|Title):\s*(.+)$/im)?.[1] ??
+      'Mermaid diagram')
+    : '';
+  const numbered =
+    display.lineNumbers && !incomplete && source.length <= MAX_STYLED_CODE;
+  const rendering = isDiagram && !showSource && diagram === undefined;
   return (
-    <div className="studio-code ph-dark mt-2 overflow-hidden rounded-md border border-line bg-panel-2 text-ink">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
-        <span className="min-w-0 truncate font-mono text-[12px] text-ink-3">
-          {language}
+    <div
+      ref={container}
+      className="studio-code ph-dark mt-2 overflow-hidden rounded-md border border-line bg-panel-2 text-ink"
+    >
+      <div className="chat-code-tools flex items-center gap-1 border-b border-line px-3 py-2">
+        <span className="mr-auto min-w-0 truncate font-mono text-[12px] text-ink-3">
+          {isDiagram && diagram === null ? 'Diagram unavailable' : language}
         </span>
+        {diagram && !showSource && (
+          <PreviewFallback fallback={null}>
+            <Suspense fallback={null}>
+              <DiagramViewer image={diagram} label={diagramLabel} />
+            </Suspense>
+          </PreviewFallback>
+        )}
+        {!isDiagram && !isMath && (
+          <Toggle
+            aria-label="Wrap code"
+            className="chat-wrap-code"
+            pressed={wrap}
+            onPressedChange={setWrap}
+          >
+            Wrap
+          </Toggle>
+        )}
+        {((isDiagram && diagram !== null) || isMath) && (
+          <Button
+            className="shrink-0 rounded border-0 bg-transparent px-2 py-1 text-xs font-normal text-ink-2 hover:bg-panel hover:text-ink"
+            onClick={() => setShowSource(!showSource)}
+            disabled={rendering}
+            type="button"
+          >
+            {rendering
+              ? 'Drawing…'
+              : !showSource
+                ? 'Show source'
+                : isMath
+                  ? 'Show formula'
+                  : 'Show diagram'}
+          </Button>
+        )}
         <button
           className="shrink-0 rounded px-2 py-1 text-xs text-ink-2 hover:bg-panel hover:text-ink"
           onClick={copy}
@@ -162,18 +330,49 @@ function CodeBlock({
               : 'Copy failed'}
         </span>
       </div>
-      <pre>
-        <span
-          className="block max-w-full overflow-x-auto p-3"
-          data-markdown-overflow="code"
+      {!showSource && diagram ? (
+        <div
+          className="chat-diagram"
+          data-markdown-overflow="diagram"
+          tabIndex={0}
         >
-          <HighlightFallback key={`${language}:${source}`} source={source}>
-            {highlighted}
-          </HighlightFallback>
-        </span>
-      </pre>
+          <img
+            alt={diagramLabel}
+            src={diagram.url}
+            width={diagram.width}
+            height={diagram.height}
+            style={{ minWidth: diagram.width * 0.75 }}
+            draggable={false}
+            onError={() => setDiagram(null)}
+          />
+        </div>
+      ) : !showSource && isMath ? (
+        <Equation source={source} literal={source} display />
+      ) : (
+        <pre>
+          <span
+            className="block max-w-full overflow-x-auto p-3"
+            data-markdown-overflow="code"
+            data-wrap={wrap || undefined}
+            data-numbered={numbered || undefined}
+          >
+            <CodeSource
+              language={language}
+              source={source}
+              incomplete={incomplete}
+              numbered={numbered}
+            />
+          </span>
+        </pre>
+      )}
     </div>
   );
+});
+
+const MarkdownSource = createContext('');
+
+function Paragraph({ children }: { children?: ReactNode }) {
+  return <p className="mt-2 first:mt-0">{children}</p>;
 }
 
 const components: Components = {
@@ -188,7 +387,7 @@ const components: Components = {
   h3: ({ children }) => (
     <h3 className="mt-3 text-sm font-medium text-ink">{children}</h3>
   ),
-  p: ({ children }) => <p className="mt-2 first:mt-0">{children}</p>,
+  p: Paragraph,
   ul: ({ children, className, node: _node, ...props }) => {
     const taskList = className?.includes('contains-task-list');
     return (
@@ -308,13 +507,51 @@ const components: Components = {
     <strong className="font-semibold text-ink">{children}</strong>
   ),
   del: ({ children }) => <del className="text-ink-3">{children}</del>,
-  pre: ({ children }) => <>{children}</>,
-  code: ({ children, className }) => {
+  pre: function Block({ children, node }) {
+    const text = useContext(MarkdownSource);
+    const code = node?.children[0];
+    if (code?.type !== 'element' || code.tagName !== 'code')
+      return <pre>{children}</pre>;
+    const source =
+      code.children[0]?.type === 'text' ? code.children[0].value : '';
+    const language =
+      String(code.properties.className ?? '').match(/language-([\w-]+)/)?.[1] ??
+      'text';
+    const raw = text.slice(
+      node?.position?.start.offset,
+      node?.position?.end.offset,
+    );
+    const incomplete = isOpenFence(raw);
+    if (String(code.properties.className).includes('math-display')) {
+      return incomplete ? (
+        <span className="chat-equation" data-markdown-overflow="math">
+          {raw}
+        </span>
+      ) : (
+        <MathText source={source} literal={raw} display />
+      );
+    }
+    return (
+      <CodeBlock language={language} source={source} incomplete={incomplete} />
+    );
+  },
+  code: function Inline({ children, className, node }) {
+    const text = useContext(MarkdownSource);
     const source = sourceText(children);
-    const fenced = className?.includes('language-') || source.includes('\n');
-    return fenced ? (
-      <CodeBlock className={className}>{children}</CodeBlock>
-    ) : (
+    if (className?.includes('math-inline')) {
+      const raw = text.slice(
+        node?.position?.start.offset,
+        node?.position?.end.offset,
+      );
+      return (
+        <MathText
+          source={source}
+          literal={raw}
+          display={raw.startsWith('$$')}
+        />
+      );
+    }
+    return (
       <WorkspaceArtifactLink path={source} literal>
         <code className="rounded bg-panel-2 px-1 py-0.5 font-mono text-[0.9em] [overflow-wrap:anywhere]">
           {children}
@@ -324,25 +561,61 @@ const components: Components = {
   },
 };
 
-/** Memoized on its text: the same text is parsed once, however often the
- *  message around it renders (a live run's bubbles are rebuilt per delta). */
+const MarkdownBlock = memo(function MarkdownBlock({
+  text: original,
+}: {
+  text: string;
+}) {
+  // A single line of prose can still contain a bare GFM link.
+  if (
+    /^\p{L}[\p{L}\p{M}\p{N} ,.!?'’…-]*$/u.test(original) &&
+    !original.endsWith(' ') &&
+    !/www\./i.test(original)
+  ) {
+    return <Paragraph>{original}</Paragraph>;
+  }
+  const text = normalizeMath(original);
+  return (
+    <MarkdownSource.Provider value={text}>
+      <ReactMarkdown
+        components={components}
+        remarkPlugins={markdownPlugins}
+        urlTransform={defaultUrlTransform}
+      >
+        {text}
+      </ReactMarkdown>
+    </MarkdownSource.Provider>
+  );
+});
+
+function StreamingMarkdown({ text }: { text: string }) {
+  const [stream, setStream] = useState(() => splitStream(text));
+  if (stream.source !== text) {
+    setStream(splitStream(text, stream));
+    return null;
+  }
+  return stream.blocks.map((block) => (
+    <MarkdownBlock key={block.start} text={block.text} />
+  ));
+}
+
 export const MarkdownMessage = memo(function MarkdownMessage({
   children,
+  streaming = false,
 }: {
   children: string;
+  streaming?: boolean;
 }) {
   return (
     <div
       className="chat-md min-w-0 break-words text-sm leading-6 text-ink"
       data-testid="markdown-message"
     >
-      <ReactMarkdown
-        components={components}
-        remarkPlugins={[remarkGfm]}
-        urlTransform={defaultUrlTransform}
-      >
-        {children}
-      </ReactMarkdown>
+      {streaming ? (
+        <StreamingMarkdown text={children} />
+      ) : (
+        <MarkdownBlock text={children} />
+      )}
     </div>
   );
 });

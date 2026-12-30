@@ -414,6 +414,7 @@ impl CheckpointStore {
         Ok(BasicRecoveryStatus::Clean)
     }
 
+    #[cfg(test)]
     pub(super) fn restore_status(&self) -> Result<BasicRecoveryStatus, CaptureError> {
         let session = self.session()?;
         self.history(&session)?;
@@ -443,6 +444,7 @@ impl CheckpointStore {
         )
     }
 
+    #[cfg(test)]
     pub(super) fn execute_basic_restore(
         &mut self,
         plan: &BasicRestorePlan,
@@ -819,6 +821,7 @@ impl CheckpointStore {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn read_safety_content(
         &self,
         plan_id: &str,
@@ -847,6 +850,7 @@ impl CheckpointStore {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn preserved_restore_content(
         &self,
         plan_id: &str,

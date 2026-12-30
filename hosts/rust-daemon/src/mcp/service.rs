@@ -16,7 +16,9 @@ use tokio::sync::{Mutex, Notify, OwnedSemaphorePermit, RwLock, Semaphore};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::credentials::{InMemoryMcpCredentialStore, McpBearerToken, McpCredentialStore};
+#[cfg(test)]
+use super::credentials::InMemoryMcpCredentialStore;
+use super::credentials::{McpBearerToken, McpCredentialStore};
 #[path = "oauth.rs"]
 mod oauth;
 #[path = "publication.rs"]
@@ -159,6 +161,7 @@ enum Mutation {
 }
 
 impl McpManager {
+    #[cfg(test)]
     pub(crate) fn new(
         state: Weak<RwLock<DaemonState>>,
         transactions: Arc<Mutex<()>>,
@@ -1301,6 +1304,7 @@ impl McpManager {
         self.note_agent_permissions_changed(agent);
         self.publish(state)
     }
+    #[cfg(test)]
     pub(crate) fn known_descriptor(&self, agent: &str, alias: &str) -> Option<ToolDescriptor> {
         self.inner
             .publication

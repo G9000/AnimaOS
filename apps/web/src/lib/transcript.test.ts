@@ -83,6 +83,14 @@ it('places completed action receipts after the linked assistant reply', () => {
     runId: run.id,
     receipts: [{ toolCallId: 'call-read', name: 'read_file' }],
   });
+
+  for (const metadata of [{ runId: 'other' }, { runId: run.id, revised: true }]) {
+    const unlinked = buildTranscript({
+      messages: [message('receipt-reply', 'Assistant', 'Different reply', metadata)],
+      runs: [emptyLiveRun(run)],
+    });
+    expect(unlinked.some((item) => item.kind === 'receipts')).toBe(false);
+  }
 });
 
 it('replaces only a linked persisted recovery input with a short system notice', () => {

@@ -10,28 +10,6 @@ button.bg-accent {
   border: 0;
   border-radius: 0;
 }
-.studio-brand {
-  min-height: 60px;
-  padding: 16px;
-  gap: 7px;
-  font-size: 19px;
-  border-bottom: 1px solid var(--color-line);
-}
-.studio-brand-mark {
-  font-size: 24px;
-}
-.studio-edition {
-  margin-left: auto;
-  font-size: 10px;
-  letter-spacing: 1px;
-  writing-mode: horizontal-tb;
-}
-.studio-sidebar-note {
-  margin: 10px 16px;
-}
-.studio-agent-chats {
-  margin: 12px 10px;
-}
 .studio-topbar {
   min-height: 52px;
   padding: 8px 20px;
@@ -40,9 +18,6 @@ button.bg-accent {
 .studio-tool-button {
   min-height: var(--control-height);
   border-radius: var(--control-radius);
-}
-.studio-breadcrumb {
-  font-size: 13px;
 }
 .studio-main,
 .studio-settings {
@@ -61,42 +36,12 @@ button.bg-accent {
   box-shadow: none;
   backdrop-filter: none;
 }
-.studio-chat .safe-composer {
-  background: var(--color-abyss);
-}
-.studio-settings > :nth-child(2) > section {
-  border-radius: var(--panel-radius);
-  padding: 16px;
-}
-.studio-settings > :first-child {
-  min-height: 70px;
-}
-.studio-settings h2 {
-  font-size: 22px;
-  letter-spacing: -0.02em;
-}
-.studio-onboarding {
-  background: var(--color-abyss);
-}
-.setup-shell .setup-shell__topbar {
-  min-height: 64px;
-}
-.setup-shell .setup-shell__welcome h2 {
-  font-size: 25px;
-}
-.setup-shell :is(.setup-shell__card, .setup-shell__panel) {
-  border-radius: var(--panel-radius);
-  box-shadow: none;
-}
 .studio-code {
   background: var(--ph-black);
 }
 .studio-code pre code {
   padding: 0;
   background: transparent;
-}
-.studio-command-option-icon {
-  background: var(--color-panel-2);
 }
 .studio-shell :is(h1, h2) {
   letter-spacing: -0.02em;
@@ -136,11 +81,6 @@ button.bg-accent {
   font-size: 13px;
   color: var(--color-ink-3);
   margin: 0;
-}
-.operator-page-heading {
-  padding-bottom: 20px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--color-line);
 }
 .operator-actions {
   display: flex;
@@ -464,14 +404,7 @@ button.bg-accent {
 .operator-run > p {
   font-size: 13px;
 }
-.operator-goals {
-  max-width: 1200px;
-  margin-inline: auto;
-}
 @media (max-width: 1050px) {
-  .studio-edition {
-    display: none;
-  }
   .operator-heading {
     padding: 16px;
   }

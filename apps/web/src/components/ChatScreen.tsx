@@ -31,7 +31,9 @@ import type {
 import type { AgentDetail, ChatMessage } from '../lib/types';
 import { AlertIcon, SendIcon, StopIcon } from './icons';
 import { PhosphorIcon } from './PhosphorIcon';
+import { ReplyDisplay, useReplyPreferences } from '../lib/reply-preferences';
 import { MarkdownMessage } from './MarkdownMessage';
+import { DiagramCache, type Diagram } from './markdown/diagram';
 import { ErrorBanner, formatTime } from './ui-bits';
 import {
   ComposerMode,
@@ -195,8 +197,10 @@ const ChatTurn = memo(function ChatTurn({
   agentName = '',
   readAloud,
   secondOpinions,
+  streaming,
 }: {
   message: ChatMessage;
+  streaming?: boolean;
   /** Shown beside assistant replies so every reply is attributed. */
   agentName?: string;
   /** Offers Save to memory on the owner's own messages: the agent decides
@@ -243,7 +247,7 @@ const ChatTurn = memo(function ChatTurn({
         )}
       </div>
       <div className="chat-body min-w-0 max-w-full break-words text-ink">
-        <MarkdownMessage>
+        <MarkdownMessage streaming={streaming}>
           {revealInvisible(message.content.text).text}
         </MarkdownMessage>
         {message.content.attachments && (
@@ -419,45 +423,77 @@ function ActionReceiptCard({
   );
 }
 
-function dayLabel(ms: number, now = new Date()): string {
-  const day = new Date(ms);
-  const startOf = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diff = Math.round((startOf(now) - startOf(day)) / 86_400_000);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Yesterday';
-  return day.toLocaleDateString([], {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-  });
+const shortDay = { weekday: 'short', day: 'numeric', month: 'short' } as const;
+const dateWithinYear = new Intl.DateTimeFormat([], shortDay);
+const dateWithYear = new Intl.DateTimeFormat([], {
+  ...shortDay,
+  year: 'numeric',
+});
+const weekday = new Intl.DateTimeFormat([], { weekday: 'short' });
+const month = new Intl.DateTimeFormat([], { month: 'short' });
+
+function midnight(date: Date) {
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+  ).getTime();
 }
 
-/** Short names for the day rail: Today, a weekday this week, then "Last wk"
- *  and months. */
-function railLabel(ms: number, now = new Date()): string {
-  const day = new Date(ms);
-  const startOf = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diff = Math.round((startOf(now) - startOf(day)) / 86_400_000);
-  if (diff === 0) return 'Today';
-  if (diff < 7) return day.toLocaleDateString([], { weekday: 'short' });
-  if (diff < 14) return 'Last wk';
-  return day.toLocaleDateString([], { month: 'short' });
-}
-
-/** The main chat runs for days: a divider marks where each new day starts. */
-function dayDividers(transcript: readonly TranscriptItem[]): (string | null)[] {
-  let previous: string | null = null;
-  return transcript.map((item) => {
+function transcriptDays(
+  transcript: readonly TranscriptItem[],
+  anchors: string[][],
+) {
+  const now = new Date();
+  const today = midnight(now);
+  const days: (string | null)[] = [];
+  const dayKeys: (string | null)[] = [];
+  const dayStops: { key: string; label: string; id: string }[] = [];
+  const dates = new Map<string, { divider: string; rail: string }>();
+  let newestDay: string | null = null;
+  for (const [index, item] of transcript.entries()) {
     const ms = itemTime(item);
-    if (ms === null) return null;
-    const day = new Date(ms).toDateString();
-    const changed = previous !== null && day !== previous;
-    previous = day;
-    return changed ? dayLabel(ms) : null;
-  });
+    if (ms === null) {
+      days.push(null);
+      dayKeys.push(null);
+      continue;
+    }
+    const day = new Date(ms);
+    const key = day.toDateString();
+    let labels = dates.get(key);
+    if (!labels) {
+      const diff = Math.round((today - midnight(day)) / 86_400_000);
+      const date =
+        day.getFullYear() === now.getFullYear() ? dateWithinYear : dateWithYear;
+      labels = Number.isNaN(diff)
+        ? { divider: key, rail: key }
+        : {
+            divider:
+              diff === 0
+                ? 'Today'
+                : diff === 1
+                  ? 'Yesterday'
+                  : date.format(day),
+            rail:
+              diff === 0
+                ? 'Today'
+                : diff < 7
+                  ? weekday.format(day)
+                  : diff < 14
+                    ? 'Last wk'
+                    : month.format(day),
+          };
+      dates.set(key, labels);
+    }
+    dayKeys.push(key);
+    days.push(newestDay !== null && key !== newestDay ? labels.divider : null);
+    newestDay = key;
+    // A dated receipt can start a day but has no message to jump to.
+    const id = anchors[index]?.[0];
+    if (id && key !== dayStops.at(-1)?.key)
+      dayStops.push({ key, label: labels.rail, id });
+  }
+  return { days, dayKeys, dates, dayStops, newestDay };
 }
 
 /** Memoized on its item: history items keep their identity while a run
@@ -480,9 +516,10 @@ const TranscriptEntry = memo(function TranscriptEntry({
   readAloud?: ReadAloudController;
   knownAttachments: KnownRunAttachments;
 }) {
-  const renderTurn = (message: ChatMessage) => (
+  const renderTurn = (message: ChatMessage, streaming?: boolean) => (
     <ChatTurn
       message={message}
+      streaming={streaming}
       agentId={agentId}
       agentName={agentName}
       readAloud={readAloud}
@@ -600,6 +637,21 @@ const TranscriptEntry = memo(function TranscriptEntry({
   }
 });
 
+function ConversationMarkdown({
+  diagrams,
+  children,
+}: {
+  diagrams: Map<string, Diagram> | null;
+  children: ReactNode;
+}) {
+  const display = useReplyPreferences();
+  return (
+    <ReplyDisplay.Provider value={display}>
+      <DiagramCache.Provider value={diagrams}>{children}</DiagramCache.Provider>
+    </ReplyDisplay.Provider>
+  );
+}
+
 export const MessageList = memo(function MessageList({
   agent,
   sending,
@@ -667,6 +719,16 @@ export const MessageList = memo(function MessageList({
   const highlightedMessageId = jumpReady ? highlightMessageId : null;
   const atBottom = useRef(true);
   const viewport = useRef<{ width: number; height: number } | null>(null);
+  const transcript = useMemo(
+    () => items ?? buildTranscript({ messages: agent.messages }),
+    [items, agent.messages],
+  );
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const hasTranscript = transcript.length > 0 || sending;
+  const [diagrams, setDiagrams] = useState<Map<string, Diagram> | null>(null);
+  useResetOnChange([agent.id, conversationKey, hasTranscript], () => {
+    setDiagrams(hasTranscript ? new Map() : null);
+  });
   const tailRef = useRef<HTMLDivElement>(null);
   const hasTail = tail != null;
   const firstMessageId = agent.messages[0]?.id;
@@ -707,12 +769,13 @@ export const MessageList = memo(function MessageList({
       if (atBottom.current) scroller.scrollTop = scroller.scrollHeight;
       checkHistoryRef.current(scroller);
     });
-    // Wrapping changes when the window or keyboard changes size, even
-    // without a new message. Leave older history where the owner put it.
+    // Window resizing and late diagram or equation layout both change height.
+    // Follow the reply only while the reader is at the bottom.
     observer.observe(scroller);
+    if (messagesRef.current) observer.observe(messagesRef.current);
     if (tailRef.current) observer.observe(tailRef.current);
     return () => observer.disconnect();
-  }, [hasTail, scrollerRef, checkHistoryRef]);
+  }, [hasTail, hasTranscript, scrollerRef, checkHistoryRef]);
   const messageElements = useRef(new Map<string, HTMLDivElement>());
   const anchor = useRef<{
     firstId: string | undefined;
@@ -734,10 +797,6 @@ export const MessageList = memo(function MessageList({
     agentId: agent.id,
     done: false,
   });
-  const transcript = useMemo(
-    () => items ?? buildTranscript({ messages: agent.messages }),
-    [items, agent.messages],
-  );
   const voiceSettings = useVoiceSettings();
   const latestAssistant = useMemo(() => {
     for (let index = transcript.length - 1; index >= 0; index--) {
@@ -784,52 +843,32 @@ export const MessageList = memo(function MessageList({
     () => transcript.some((item) => item.kind === 'learning-review'),
     [transcript],
   );
-  const days = useMemo(() => dayDividers(transcript), [transcript]);
-  const dayKeys = useMemo(
-    () =>
-      transcript.map((item) => {
-        const ms = itemTime(item);
-        return ms === null ? null : new Date(ms).toDateString();
-      }),
-    [transcript],
+  const { days, dayKeys, dates, dayStops, newestDay } = useMemo(
+    () => transcriptDays(transcript, anchorsByItem),
+    [transcript, anchorsByItem],
   );
-  const dayNames = useMemo(() => {
-    const names = new Map<string, string>();
-    transcript.forEach((item, index) => {
-      const key = dayKeys[index];
-      const ms = itemTime(item);
-      if (key && ms !== null && !names.has(key)) names.set(key, dayLabel(ms));
-    });
-    return names;
-  }, [transcript, dayKeys]);
   // The day at the top of the screen follows the scroll; before any scroll it
   // is the newest day, since the chat opens at the bottom.
   const [topDay, setTopDay] = useState<string | null>(null);
-  const newestDay = useMemo(() => {
-    for (let index = dayKeys.length - 1; index >= 0; index--) {
-      const key = dayKeys[index];
-      if (key) return key;
-    }
-    return null;
-  }, [dayKeys]);
   const currentDay =
-    topDay !== null && dayNames.has(topDay) ? topDay : newestDay;
+    topDay !== null && dates.has(topDay) ? topDay : newestDay;
   const trackFrame = useRef<number | null>(null);
+  const showDayRail = dayStops.length > 1;
   const trackTopDay = useCallback(() => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
-    const top = scroller.getBoundingClientRect().top;
     let found: string | null = null;
-    for (const element of scroller.querySelectorAll<HTMLElement>(
-      '[data-day]',
-    )) {
-      if (element.getBoundingClientRect().bottom > top + 4) {
-        found = element.dataset.day ?? null;
-        break;
+    if (showDayRail) {
+      const top = scroller.getBoundingClientRect().top;
+      for (const element of scroller.querySelectorAll<HTMLElement>('[data-day]')) {
+        if (element.getBoundingClientRect().bottom > top + 4) {
+          found = element.dataset.day ?? null;
+          break;
+        }
       }
     }
     setTopDay(found);
-  }, [scrollerRef]);
+  }, [scrollerRef, showDayRail]);
   const scheduleTrackTopDay = useCallback(() => {
     if (typeof requestAnimationFrame !== 'function') {
       trackTopDay();
@@ -847,21 +886,6 @@ export const MessageList = memo(function MessageList({
     },
     [],
   );
-  /** Where each loaded day begins, for the rail beside the transcript. */
-  const dayStops = useMemo(() => {
-    const stops: { key: string; label: string; id: string }[] = [];
-    let previous: string | null = null;
-    transcript.forEach((item, index) => {
-      const ms = itemTime(item);
-      const id = anchorsByItem[index]?.[0];
-      if (ms === null || !id) return;
-      const day = new Date(ms).toDateString();
-      if (day === previous) return;
-      previous = day;
-      stops.push({ key: day, label: railLabel(ms), id });
-    });
-    return stops;
-  }, [transcript, anchorsByItem]);
   const jumpToMessage = useCallback((id: string) => {
     atBottom.current = false;
     setAwayFromBottom(true);
@@ -984,9 +1008,9 @@ export const MessageList = memo(function MessageList({
   }, [transcript, trackTopDay]);
 
   return (
-    <>
+    <ConversationMarkdown diagrams={diagrams}>
       <div className="studio-conversation-body">
-        {dayStops.length > 1 && (
+        {showDayRail && (
           <nav className="day-rail" aria-label="Jump to a day">
             {dayStops.map((stop) => (
               <button
@@ -1024,15 +1048,15 @@ export const MessageList = memo(function MessageList({
               element.scrollHeight - element.scrollTop - element.clientHeight <
               80;
             setAwayFromBottom(!atBottom.current);
-            scheduleTrackTopDay();
+            if (showDayRail) scheduleTrackTopDay();
             checkHistory(element);
           }}
         >
-          {transcript.length === 0 && !sending && loading ? (
+          {!hasTranscript && loading ? (
             <div className="studio-transcript-loading" aria-busy="true">
               <span className="sr-only">Loading conversation…</span>
             </div>
-          ) : transcript.length === 0 && !sending ? (
+          ) : !hasTranscript ? (
             (emptyState ?? (
               <h2 className="chat-empty-heading sr-only">
                 Say something to {agent.name}
@@ -1044,7 +1068,10 @@ export const MessageList = memo(function MessageList({
               active={showsReviews}
               api={actions?.taskReviews}
             >
-              <div className="studio-messages mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 sm:px-6">
+              <div
+                ref={messagesRef}
+                className="studio-messages mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 sm:px-6"
+              >
                 {summary && (
                   <KeptSummary
                     key={summaryKey ?? summary.createdAtMs}
@@ -1079,6 +1106,7 @@ export const MessageList = memo(function MessageList({
                         undefined
                       }
                       data-day={dayKeys[index] ?? undefined}
+                      data-latest={index === transcript.length - 1 || undefined}
                       className="studio-message-anchor"
                     >
                       {days[index] && (
@@ -1127,7 +1155,7 @@ export const MessageList = memo(function MessageList({
           )}
         </div>
       </div>
-    </>
+    </ConversationMarkdown>
   );
 });
 

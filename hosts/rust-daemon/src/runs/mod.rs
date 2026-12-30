@@ -55,10 +55,8 @@ pub(crate) struct RunChangeSet {
     pub(crate) agent_id: String,
     pub(crate) session_id: String,
     pub(crate) message_ids: Vec<String>,
-    pub(crate) event_ids: Vec<String>,
     pub(crate) token_delta: TokenUsage,
     pub(crate) usage_coverage: crate::usage::UsageCoverage,
-    pub(crate) step_delta: u64,
     pub(crate) delta: RuntimeRunDelta,
     /// Set by `DaemonState::commit_run`; read by `rollback_run`.
     pub(crate) undo: Option<RuntimeRunUndo>,
@@ -79,10 +77,8 @@ impl RunChangeSet {
                 .iter()
                 .map(|message| message.id.clone())
                 .collect(),
-            event_ids: delta.events.iter().map(|event| event.id.clone()).collect(),
             token_delta: delta.token_usage.clone(),
             usage_coverage: Default::default(),
-            step_delta: delta.step_count,
             run_id,
             agent_id,
             session_id,
@@ -265,7 +261,7 @@ mod tests {
 
         assert_eq!(change_set.message_ids, ["user", "calls", "tool", "reply"]);
         assert_eq!(change_set.token_delta.total_tokens, 7);
-        assert_eq!(change_set.step_delta, 1);
+        assert_eq!(change_set.delta.step_count, 1);
         assert_eq!(change_set.tools_started(), ["bash", "read_file"]);
 
         let success = RunOutcome::new(&change_set, TaskResult::success(Content::default(), 1));

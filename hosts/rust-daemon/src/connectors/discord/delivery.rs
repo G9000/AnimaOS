@@ -1,5 +1,6 @@
 use super::*;
 impl DiscordManager {
+    #[cfg(test)]
     pub(crate) async fn deliver_one(&self, id: String) -> Result<bool, DiscordManagerError> {
         let manager = self.clone();
         self.owned(async move {

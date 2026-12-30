@@ -906,6 +906,20 @@ impl RunLedger {
             .count()
     }
 
+    pub(crate) fn active_counts_by_session(&self) -> HashMap<(&str, &str), usize> {
+        let mut counts = HashMap::new();
+        for run in self
+            .records
+            .values()
+            .filter(|run| !run.status.is_terminal())
+        {
+            *counts
+                .entry((run.agent_id.as_str(), run.session_id.as_str()))
+                .or_default() += 1;
+        }
+        counts
+    }
+
     /// Every run that is queued, running, or awaiting approval.
     pub(crate) fn active_records(&self) -> Vec<&RunRecord> {
         self.records
@@ -1113,6 +1127,7 @@ impl RunLedger {
     /// Keeps every non-terminal run plus, per agent, the terminal runs from the
     /// last 24 hours up to 50; a terminal run leaves only once the history
     /// store holds it (spec §4.1).
+    #[cfg(test)]
     pub(crate) fn prune(&mut self, now_ms: u64) {
         self.prune_with_pins(now_ms, &HashSet::new());
     }
@@ -1370,6 +1385,7 @@ impl RunLedger {
     /// and in-flight runs become interrupted (spec §4.8), each steer a run
     /// still held becomes an interrupted run of its own (audit I3), and
     /// retention applies.
+    #[cfg(test)]
     pub(crate) fn restored(
         records: Vec<RunRecord>,
         live_agents: &HashSet<String>,
@@ -2163,6 +2179,10 @@ mod tests {
         assert_eq!(ledger.active_count_for_session("agent-a", "direct:test"), 2);
         assert_eq!(ledger.active_count_for_session("agent-a", "chat:other"), 1);
         assert_eq!(ledger.active_count_for_session("agent-b", "direct:test"), 0);
+        let counts = ledger.active_counts_by_session();
+        assert_eq!(counts.get(&("agent-a", "direct:test")), Some(&2));
+        assert_eq!(counts.get(&("agent-a", "chat:other")), Some(&1));
+        assert!(!counts.contains_key(&("agent-b", "direct:test")));
     }
 
     #[test]

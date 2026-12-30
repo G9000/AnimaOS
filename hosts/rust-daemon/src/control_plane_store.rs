@@ -829,6 +829,7 @@ impl ControlPlaneSnapshot {
         Self::with_connector_state(agents, swarms, vec![], vec![], vec![], vec![])
     }
 
+    #[cfg(test)]
     pub(crate) fn with_connector_state(
         agents: Vec<AgentRuntimeSnapshot>,
         swarms: Vec<StoredSwarmSnapshot>,

@@ -9,7 +9,8 @@ import type { PresenceMode } from '../lib/presence';
 import { sessionKey } from '../lib/session-groups';
 import type { AgentDetail } from '../lib/types';
 import { AgentAvatar } from './AgentAvatar';
-import { AnimaWordmark, PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
+import { AnimaWordmark } from './AnimaWordmark';
+import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 import { HaloOrb } from './halo/HaloOrb';
 import { presenceLook } from './halo/presence-look';
 

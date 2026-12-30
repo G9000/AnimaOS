@@ -16,11 +16,8 @@ import {
 } from '../../lib/agent-access';
 import { companionPersonality } from '../../lib/companion-personality';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
-import {
-  AnimaWordmark,
-  PhosphorIcon,
-  type PhosphorIconName,
-} from '../PhosphorIcon';
+import { AnimaWordmark } from '../AnimaWordmark';
+import { PhosphorIcon, type PhosphorIconName } from '../PhosphorIcon';
 import { PreviousLocalResult } from '../PreviousLocalResult';
 import { ModelFields } from './ModelFields';
 import { Note } from './Note';

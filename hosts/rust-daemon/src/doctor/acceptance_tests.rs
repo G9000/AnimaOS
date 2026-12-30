@@ -1,7 +1,6 @@
 use super::*;
 use crate::agent_runs::test_support::{
-    companion_config, coordinator_state, decision, gated_context, ledger_run, pending_approvals,
-    tool_input,
+    companion_config, decision, gated_context, ledger_run, pending_approvals, tool_input,
 };
 use crate::agent_runs::AgentRunCoordinator;
 use crate::approvals::{ApprovalDecisionKind, ApprovalPolicy, PolicyAction, RiskClass};

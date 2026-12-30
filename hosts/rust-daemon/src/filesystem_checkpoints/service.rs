@@ -316,6 +316,7 @@ impl NativeCheckpointService {
         self.mutate_checked(workspace, run, call, path, transform, || Ok(()))
     }
 
+    #[cfg(test)]
     pub(crate) fn mutate_checked<F, C>(
         &self,
         workspace: &Path,

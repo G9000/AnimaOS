@@ -387,6 +387,7 @@ impl HistoryStore for MemoryHistoryStore {
         Ok(counts)
     }
 
+    #[cfg(test)]
     async fn search_messages(
         &self,
         agent_ids: &[String],

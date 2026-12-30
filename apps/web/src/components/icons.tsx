@@ -30,26 +30,18 @@ function base({ size = 16, ...props }: IconProps, path: React.ReactNode) {
 
 export const SendIcon = icon('send');
 export const StopIcon = icon('stop');
-export const GearIcon = icon('settings');
 export const XIcon = icon('close');
 export const TrashIcon = icon('trash');
 export const SparkIcon = icon('spark');
-export const PulseIcon = icon('pulse');
 export const ClockIcon = icon('clock');
 export const HistoryIcon = icon('history');
 export const SearchIcon = icon('search');
 export const BoltIcon = icon('bolt');
 export const ChevronIcon = icon('down');
 export const AlertIcon = icon('alert');
-export const ChipIcon = icon('chip');
 export const PlusIcon = icon('plus');
-export const ShieldIcon = icon('secure');
 export const AgentsIcon = icon('agents');
-export const LogIcon = icon('logs');
-export const HeartIcon = icon('pulse');
 export const InboxIcon = icon('inbox');
-export const ChartIcon = icon('chart');
-export const MicIcon = icon('mic');
 export const PaperclipIcon = icon('attach');
 export const BellIcon = icon('bell');
 export const CheckIcon = icon('check');
@@ -57,40 +49,12 @@ export const HashIcon = icon('hash');
 export const TelegramIcon = (p: IconProps) =>
   base(p, <path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" />);
 export const SnoozeIcon = icon('snooze');
-export const UserRoundIcon = icon('user');
-export const ShieldCheckIcon = icon('secure');
-export const PuzzleIcon = icon('plug');
 export const BrainIcon = icon('memory');
-export const BlocksIcon = icon('workflow');
-export const LinkIcon = icon('link');
-export const CalendarClockIcon = icon('calendar');
-export const ListChecksIcon = icon('list');
 export const FolderIcon = icon('folder');
-export const ServerIcon = icon('computer-small');
-export const ScrollTextIcon = icon('logs');
-export const HardDriveIcon = icon('drive');
-export const KeyRoundIcon = icon('key');
-export const MoonIcon = icon('moon');
-export const SlidersIcon = icon('sliders');
-export const RocketIcon = icon('rocket');
-export const EyeIcon = icon('eye');
-export const PencilIcon = icon('pencil');
-export const TerminalIcon = icon('terminal');
-export const GlobeIcon = icon('globe');
 export const ArrowRightIcon = icon('right');
 export const ReturnKeyIcon = icon('return');
 export const PlayIcon = icon('play');
 export const PauseIcon = icon('pause');
-export const SquareDotIcon = (p: IconProps) =>
-  base(
-    p,
-    <>
-      <rect x="3" y="3" width="18" height="18" rx="2" />
-      <circle cx="12" cy="12" r="1" />
-    </>,
-  );
-export const SquareIcon = (p: IconProps) =>
-  base(p, <rect x="3" y="3" width="18" height="18" rx="2" />);
 export const DownloadIcon = icon('download');
 export const RefreshIcon = icon('again');
 export const ExternalLinkIcon = icon('external');

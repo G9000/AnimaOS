@@ -805,6 +805,7 @@ impl SessionRegistry {
         self.records.values()
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.records.len()
     }

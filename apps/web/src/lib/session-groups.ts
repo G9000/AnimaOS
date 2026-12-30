@@ -1,6 +1,6 @@
 import type { Session, SessionKind } from '@animaos/sdk';
 
-export const SESSION_KIND_ORDER: readonly SessionKind[] = [
+const SESSION_KIND_ORDER: readonly SessionKind[] = [
   'chat',
   'telegram',
   'discord',
@@ -74,12 +74,7 @@ export function presentKinds(sessions: readonly Session[]): SessionKind[] {
   return SESSION_KIND_ORDER.filter((kind) => kinds.has(kind));
 }
 
-function groupLabel(activityMs: number, now: Date): SessionGroupLabel {
-  const today = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-  ).getTime();
+function groupLabel(activityMs: number, today: number): SessionGroupLabel {
   if (activityMs >= today) return 'Today';
   if (activityMs >= today - DAY_MS) return 'Yesterday';
   if (activityMs >= today - 7 * DAY_MS) return 'Previous 7 days';
@@ -96,40 +91,47 @@ export function groupSessions(
   now: Date = new Date(),
   nestHelpers = true,
 ): SessionGroup[] {
-  const listed = new Map(
-    sessions.map((session) => [sessionKey(session), session]),
-  );
-  const children = new Map<string, Session[]>();
-  const roots: Session[] = [];
+  const today = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  ).getTime();
+  const groups: Record<SessionGroupLabel, SessionNode[]> = {
+    Today: [],
+    Yesterday: [],
+    'Previous 7 days': [],
+    Older: [],
+  };
+  const parents = new Map<string, Session[]>();
+  if (nestHelpers && sessions.some((session) => session.kind === 'helper')) {
+    for (const session of sessions)
+      if (session.kind !== 'helper') parents.set(sessionKey(session), []);
+  }
   for (const session of sessions) {
-    const parentKey =
-      nestHelpers &&
+    if (
       session.kind === 'helper' &&
       session.parentAgentId &&
       session.parentSessionId
-        ? sessionKey({
-            agentId: session.parentAgentId,
-            id: session.parentSessionId,
-          })
-        : null;
-    const parent = parentKey ? listed.get(parentKey) : undefined;
-    if (parentKey && parent && parent.kind !== 'helper') {
-      children.set(parentKey, [...(children.get(parentKey) ?? []), session]);
-    } else {
-      roots.push(session);
+    ) {
+      const siblings = parents.get(
+        sessionKey({
+          agentId: session.parentAgentId,
+          id: session.parentSessionId,
+        }),
+      );
+      if (siblings) {
+        siblings.push(session);
+        continue;
+      }
     }
+    groups[groupLabel(session.lastActivityAtMs, today)].push({
+      session,
+      helpers: parents.size ? (parents.get(sessionKey(session)) ?? []) : [],
+    });
   }
-  const groups = new Map<SessionGroupLabel, SessionNode[]>();
-  for (const session of roots) {
-    const label = groupLabel(session.lastActivityAtMs, now);
-    groups.set(label, [
-      ...(groups.get(label) ?? []),
-      { session, helpers: children.get(sessionKey(session)) ?? [] },
-    ]);
-  }
-  return GROUP_ORDER.filter((label) => groups.has(label)).map((label) => ({
+  return GROUP_ORDER.filter((label) => groups[label].length).map((label) => ({
     label,
-    nodes: groups.get(label) ?? [],
+    nodes: groups[label],
   }));
 }
 

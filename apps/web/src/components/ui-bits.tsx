@@ -96,15 +96,9 @@ export function ErrorBanner({
   );
 }
 
-export function formatTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
-}
+const clock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
 
 export function formatTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? date.toString() : clock.format(date);
 }

@@ -8,7 +8,6 @@ use crate::usage::{
 };
 use anima_core::{
     interaction::side_question_request, primitives::now_millis, Content, Message, MessageRole,
-    ModelAdapter,
 };
 use serde::Serialize;
 use std::time::Duration;

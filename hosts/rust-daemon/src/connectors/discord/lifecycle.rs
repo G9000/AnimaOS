@@ -1,5 +1,6 @@
 use super::*;
 impl DiscordManager {
+    #[cfg(test)]
     pub(crate) async fn create(
         &self,
         agent: String,
@@ -16,6 +17,7 @@ impl DiscordManager {
         })
         .await
     }
+    #[cfg(test)]
     async fn create_owned(
         &self,
         agent: String,

@@ -30,7 +30,6 @@
     "tslib": "^2.8.1"
   },
   "devDependencies": {
-    "@types/js-yaml": "^4.0.9",
     "@types/react": "^19.3.0"
   },
   "scripts": {

@@ -5,11 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 
-import {
-  AnimaWordmark,
-  PhosphorIcon,
-  type PhosphorIconName,
-} from './PhosphorIcon';
+import { AnimaWordmark } from './AnimaWordmark';
+import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 
 const library = join(
   dirname(fileURLToPath(import.meta.url)),

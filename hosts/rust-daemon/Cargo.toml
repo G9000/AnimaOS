@@ -19,7 +19,6 @@ anima-model-adapters = { path = "../../packages/core-rust/crates/anima-model-ada
 anima-memory = { path = "../../packages/core-rust/crates/anima-memory", features = ["locomo-eval"] }
 anima-acp = { path = "../../packages/core-rust/crates/anima-acp" }
 anima-process = { path = "../../packages/core-rust/crates/anima-process" }
-anima-schedule = { path = "../../packages/core-rust/crates/anima-schedule" }
 anima-steward = { path = "../../packages/core-rust/crates/anima-steward" }
 anima-swarm = { path = "../../packages/core-rust/crates/anima-swarm" }
 anima-worktree = { path = "../../packages/core-rust/crates/anima-worktree" }
@@ -97,7 +96,6 @@ workspace = true
 
 [dev-dependencies]
 png = "0.18.1"
-rawzip = { version = "=0.5.2", default-features = false, features = ["std"] }
 anima-harness = { path = "../../packages/core-rust/crates/anima-harness", features = ["test-support"] }
 
 # Only `anima` ships in releases (dist-workspace.toml).

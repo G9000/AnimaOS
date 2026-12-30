@@ -364,18 +364,17 @@ function initPhLibrary({ asset, copy, notify, syncDetail, fileAction }) {
     for (const [group, path, title, destination, type] of rows) {
       const el = node('a', '', 'audit-row');
       el.href = '#' + destination;
-      const v =
-        destination.startsWith('screens/') && lookup.get(destination.slice(8));
+      const [page, id] = destination.split('/');
+      const v = page === 'screens' && lookup.get(id);
       const location = node('span');
       location.append(node('strong', title), node('code', path));
       const target = node('span', '', 'audit-target');
-      const sectionTitle = destination.startsWith('references/')
-        ? 'Original studies'
-        : destination === 'components/chat-kit'
-          ? 'Chat kit'
-          : destination === 'components/buttons'
-            ? 'Buttons'
-            : destination[0].toUpperCase() + destination.slice(1);
+      const sectionTitle =
+        page === 'references'
+          ? 'Original studies'
+          : page === 'components' && id
+            ? componentView.title(id)
+            : page[0].toUpperCase() + page.slice(1);
       target.append(
         node('span', v ? v.title : sectionTitle),
         node('small', v ? v.group : type),
@@ -533,7 +532,7 @@ function initPhLibrary({ asset, copy, notify, syncDetail, fileAction }) {
       grid.replaceChildren();
     }
     if (section === 'screens') showScene(id);
-    if (section === 'components') componentView(id);
+    if (section === 'components') componentView.show(id);
     if (section === 'coverage') {
       const target = lookup.has(id) ? id : '';
       if (linked !== target) {
