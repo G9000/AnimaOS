@@ -201,14 +201,6 @@ pub(crate) fn app_with_config_for_owner_test(config: DaemonConfig) -> Router {
 }
 
 #[cfg(test)]
-pub(crate) fn app_with_database_for_owner_test(db: Arc<dyn DatabaseAdapter>) -> Router {
-    let config = DaemonConfig::default();
-    let mut daemon = configured_state(&config, Arc::new(DeterministicModelAdapter));
-    daemon.set_database(db);
-    app_with_state_for_owner_test(Arc::new(RwLock::new(daemon)), config)
-}
-
-#[cfg(test)]
 pub(crate) fn app_with_state_for_owner_test(
     state: SharedDaemonState,
     config: DaemonConfig,

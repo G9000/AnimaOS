@@ -228,9 +228,10 @@ impl ProjectService {
             None => 0,
         };
         let end = (start + limit.clamp(1, 100)).min(sessions.len());
+        let active = state.runs.active_counts_by_session();
         let rows: Vec<_> = sessions[start..end].iter().map(|session| json!({"ownerAgentId":session.agent_id,"sessionId":session.id,
             "title":session.title,"archived":session.archived,"lastActivityAtMs":session.last_activity_at_ms,
-            "activeRuns":state.runs.active_count_for_session(&session.agent_id,&session.id),"projectBindingRevision":session.project_binding_revision})).collect();
+            "activeRuns":active.get(&(session.agent_id.as_str(), session.id.as_str())).copied().unwrap_or(0),"projectBindingRevision":session.project_binding_revision})).collect();
         let next = (end < sessions.len()).then(|| {
             chat_cursor(
                 project,

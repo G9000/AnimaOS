@@ -22,7 +22,9 @@ use crate::app::SharedDaemonState;
 use crate::attachments::documents::source_read::read_retained_with_slots;
 use crate::attachments::documents::worker::{DocumentExtractor, DocumentWorker, WorkerFailure};
 use crate::profile_owner::ProfileOwner;
-use crate::projects::{ProjectError, ProjectRecord, ProjectResourceTarget};
+#[cfg(test)]
+use crate::projects::ProjectResourceTarget;
+use crate::projects::{ProjectError, ProjectRecord};
 
 const DEFAULT_DEADLINE: Duration = Duration::from_secs(30);
 const BUSY_BACKOFF: Duration = Duration::from_millis(50);

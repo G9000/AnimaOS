@@ -528,6 +528,7 @@ export interface TranscriptHistory {
   readonly startedAtMs: readonly (number | null)[];
   /** The index of each run's last item. */
   readonly lastOfRun: ReadonlyMap<string, number>;
+  readonly replyRuns: ReadonlyMap<string, string>;
   /** The index of the last item of each model call (a step id). */
   readonly lastOfStep: ReadonlyMap<string, number>;
   /** Runs whose committed partial reply is labelled "Stopped". */
@@ -552,6 +553,7 @@ export function buildHistory(input: HistoryInput): TranscriptHistory {
     startedAtMs.push(at);
   };
   const lastOfRun = new Map<string, number>();
+  const replyRuns = new Map<string, string>();
   const lastOfStep = new Map<string, number>();
   const stoppedRuns = new Set<string>();
   // Ruling 3: an orphan tool card (its call is not in the same block)
@@ -672,7 +674,10 @@ export function buildHistory(input: HistoryInput): TranscriptHistory {
       if (calls.length === 0 || message.content.text.trim()) {
         block = null;
         blockRunId = null;
-        push(messageItem(message, delegatedBy), message.created_at_ms);
+        const item = messageItem(message, delegatedBy);
+        if (runId && item.kind === 'message' && message.role === 'Assistant')
+          replyRuns.set(message.id, runId);
+        push(item, message.created_at_ms);
       }
       if (calls.length > 0) {
         const stepId = stringField(metadata, 'stepId');
@@ -734,6 +739,7 @@ export function buildHistory(input: HistoryInput): TranscriptHistory {
     items,
     startedAtMs,
     lastOfRun,
+    replyRuns,
     lastOfStep,
     stoppedRuns,
     oldestLoadedMs:
@@ -779,6 +785,8 @@ function stepNumber(stepId: string): number {
  */
 function modelNotes(live: LiveRun): { stepId: string; note: TranscriptItem }[] {
   const { run } = live;
+  if (!live.fallbacks?.length && !run.steps.some((step) => step.fallbackReason))
+    return [];
   /** `null` for a recorded step the agent's own model answered. */
   const byStep = new Map<string, ModelFallback | null>();
   for (const step of run.steps)
@@ -848,26 +856,28 @@ export function placeRuns(
   // trusted run link while that record remains available, never input text or
   // owner-selectable request-key prefixes.
   const recoveries = (input.runs ?? []).filter((live) => live.run.recoveryOf);
-  const recoveryIds = new Set(recoveries.map((live) => live.run.id));
-  const recoveryRequests = new Set(
-    recoveries.flatMap((live) =>
-      live.run.idempotencyKey ? [live.run.idempotencyKey] : [],
-    ),
-  );
-  const items = history.items.map((item): TranscriptItem => {
-    if (item.kind !== 'message' || item.message.role !== 'User') return item;
-    const metadata = metadataOf(item.message);
-    if (metadata.steer === true) return item;
-    const runId = messageRunId(item.message);
-    const requestId = stringField(metadata, 'clientRequestId');
-    const recovered =
-      runId !== null
-        ? recoveryIds.has(runId)
-        : requestId !== null && recoveryRequests.has(requestId);
-    return recovered
-      ? { kind: 'model-note', key: item.key, text: RECOVERY_WORK_NOTICE }
-      : item;
-  });
+  const items = history.items.slice();
+  if (recoveries.length) {
+    const recoveryIds = new Set(recoveries.map((live) => live.run.id));
+    const recoveryRequests = new Set(
+      recoveries.flatMap((live) =>
+        live.run.idempotencyKey ? [live.run.idempotencyKey] : [],
+      ),
+    );
+    for (const [index, item] of items.entries()) {
+      if (item.kind !== 'message' || item.message.role !== 'User') continue;
+      const metadata = metadataOf(item.message);
+      if (metadata.steer === true) continue;
+      const runId = messageRunId(item.message);
+      const requestId = stringField(metadata, 'clientRequestId');
+      const recovered =
+        runId !== null
+          ? recoveryIds.has(runId)
+          : requestId !== null && recoveryRequests.has(requestId);
+      if (recovered)
+        items[index] = { kind: 'model-note', key: item.key, text: RECOVERY_WORK_NOTICE };
+    }
+  }
   /** The item a run created at `at` goes after. */
   const anchorFor = (at: number): number => {
     const next = startedAtMs.findIndex(
@@ -886,11 +896,9 @@ export function placeRuns(
       run.status !== 'completed'
     )
       continue;
-    const outcome: TranscriptItem = {
-      kind: 'outcome',
-      key: `outcome:${run.id}`,
-      run,
-    };
+    const outcome: TranscriptItem | null = hasOutcome(run)
+      ? { kind: 'outcome', key: `outcome:${run.id}`, run }
+      : null;
     const after = lastOfRun.get(run.id);
     const notes = modelNotes(live);
     if (after !== undefined) {
@@ -910,21 +918,18 @@ export function placeRuns(
           run,
         });
       if (
-        hasOutcome(run) &&
+        outcome &&
         !(run.status === 'cancelled' && stoppedRuns.has(run.id))
       )
         itemsForRun.push(outcome);
-      const hasLinkedReply = history.items.some(
-        (item) =>
-          item.kind === 'message' &&
-          item.message.role === 'Assistant' &&
-          item.message.id === run.replyMessageId &&
-          messageRunId(item.message) === run.id,
-      );
-      const receipts = run.actionReceipts?.filter(
-        (receipt) => receipt.status !== 'started',
-      );
-      if (run.status === 'completed' && hasLinkedReply && receipts?.length) {
+      const hasLinkedReply =
+        run.replyMessageId !== null &&
+        history.replyRuns.get(run.replyMessageId) === run.id;
+      const receipts =
+        run.status === 'completed' && hasLinkedReply
+          ? run.actionReceipts?.filter((receipt) => receipt.status !== 'started')
+          : undefined;
+      if (receipts?.length) {
         itemsForRun.push({
           kind: 'receipts',
           key: `receipts:${run.id}`,
@@ -948,7 +953,7 @@ export function placeRuns(
     const shown: TranscriptItem[] = [
       { kind: 'run', key: `run:${run.id}`, live },
       ...notes.map(({ note }) => note),
-      ...(hasOutcome(run) ? [outcome] : []),
+      ...(outcome ? [outcome] : []),
       ...(run.outcome
         ? [
             {
@@ -966,7 +971,7 @@ export function placeRuns(
     }
     const loaded =
       oldestLoaded === null || run.createdAtMs >= oldestLoaded || !olderHistory;
-    if ((hasOutcome(run) || run.outcome) && loaded)
+    if ((outcome || run.outcome) && loaded)
       inserts.push({
         after: anchorFor(run.createdAtMs),
         order,

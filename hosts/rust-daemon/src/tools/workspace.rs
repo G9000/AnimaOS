@@ -1,4 +1,5 @@
 use std::fs;
+use std::ops::ControlFlow;
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) fn workspace_root_path(
@@ -83,18 +84,22 @@ pub(super) fn resolve_workspace_search_path(
     Ok(canonical)
 }
 
-pub(super) fn walk_search_tree<F>(current_dir: &Path, on_file: &mut F) -> Result<(), String>
+pub(super) fn walk_search_tree<F>(
+    current_dir: &Path,
+    on_file: &mut F,
+) -> Result<ControlFlow<()>, String>
 where
-    F: FnMut(&Path) -> Result<(), String>,
+    F: FnMut(&Path) -> Result<ControlFlow<()>, String>,
 {
     let mut entries = fs::read_dir(current_dir)
         .map_err(|error| format!("search walk failed for {}: {error}", current_dir.display()))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("search walk failed for {}: {error}", current_dir.display()))?;
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_cached_key(|entry| entry.file_name());
 
     for entry in entries {
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let file_name = entry.file_name();
+        let name = file_name.to_string_lossy();
         if name.starts_with('.') || name == "node_modules" {
             continue;
         }
@@ -108,14 +113,19 @@ where
             continue;
         }
 
-        if file_type.is_dir() {
-            walk_search_tree(&path, on_file)?;
+        let flow = if file_type.is_dir() {
+            walk_search_tree(&path, on_file)?
         } else if file_type.is_file() {
-            on_file(&path)?;
+            on_file(&path)?
+        } else {
+            continue;
+        };
+        if flow.is_break() {
+            return Ok(flow);
         }
     }
 
-    Ok(())
+    Ok(ControlFlow::Continue(()))
 }
 
 pub(crate) fn normalized_relative_path(base_root: &Path, path: &Path) -> Result<String, String> {
@@ -181,6 +191,7 @@ fn resolve_workspace_write_target(
 /// `workspace_root` joined with `file_path`, or `file_path` itself when absolute); callers
 /// that need a workspace-relative path must canonicalize it themselves. The write truncates
 /// any existing file at the target and is not atomic.
+#[cfg(test)]
 pub(crate) fn write_workspace_bytes(
     workspace_root: &Path,
     file_path: &str,

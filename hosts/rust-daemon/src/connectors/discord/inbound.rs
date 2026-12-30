@@ -1,5 +1,6 @@
 use super::*;
 impl DiscordManager {
+    #[cfg(test)]
     pub(crate) async fn accept_batch(
         &self,
         id: String,

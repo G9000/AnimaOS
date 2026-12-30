@@ -3,29 +3,7 @@
 @import "@ui-sdk/core/web.css" layer(components);
 @import '../../../design/phosphor/tokens.css';
 @import './phosphor.css';
-@import './studio.css';
-@import './cockpit.css';
-@import './operator.css';
-@import './companion.css';
-@import './sessions.css';
-@import './live-runs.css';
-@import './approvals.css';
-@import './models.css';
-@import './skills.css';
-@import './automations.css';
-@import './memory.css';
-@import './system.css';
-@import './attachments.css';
-@import './scenic.css';
-@import './settings-kit.css';
-@import './components/artifacts/workspace-artifact-preview.css';
 @import './components/console-entry.css';
-@import './friendly.css';
-@import './settings-pages.css';
-@import './components/voice/voice.css';
-@import './settings-view.css';
-
-@source '../../packages/ui/src/**/*.{ts,tsx}';
 
 @theme {
   --font-sans: var(--ph-sans);
@@ -156,19 +134,9 @@ input[type='radio'] {
   background: rgba(164, 164, 177, 0.32);
 }
 
-.glass,
 .glass-strong {
   background: var(--color-panel);
-  border: 1px solid var(--color-line);
-}
-
-.glass-strong {
-  border-color: var(--color-line-strong);
-}
-
-.focus-glow:focus-within {
-  background: var(--ph-field-active);
-  box-shadow: inset 0 -2px var(--ph-focus);
+  border: 1px solid var(--color-line-strong);
 }
 
 .field {
@@ -399,36 +367,6 @@ select.field {
   animation: fade-in 220ms ease-out both;
 }
 
-@keyframes rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-rise-in {
-  animation: rise-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-@keyframes slide-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(24px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-.animate-slide-in-right {
-  animation: slide-in-right 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
 @keyframes orb-pulse {
   0%,
   100% {
@@ -443,21 +381,6 @@ select.field {
 
 .animate-orb {
   animation: orb-pulse 5.8s ease-in-out infinite;
-}
-
-@keyframes ring-ripple {
-  0% {
-    transform: scale(0.86);
-    opacity: 0.32;
-  }
-  100% {
-    transform: scale(1.72);
-    opacity: 0;
-  }
-}
-
-.animate-ripple {
-  animation: ring-ripple 5.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
 @keyframes dot-bounce {
@@ -477,21 +400,6 @@ select.field {
   animation: dot-bounce 1.6s ease-in-out infinite;
 }
 
-@keyframes status-ping {
-  0% {
-    transform: scale(1);
-    opacity: 0.58;
-  }
-  100% {
-    transform: scale(2.2);
-    opacity: 0;
-  }
-}
-
-.animate-status-ping {
-  animation: status-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -503,38 +411,3 @@ select.field {
     transition-delay: 0ms !important;
   }
 }
-
-/* One error notice: what went wrong, in the affected place, with the way
- * out beside it as an ordinary button. */
-.inline-error,
-.memory-error,
-.key-error,
-.skills-error,
-.approvals-error,
-.automations-error,
-.system-error {
-  margin: 0;
-  padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--color-danger) 32%, transparent);
-  border-radius: var(--control-radius);
-  background: color-mix(in srgb, var(--color-danger) 7%, transparent);
-  color: var(--color-danger);
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.inline-error--action {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  width: min(100% - 32px, 760px);
-  margin: 12px auto 0;
-}
-
-.inline-error--action > p {
-  margin: 0;
-}
-

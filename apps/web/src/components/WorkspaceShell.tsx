@@ -66,7 +66,7 @@ import {
 const MAX_MENU_CHATS = 3;
 
 /** Session titles the command menu offers, newest activity first. */
-export const MAX_SESSION_COMMANDS = 50;
+const MAX_SESSION_COMMANDS = 50;
 
 /** The Settings page a route opens; a page this release does not know opens
  *  the conversation. */
@@ -316,15 +316,34 @@ function SessionDrawer({
 function routeSession(
   route: HashRoute,
   sessions: readonly Session[],
+  openChat: Session | null,
 ): Session | null {
   if (route.kind !== 'session') return null;
-  return (
-    sessions.find(
-      (session) =>
-        session.id === route.sessionId &&
-        (!route.agentId || session.agentId === route.agentId),
-    ) ?? null
-  );
+  const matches = (session: Session) =>
+    session.id === route.sessionId &&
+    (!route.agentId || session.agentId === route.agentId);
+  return openChat && matches(openChat)
+    ? openChat
+    : (sessions.find(matches) ?? null);
+}
+
+function recentSessions(
+  sessions: readonly Session[],
+  limit: number,
+  includeMain: boolean,
+) {
+  const recent: Session[] = [];
+  for (const session of sessions) {
+    if (
+      session.archived ||
+      (!includeMain && session.mainChat) ||
+      !shouldShowSession(session)
+    )
+      continue;
+    recent.push(session);
+    if (recent.length === limit) break;
+  }
+  return recent;
 }
 
 /** What the agent is doing, in the header under its name. */
@@ -489,10 +508,7 @@ export function WorkspaceShell({
   ).length;
   const newChat = onNewChat ?? (() => navigate({ kind: 'home' }));
   const openConversation = () => navigate(lastConversation);
-  const currentSession = routeSession(
-    lastConversation,
-    openChat ? [openChat, ...sessions] : sessions,
-  );
+  const currentSession = routeSession(lastConversation, sessions, openChat);
   // One main chat (OpenClaw-style): everything else is a side thread you
   // visit and leave.
   const sideThread =
@@ -502,12 +518,7 @@ export function WorkspaceShell({
       ? currentSession
       : null;
   const chatShown = page === null && !projectShown;
-  const menuChats = sessions
-    .filter(
-      (session) =>
-        !session.archived && !session.mainChat && shouldShowSession(session),
-    )
-    .slice(0, MAX_MENU_CHATS);
+  const menuChats = recentSessions(sessions, MAX_MENU_CHATS, false);
   // The open chat is always in the menu, so the menu says where you are.
   if (
     sideThread &&
@@ -554,14 +565,11 @@ export function WorkspaceShell({
   }, [locked]);
 
   const pages = settingsPages(settingsAgent.name);
-  const shortcuts = SETTINGS_SHORTCUTS.filter(
-    (item) => item.section !== 'workspace' || companyName !== null,
-  );
   const waiting: SettingsWaiting = {
     permissions: pendingApprovals,
     models: pendingSkills,
   };
-  const commands: StudioCommand[] = [
+  const commandsForMenu = (): StudioCommand[] => [
     ...(projectPage !== null
       ? [
           {
@@ -631,7 +639,9 @@ export function WorkspaceShell({
       group: 'Settings',
       run: () => navigate({ kind: 'page', page: item.id }),
     })),
-    ...shortcuts.map((item) => ({
+    ...SETTINGS_SHORTCUTS.filter(
+      (item) => item.section !== 'workspace' || companyName !== null,
+    ).map((item) => ({
       id: `settings:${item.page}/${item.section}`,
       icon: (
         <PhosphorIcon
@@ -648,17 +658,14 @@ export function WorkspaceShell({
         navigate({ kind: 'page', page: item.page, section: item.section }),
     })),
     ...(onOpenSession
-      ? sessions
-          .filter((session) => !session.archived && shouldShowSession(session))
-          .slice(0, MAX_SESSION_COMMANDS)
-          .map((session) => ({
-            id: `session:${sessionKey(session)}`,
-            icon: <HistoryIcon size={15} />,
-            title: session.title,
-            description: 'Open this conversation',
-            group: 'Sessions',
-            run: () => onOpenSession(session),
-          }))
+      ? recentSessions(sessions, MAX_SESSION_COMMANDS, true).map((session) => ({
+          id: `session:${sessionKey(session)}`,
+          icon: <HistoryIcon size={15} />,
+          title: session.title,
+          description: 'Open this conversation',
+          group: 'Sessions',
+          run: () => onOpenSession(session),
+        }))
       : []),
     ...(onPickPrompt
       ? PROMPT_LIBRARY.map((prompt) => ({
@@ -927,7 +934,7 @@ export function WorkspaceShell({
       )}
       {commandsOpen && (
         <CommandMenu
-          commands={commands}
+          commands={commandsForMenu()}
           close={() => setCommandsOpen(false)}
           searchMessages={searchMessages}
           searchMemories={searchMemories}

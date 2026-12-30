@@ -40,7 +40,7 @@ const plain = message('m-plain', {});
 
 function created(
   messageId: string,
-  overrides: Partial<{ agentId: string; sessionId: string; role: string }> = {},
+  overrides: Partial<{ agentId: string; sessionId: string; role: string; runId: string }> = {},
 ): AgentEvent {
   return {
     type: 'message.created',
@@ -91,6 +91,24 @@ afterEach(() => {
 });
 
 describe('useAutomationToasts', () => {
+  it('skips history reads for ordinary run messages but still announces automation posts', async () => {
+    const id = 'automation:reminder:reply';
+    vi.mocked(daemon.sessionMessages).mockResolvedValue({
+      messages: [{ ...reminder, id }],
+      nextBefore: null,
+    });
+    const { notify } = mount(away);
+    act(() => {
+      for (let i = 0; i < 100; i++)
+        emit(created('step-' + i, { runId: 'ordinary-run' }));
+    });
+    expect(daemon.sessionMessages).not.toHaveBeenCalled();
+
+    act(() => emit(created(id, { runId: 'scheduled-run' })));
+    await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    expect(daemon.sessionMessages).toHaveBeenCalledTimes(1);
+  });
+
   it('announces a goal result once with its originating chat when another chat is open', async () => {
     const id = 'automation:watch:answer';
     const origin = 'chat:shopping';

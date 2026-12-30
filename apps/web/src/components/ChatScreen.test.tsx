@@ -1215,6 +1215,33 @@ describe('MessageList', () => {
     expect(screen.getByText('Compare vendors')).toBeVisible();
   });
 
+  it('starts a day at a receipt and jumps to its first message', () => {
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    const today = noon.getTime();
+    const yesterday = noon.setDate(noon.getDate() - 1);
+    render(
+      <MessageList
+        agent={agent}
+        sending={false}
+        scrollerRef={{ current: null }}
+        items={[
+          { kind: 'message', key: 'a', message: { ...messages[0], created_at_ms: yesterday } },
+          { kind: 'receipts', key: 'r', runId: 'read', createdAtMs: today, receipts: [] },
+          { kind: 'message', key: 'b', message: { ...messages[1], created_at_ms: today + 1 } },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('separator')).toHaveTextContent('Today');
+    const rail = screen.getByRole('navigation', { name: 'Jump to a day' });
+    expect(within(rail).getAllByRole('button')).toHaveLength(2);
+    const target = screen.getByRole('heading', { name: 'Heading' }).closest('.studio-message-anchor')!;
+    const jump = vi.fn();
+    target.scrollIntoView = jump;
+    fireEvent.click(within(rail).getByRole('button', { name: 'Today' }));
+    expect(jump).toHaveBeenCalledWith({ block: 'center' });
+  });
+
   it('retains the conversation label and message timestamps', () => {
     const scrollerRef = { current: null };
     render(

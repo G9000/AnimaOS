@@ -156,7 +156,6 @@ dependencies = [
  "anima-memory-store-sqlite",
  "anima-model-adapters",
  "anima-process",
- "anima-schedule",
  "anima-service-adapters",
  "anima-steward",
  "anima-swarm",
@@ -180,7 +179,6 @@ dependencies = [
  "meval",
  "png",
  "process-wrap",
- "rawzip",
  "regex",
  "reqwest 0.12.28",
  "rfd",
@@ -255,8 +253,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
- "tempfile",
- "win-custody",
  "windows 0.62.2",
 ]
 
@@ -426,7 +422,6 @@ name = "anima-swarm"
 version = "0.1.0"
 dependencies = [
  "anima-core",
- "anima-memory",
  "futures",
  "serde",
  "tokio",

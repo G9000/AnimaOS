@@ -455,6 +455,7 @@ impl ConnectorManager {
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn worker_count(&self) -> usize {
         self.workers.lock().await.len()
     }

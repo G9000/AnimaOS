@@ -408,6 +408,7 @@ pub(crate) trait HistoryStore: Send + Sync {
 
     /// Visible messages of these agents in which every query word appears as
     /// a word prefix, newest first.
+    #[cfg(test)]
     async fn search_messages(
         &self,
         agent_ids: &[String],
@@ -417,7 +418,7 @@ pub(crate) trait HistoryStore: Send + Sync {
 
     /// The newest visible matching message per (agent, session) of these
     /// agents, newest session first, at most `limit` sessions (Controller
-    /// ruling, M2 pre-flight audit): unlike [`Self::search_messages`], the
+    /// ruling, M2 pre-flight audit). The
     /// session limit is applied after grouping, so a session whose only
     /// match is older than another session's flood of matches is still
     /// returned.

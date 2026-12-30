@@ -423,45 +423,77 @@ function ActionReceiptCard({
   );
 }
 
-function dayLabel(ms: number, now = new Date()): string {
-  const day = new Date(ms);
-  const startOf = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diff = Math.round((startOf(now) - startOf(day)) / 86_400_000);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Yesterday';
-  return day.toLocaleDateString([], {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-  });
+const shortDay = { weekday: 'short', day: 'numeric', month: 'short' } as const;
+const dateWithinYear = new Intl.DateTimeFormat([], shortDay);
+const dateWithYear = new Intl.DateTimeFormat([], {
+  ...shortDay,
+  year: 'numeric',
+});
+const weekday = new Intl.DateTimeFormat([], { weekday: 'short' });
+const month = new Intl.DateTimeFormat([], { month: 'short' });
+
+function midnight(date: Date) {
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+  ).getTime();
 }
 
-/** Short names for the day rail: Today, a weekday this week, then "Last wk"
- *  and months. */
-function railLabel(ms: number, now = new Date()): string {
-  const day = new Date(ms);
-  const startOf = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diff = Math.round((startOf(now) - startOf(day)) / 86_400_000);
-  if (diff === 0) return 'Today';
-  if (diff < 7) return day.toLocaleDateString([], { weekday: 'short' });
-  if (diff < 14) return 'Last wk';
-  return day.toLocaleDateString([], { month: 'short' });
-}
-
-/** The main chat runs for days: a divider marks where each new day starts. */
-function dayDividers(transcript: readonly TranscriptItem[]): (string | null)[] {
-  let previous: string | null = null;
-  return transcript.map((item) => {
+function transcriptDays(
+  transcript: readonly TranscriptItem[],
+  anchors: string[][],
+) {
+  const now = new Date();
+  const today = midnight(now);
+  const days: (string | null)[] = [];
+  const dayKeys: (string | null)[] = [];
+  const dayStops: { key: string; label: string; id: string }[] = [];
+  const dates = new Map<string, { divider: string; rail: string }>();
+  let newestDay: string | null = null;
+  for (const [index, item] of transcript.entries()) {
     const ms = itemTime(item);
-    if (ms === null) return null;
-    const day = new Date(ms).toDateString();
-    const changed = previous !== null && day !== previous;
-    previous = day;
-    return changed ? dayLabel(ms) : null;
-  });
+    if (ms === null) {
+      days.push(null);
+      dayKeys.push(null);
+      continue;
+    }
+    const day = new Date(ms);
+    const key = day.toDateString();
+    let labels = dates.get(key);
+    if (!labels) {
+      const diff = Math.round((today - midnight(day)) / 86_400_000);
+      const date =
+        day.getFullYear() === now.getFullYear() ? dateWithinYear : dateWithYear;
+      labels = Number.isNaN(diff)
+        ? { divider: key, rail: key }
+        : {
+            divider:
+              diff === 0
+                ? 'Today'
+                : diff === 1
+                  ? 'Yesterday'
+                  : date.format(day),
+            rail:
+              diff === 0
+                ? 'Today'
+                : diff < 7
+                  ? weekday.format(day)
+                  : diff < 14
+                    ? 'Last wk'
+                    : month.format(day),
+          };
+      dates.set(key, labels);
+    }
+    dayKeys.push(key);
+    days.push(newestDay !== null && key !== newestDay ? labels.divider : null);
+    newestDay = key;
+    // A dated receipt can start a day but has no message to jump to.
+    const id = anchors[index]?.[0];
+    if (id && key !== dayStops.at(-1)?.key)
+      dayStops.push({ key, label: labels.rail, id });
+  }
+  return { days, dayKeys, dates, dayStops, newestDay };
 }
 
 /** Memoized on its item: history items keep their identity while a run
@@ -811,52 +843,32 @@ export const MessageList = memo(function MessageList({
     () => transcript.some((item) => item.kind === 'learning-review'),
     [transcript],
   );
-  const days = useMemo(() => dayDividers(transcript), [transcript]);
-  const dayKeys = useMemo(
-    () =>
-      transcript.map((item) => {
-        const ms = itemTime(item);
-        return ms === null ? null : new Date(ms).toDateString();
-      }),
-    [transcript],
+  const { days, dayKeys, dates, dayStops, newestDay } = useMemo(
+    () => transcriptDays(transcript, anchorsByItem),
+    [transcript, anchorsByItem],
   );
-  const dayNames = useMemo(() => {
-    const names = new Map<string, string>();
-    transcript.forEach((item, index) => {
-      const key = dayKeys[index];
-      const ms = itemTime(item);
-      if (key && ms !== null && !names.has(key)) names.set(key, dayLabel(ms));
-    });
-    return names;
-  }, [transcript, dayKeys]);
   // The day at the top of the screen follows the scroll; before any scroll it
   // is the newest day, since the chat opens at the bottom.
   const [topDay, setTopDay] = useState<string | null>(null);
-  const newestDay = useMemo(() => {
-    for (let index = dayKeys.length - 1; index >= 0; index--) {
-      const key = dayKeys[index];
-      if (key) return key;
-    }
-    return null;
-  }, [dayKeys]);
   const currentDay =
-    topDay !== null && dayNames.has(topDay) ? topDay : newestDay;
+    topDay !== null && dates.has(topDay) ? topDay : newestDay;
   const trackFrame = useRef<number | null>(null);
+  const showDayRail = dayStops.length > 1;
   const trackTopDay = useCallback(() => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
-    const top = scroller.getBoundingClientRect().top;
     let found: string | null = null;
-    for (const element of scroller.querySelectorAll<HTMLElement>(
-      '[data-day]',
-    )) {
-      if (element.getBoundingClientRect().bottom > top + 4) {
-        found = element.dataset.day ?? null;
-        break;
+    if (showDayRail) {
+      const top = scroller.getBoundingClientRect().top;
+      for (const element of scroller.querySelectorAll<HTMLElement>('[data-day]')) {
+        if (element.getBoundingClientRect().bottom > top + 4) {
+          found = element.dataset.day ?? null;
+          break;
+        }
       }
     }
     setTopDay(found);
-  }, [scrollerRef]);
+  }, [scrollerRef, showDayRail]);
   const scheduleTrackTopDay = useCallback(() => {
     if (typeof requestAnimationFrame !== 'function') {
       trackTopDay();
@@ -874,21 +886,6 @@ export const MessageList = memo(function MessageList({
     },
     [],
   );
-  /** Where each loaded day begins, for the rail beside the transcript. */
-  const dayStops = useMemo(() => {
-    const stops: { key: string; label: string; id: string }[] = [];
-    let previous: string | null = null;
-    transcript.forEach((item, index) => {
-      const ms = itemTime(item);
-      const id = anchorsByItem[index]?.[0];
-      if (ms === null || !id) return;
-      const day = new Date(ms).toDateString();
-      if (day === previous) return;
-      previous = day;
-      stops.push({ key: day, label: railLabel(ms), id });
-    });
-    return stops;
-  }, [transcript, anchorsByItem]);
   const jumpToMessage = useCallback((id: string) => {
     atBottom.current = false;
     setAwayFromBottom(true);
@@ -1013,7 +1010,7 @@ export const MessageList = memo(function MessageList({
   return (
     <ConversationMarkdown diagrams={diagrams}>
       <div className="studio-conversation-body">
-        {dayStops.length > 1 && (
+        {showDayRail && (
           <nav className="day-rail" aria-label="Jump to a day">
             {dayStops.map((stop) => (
               <button
@@ -1051,7 +1048,7 @@ export const MessageList = memo(function MessageList({
               element.scrollHeight - element.scrollTop - element.clientHeight <
               80;
             setAwayFromBottom(!atBottom.current);
-            scheduleTrackTopDay();
+            if (showDayRail) scheduleTrackTopDay();
             checkHistory(element);
           }}
         >

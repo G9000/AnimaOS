@@ -24,6 +24,7 @@ use crate::state::DaemonState;
 #[path = "context_tests.rs"]
 mod tests;
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProjectChangeReason {
     MissingWitness,
@@ -36,6 +37,7 @@ pub(crate) enum ProjectChangeReason {
     ProjectRevisionChanged,
     AccessUnavailable,
 }
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProjectContextChange {
     Unchanged,
@@ -302,6 +304,7 @@ pub(crate) fn validate_outcome_sources(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn context_change_summary(state: &DaemonState, run: &RunRecord) -> ProjectContextChange {
     use ProjectChangeReason as R;
     let current = match capture_run_witness(state, &run.agent_id, &run.session_id) {

@@ -674,100 +674,6 @@ fn router_with_services_and_logs(
     )
 }
 
-#[cfg(test)]
-pub(crate) fn router_with_all_services(
-    state: SharedDaemonState,
-    config: DaemonConfig,
-    run_limiter: Arc<Semaphore>,
-    agent_runs: AgentRunCoordinator,
-    connector_manager: ConnectorManager,
-    calendar: crate::connectors::gcalendar::CalendarManager,
-    mail: crate::connectors::mail::MailManager,
-    oauth_apps: crate::connectors::oauth_apps::OAuthAppService,
-    scheduler: SchedulerService,
-    jobs: crate::jobs::JobService,
-    history_owner: crate::history::HistoryWorkerOwner,
-    logs: Arc<crate::logs::LogBuffer>,
-    bind_is_loopback: bool,
-) -> Router {
-    let discord = crate::connectors::discord::DiscordManager::unconfigured(
-        Arc::clone(&state),
-        agent_runs.clone(),
-    );
-    router_with_all_services_and_discord(
-        state,
-        config,
-        run_limiter,
-        agent_runs,
-        connector_manager,
-        calendar,
-        mail,
-        oauth_apps,
-        scheduler,
-        jobs,
-        history_owner,
-        logs,
-        bind_is_loopback,
-        discord,
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn router_with_all_services_and_discord(
-    state: SharedDaemonState,
-    config: DaemonConfig,
-    run_limiter: Arc<Semaphore>,
-    agent_runs: AgentRunCoordinator,
-    connector_manager: ConnectorManager,
-    calendar: crate::connectors::gcalendar::CalendarManager,
-    mail: crate::connectors::mail::MailManager,
-    oauth_apps: crate::connectors::oauth_apps::OAuthAppService,
-    scheduler: SchedulerService,
-    jobs: crate::jobs::JobService,
-    history_owner: crate::history::HistoryWorkerOwner,
-    logs: Arc<crate::logs::LogBuffer>,
-    bind_is_loopback: bool,
-    discord: crate::connectors::discord::DiscordManager,
-) -> Router {
-    let drive = crate::connectors::drive::DriveManager::unconfigured(
-        &state,
-        agent_runs.control_plane_transactions(),
-        oauth_apps.clone(),
-    );
-    let microsoft_files = crate::connectors::microsoft_files::MicrosoftFileManager::unconfigured(
-        &state,
-        agent_runs.control_plane_transactions(),
-        oauth_apps.clone(),
-    );
-    let drain = crate::system::DrainController::new(
-        Arc::clone(&state),
-        agent_runs.clone(),
-        jobs.clone(),
-        scheduler.clone(),
-    );
-    router_with_all_integrations_for_owner_test(
-        state,
-        config,
-        run_limiter,
-        agent_runs,
-        connector_manager,
-        calendar,
-        mail,
-        oauth_apps,
-        scheduler,
-        jobs,
-        history_owner,
-        logs,
-        bind_is_loopback,
-        discord,
-        drive,
-        microsoft_files,
-        crate::voice::VoiceService::disabled(),
-        crate::speech::SpeechService::disabled(),
-        drain,
-    )
-}
-
 pub(crate) fn router_with_all_integrations(
     state: SharedDaemonState,
     config: DaemonConfig,
@@ -862,6 +768,7 @@ pub(crate) fn router_with_all_integrations_for_owner_test(
     )
 }
 
+#[cfg(test)]
 fn router_with_services_with_policies(
     state: SharedDaemonState,
     config: DaemonConfig,
@@ -883,44 +790,6 @@ fn router_with_services_with_policies(
         Arc::clone(&state),
         agent_runs.clone(),
     );
-    router_with_services_with_policies_and_discord(
-        state,
-        config,
-        run_limiter,
-        agent_runs,
-        connector_manager,
-        calendar,
-        mail,
-        oauth_apps,
-        scheduler,
-        jobs,
-        history_owner,
-        logs,
-        local_owner,
-        api_key,
-        discord,
-        supervisor,
-    )
-}
-
-fn router_with_services_with_policies_and_discord(
-    state: SharedDaemonState,
-    config: DaemonConfig,
-    run_limiter: Arc<Semaphore>,
-    agent_runs: AgentRunCoordinator,
-    connector_manager: ConnectorManager,
-    calendar: crate::connectors::gcalendar::CalendarManager,
-    mail: crate::connectors::mail::MailManager,
-    oauth_apps: crate::connectors::oauth_apps::OAuthAppService,
-    scheduler: SchedulerService,
-    jobs: crate::jobs::JobService,
-    history_owner: crate::history::HistoryWorkerOwner,
-    logs: Arc<crate::logs::LogBuffer>,
-    local_owner: self::http::LocalOwnerPolicy,
-    api_key: self::http::ApiKeyPolicy,
-    discord: crate::connectors::discord::DiscordManager,
-    supervisor: crate::system::SupervisorRelay,
-) -> Router {
     let drive = crate::connectors::drive::DriveManager::unconfigured(
         &state,
         agent_runs.control_plane_transactions(),

@@ -256,14 +256,6 @@ fn response(outcome: MemorySourceOutcome) -> Result<serde_json::Value, BridgeErr
 }
 
 impl DaemonEngineBridge {
-    pub(crate) async fn memory_source(
-        &self,
-        agent: &str,
-        request: MemorySourceRequest,
-    ) -> Result<serde_json::Value, BridgeError> {
-        let _work = self.track()?;
-        self.memory_source_reserved(agent, request).await
-    }
     pub(crate) async fn memory_source_reserved(
         &self,
         agent: &str,

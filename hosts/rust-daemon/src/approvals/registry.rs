@@ -348,15 +348,18 @@ impl ApprovalRegistry {
             .collect()
     }
 
-    pub(crate) fn pending_count_for_session(&self, agent_id: &str, session_id: &str) -> usize {
-        self.approvals
+    pub(crate) fn pending_counts_by_session(&self) -> HashMap<(&str, &str), usize> {
+        let mut counts = HashMap::new();
+        for approval in self
+            .approvals
             .values()
-            .filter(|approval| {
-                approval.is_pending()
-                    && approval.agent_id == agent_id
-                    && approval.session_id == session_id
-            })
-            .count()
+            .filter(|approval| approval.is_pending())
+        {
+            *counts
+                .entry((approval.agent_id.as_str(), approval.session_id.as_str()))
+                .or_default() += 1;
+        }
+        counts
     }
 
     /// Decided approvals the control plane still holds, newest first.
@@ -784,8 +787,9 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(ids, ["apr_a", "apr_b", "apr_c"]);
         assert_eq!(registry.pending_ids_for_run("run_1"), ["apr_a", "apr_b"]);
-        assert_eq!(registry.pending_count_for_session("agent-1", "chat:a"), 2);
-        assert_eq!(registry.pending_count_for_session("agent-2", "chat:a"), 0);
+        let counts = registry.pending_counts_by_session();
+        assert_eq!(counts.get(&("agent-1", "chat:a")), Some(&2));
+        assert!(!counts.contains_key(&("agent-2", "chat:a")));
         assert_eq!(registry.decided().len(), 1);
     }
 

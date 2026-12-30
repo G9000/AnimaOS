@@ -474,41 +474,11 @@
   padding: 0;
 }
 
-.settings-advanced > summary {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-ink);
-}
-
 .settings-field-note {
   margin: 6px 0 0;
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--color-ink-3);
-}
-
-.settings-advanced {
-  padding-top: 20px;
-  border-top: 1px solid rgb(var(--ink-rgb) / 0.07);
-}
-
-.settings-advanced > summary {
-  cursor: pointer;
-  list-style: none;
-}
-
-.settings-advanced > summary::after {
-  content: ' +';
-  color: var(--color-ink-3);
-}
-
-.settings-advanced[open] > summary::after {
-  content: ' –';
-}
-
-.settings-advanced[open] > summary {
-  margin-bottom: 12px;
 }
 
 /* The save bar stays in the flow until there is something to save, then
@@ -1238,9 +1208,6 @@
   order: 2;
 }
 
-@media (max-width: 767px) {
-}
-
 /* ── Main chat ── */
 
 .settings-window-page > .onboarding {
@@ -1699,139 +1666,6 @@
 .studio-message-anchor:empty {
   display: none;
 }
-.profile-avatar-controls {
-  flex: none;
-  width: 72px;
-}
-.profile-name-row,
-.profile-model-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.profile-model-value {
-  min-height: 38px;
-  padding: 8px 12px;
-  border: 1px solid rgb(var(--ink-rgb) / 0.08);
-  background: rgb(var(--ink-rgb) / 0.03);
-  font-size: 14px;
-}
-.profile-personality {
-  min-width: 0;
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
-.profile-personality legend {
-  padding: 0;
-}
-.profile-personality-options {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  background: rgb(var(--ink-rgb) / 0.04);
-}
-.profile-personality-options label {
-  position: relative;
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  cursor: pointer;
-}
-.profile-personality-options input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-}
-.profile-personality-options span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 32px;
-  width: 100%;
-  padding: 4px 8px;
-  text-align: center;
-  color: var(--color-ink-3);
-}
-.profile-personality-options input:checked + span {
-  background: rgb(var(--ink-rgb) / 0.14);
-  color: var(--ph-ink);
-}
-.profile-personality-options input:focus-visible + span {
-  outline: 2px solid var(--ph-focus);
-  outline-offset: -2px;
-}
-.profile-personality:disabled {
-  opacity: 0.5;
-}
-.profile-model-value {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  overflow-wrap: anywhere;
-}
-.profile-model-value a {
-  flex: none;
-  font-size: 13px;
-  color: var(--color-ink);
-}
-.profile-model-value a[aria-disabled='true'] {
-  opacity: 0.5;
-}
-.profile-prompt-editor {
-  border: 1px solid rgb(var(--ink-rgb) / 0.07);
-}
-.profile-prompt-editor summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 11px 14px;
-  cursor: pointer;
-  list-style: none;
-}
-.profile-prompt-editor strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 400;
-}
-.profile-prompt-editor small {
-  display: block;
-  margin-top: 2px;
-  font-size: 13px;
-  color: var(--color-ink-3);
-}
-.profile-edit-label {
-  padding: 6px 11px;
-  border: 1px solid rgb(var(--ink-rgb) / 0.12);
-  font-size: 13px;
-}
-.profile-prompt-editor textarea {
-  display: block;
-  width: calc(100% - 28px);
-  margin: 0 14px 14px;
-}
-@media (max-width: 600px) {
-  .profile-name-row,
-  .profile-model-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .profile-personality-options {
-    flex-direction: column;
-  }
-}
-
-.settings-advanced > summary {
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--color-ink);
-}
-
 /* ── Command menu ──
  * Grouped under mono headings; the chosen row is the live item. */
 
@@ -2032,76 +1866,6 @@
   cursor: not-allowed;
 }
 
-.settings-item-select {
-  flex: none;
-  max-width: 200px;
-  height: 30px;
-  padding: 0 28px 0 10px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--control-radius);
-  background: var(--control-fill) var(--control-chevron) no-repeat right 9px
-    center;
-  appearance: none;
-  font-size: 13px;
-  color: var(--color-ink);
-  cursor: pointer;
-}
-.settings-preference-value {
-  flex: none;
-  border: 1px solid var(--control-line);
-  border-radius: var(--control-radius);
-  padding: 3px 7px;
-  color: var(--control-muted);
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
-}
-
-.profile-avatar-controls {
-  width: 56px;
-}
-
-.profile-name-row {
-  gap: 12px;
-}
-.settings-helper-bio {
-  display: grid;
-  gap: 4px;
-  grid-column: 1 / -1;
-  margin-top: 10px;
-}
-
-/* Profile · personality is a segmented control on its row */
-fieldset.profile-personality {
-  margin: 0;
-  border: 0;
-}
-
-.settings-list > fieldset.profile-personality {
-  border-top: 1px solid rgb(var(--ink-rgb) / 0.1);
-}
-
-fieldset.profile-personality .profile-personality-options {
-  flex: none;
-  width: auto;
-  padding: 2px;
-  border: 1px solid rgb(var(--ink-rgb) / 0.14);
-  border-radius: var(--panel-radius);
-  background: none;
-}
-
-fieldset.profile-personality .profile-personality-options span {
-  min-height: 24px;
-  padding: 0 10px;
-  border-radius: var(--control-radius);
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-fieldset.profile-personality .profile-personality-options input:checked + span {
-  background: rgb(var(--color-accent-rgb) / 0.15);
-  color: var(--color-ink);
-}
-
 /* Advanced rows that open */
 details.settings-item {
   display: block;
@@ -2124,14 +1888,6 @@ details.settings-item > summary::-webkit-details-marker {
 
 details.settings-item > :not(summary) {
   margin: 0 14px 14px;
-}
-
-.profile-prompt-editor {
-  border: 0;
-}
-
-.profile-prompt-editor textarea {
-  width: calc(100% - 28px);
 }
 
 .settings-window .settings-form {
@@ -2425,27 +2181,6 @@ details.settings-item > :not(summary) {
   padding: 22px 32px 32px;
 }
 
-.work-status {
-  grid-column: 1;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--color-ink-3);
-}
-
-.work-status[data-status='in-progress'] {
-  color: var(--ph-link);
-}
-
-.work-status[data-status='pending'] {
-  color: var(--ph-warning);
-}
-
-.work-status[data-status='completed'] {
-  color: var(--ph-success);
-}
-
 .files-search input {
   width: 100%;
   height: var(--control-height);
@@ -2638,22 +2373,6 @@ details.settings-item > :not(summary) {
   font-size: 12px;
   line-height: 1.5;
   color: var(--color-ink-3);
-}
-
-.settings-window .system-card-warn {
-  border-color: color-mix(in srgb, var(--ph-warning) 50%, transparent);
-}
-
-.settings-window .system-card-warn .system-card-summary {
-  color: var(--ph-warning);
-}
-
-.settings-window .system-card-bad {
-  border-color: color-mix(in srgb, var(--ph-error) 50%, transparent);
-}
-
-.settings-window .system-card-bad .system-card-summary {
-  color: var(--ph-error);
 }
 
 /* ── Runtime and Logs, as the frames draw them ── */
@@ -3292,90 +3011,6 @@ details.settings-item > :not(summary) {
   background: var(--color-abyss);
   color: var(--color-ink);
 }
-.connections-chat-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  border-top: 1px solid rgb(var(--ink-rgb) / 0.12);
-}
-.connections-chat-list > * {
-  border: 0;
-  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.12);
-  border-radius: 0;
-  padding: 10px 12px;
-}
-.connections-app-row {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  min-height: 46px;
-}
-.connections-app-row > div {
-  flex: 1;
-  min-width: 0;
-}
-.connections-app-row strong {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-ink);
-}
-.connections-app-row p {
-  margin: 3px 0 0;
-  font-size: 12px;
-  color: var(--color-ink-3);
-}
-.connections-app-row button,
-.connections-back {
-  flex: none;
-  border: 1px solid rgb(var(--ink-rgb) / 0.14);
-  border-radius: var(--control-radius);
-  padding: 5px 10px;
-  color: var(--color-ink-2);
-  font-size: 12px;
-}
-.connections-app-row button:hover,
-.connections-back:hover {
-  border-color: var(--color-accent);
-  color: var(--color-ink);
-}
-
-.connections-app-row button:disabled {
-  border-color: rgb(var(--ink-rgb) / 0.1);
-  color: rgb(var(--ink-rgb) / 0.3);
-  cursor: not-allowed;
-}
-
-.connections-app-row.is-unavailable > div > p {
-  color: rgb(var(--ink-rgb) / 0.35);
-}
-
-/* Services and chat apps are tiles in a grid: icon, name, where it stands,
- * what it does. A click anywhere on a service tile opens its settings in a
- * drawer on the right, so the grid never moves. */
-.connections-chat-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 12px;
-  border-top: 0;
-}
-.connections-chat-list > * {
-  border: 1px solid rgb(var(--ink-rgb) / 0.12);
-  border-radius: var(--control-radius);
-  padding: 16px;
-  background: rgb(var(--ink-rgb) / 0.035);
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease;
-}
-.connections-chat-list > .connections-wide {
-  grid-column: 1 / -1;
-}
-/* The whole card answers the pointer, not just its icon. */
-.connections-row:hover,
-.connections-app-row:not(.is-unavailable):hover {
-  border-color: rgb(var(--ink-rgb) / 0.24);
-  background: rgb(var(--ink-rgb) / 0.09);
-}
 .connections-row-status {
   grid-area: status;
   display: inline-flex;
@@ -3401,9 +3036,6 @@ details.settings-item > :not(summary) {
 .connections-row-status[data-tone='attention']::before {
   border-color: var(--color-danger);
   background: var(--color-danger);
-}
-.connections-app-row {
-  gap: 12px;
 }
 @keyframes connections-drawer-in {
   from {
@@ -3939,27 +3571,6 @@ details.settings-item > :not(summary) {
   padding-top: 12px;
   border-top: 1px solid rgb(var(--ink-rgb) / 0.1);
 }
-.connections-telegram-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: 900px;
-}
-.connections-telegram-detail header h2 {
-  margin: 0;
-  color: var(--color-ink);
-  font-size: 22px;
-  font-weight: 500;
-}
-.connections-telegram-detail header p {
-  margin: 5px 0 0;
-  color: var(--color-ink-3);
-  font-size: 13px;
-}
-.connections-telegram-detail .connections-card {
-  padding: 0;
-}
-
 .settings-danger-confirm {
   display: flex;
   align-items: flex-start;
@@ -3995,17 +3606,6 @@ details.settings-item > :not(summary) {
   color: var(--color-danger);
 }
 
-.orb-style-open-row {
-  text-align: left;
-}
-.orb-style-row-dot {
-  display: block;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  box-shadow: 0 0 12px var(--color-accent);
-}
 .orb-style-backdrop[open] {
   position: fixed;
   inset: 0;

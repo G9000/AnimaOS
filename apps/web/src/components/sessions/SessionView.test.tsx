@@ -1705,6 +1705,42 @@ describe('SessionView', () => {
 });
 
 describe('image backend compatibility', () => {
+  it('keeps image history in flight during text deltas and refreshes on image work', async () => {
+    const live = emptyLiveRun(runFixture('live', { status: 'running' }));
+    const view = renderView({ session: sessionFixture('chat:1'), runs: [live] });
+    await act(async () => {});
+    const first = vi.mocked(daemon.images.list).mock.calls[0][2]?.signal;
+    for (let i = 1; i <= 3; i++) {
+      const steps = [{ stepId: 'step', text: 'a'.repeat(i), textOffset: 0 }];
+      view.rerender({ runs: [{ ...live, steps }] });
+      await act(async () => {});
+    }
+    expect(daemon.capabilities).toHaveBeenCalledTimes(1);
+    expect(daemon.images.list).toHaveBeenCalledTimes(1);
+    expect(first?.aborted).toBe(false);
+    const image = {
+      stepId: 'step',
+      toolCallId: 'draw',
+      name: 'generate_image',
+      status: 'running' as const,
+      argumentsPreview: '',
+      argumentsTruncated: false,
+      resultPreview: null,
+      durationMs: null,
+      truncated: false,
+    };
+    view.rerender({ runs: [{ ...live, tools: [image] }] });
+    await act(async () => {});
+    expect(first?.aborted).toBe(true);
+    expect(daemon.images.list).toHaveBeenCalledTimes(2);
+    view.rerender({ runs: [{ ...live, tools: [{ ...image, status: 'success' }] }] });
+    await act(async () => {});
+    expect(daemon.images.list).toHaveBeenCalledTimes(3);
+    view.rerender({ contextRefreshKey: 'resync', runs: [{ ...live, tools: [{ ...image, status: 'success' }] }] });
+    await act(async () => {});
+    expect(daemon.images.list).toHaveBeenCalledTimes(4);
+  });
+
   it('keeps an unused old-backend chat quiet without requesting the missing image endpoint', async () => {
     vi.mocked(daemon.capabilities).mockResolvedValue(
       capabilityInventory(false),

@@ -341,6 +341,24 @@ describe('useCompanionSessions', () => {
     },
   );
 
+  it('keeps the current results navigable during a background refresh', async () => {
+    const server = pagedDaemon([sessionFixture('chat:a')]);
+    const { result } = renderHook(() =>
+      useCompanionSessions('agent-main', { archived: false, query: '' }),
+    );
+    await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+
+    server.hold();
+    server.setOrder([sessionFixture('chat:b')]);
+    act(() => {
+      void result.current.refresh();
+    });
+    expect(result.current.loading).toBe(false);
+    expect(ids(result.current.sessions)).toEqual(['chat:a']);
+    await server.releaseAll();
+    expect(ids(result.current.sessions)).toEqual(['chat:b']);
+  });
+
   it('keeps the previous list, loading, until the first page of a new filter lands', async () => {
     const server = pagedDaemon((options) =>
       options.archived

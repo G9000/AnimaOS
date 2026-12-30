@@ -164,14 +164,13 @@ pub(crate) struct DriveOAuthConfig {
     pub(crate) client_id: String,
     client_secret: Zeroizing<String>,
     pub(crate) redirect_uri: String,
-    pub(crate) revision: u64,
 }
 impl DriveOAuthConfig {
+    #[cfg(test)]
     pub(crate) fn new(
         client_id: String,
         client_secret: Zeroizing<String>,
         redirect_uri: String,
-        revision: u64,
     ) -> Result<Self, DriveError> {
         let redirect = reqwest::Url::parse(&redirect_uri).map_err(|_| DriveError::InvalidInput)?;
         if client_id.is_empty()
@@ -193,7 +192,6 @@ impl DriveOAuthConfig {
             client_id,
             client_secret,
             redirect_uri,
-            revision,
         })
     }
     pub(crate) fn from_resolved(resolved: &ResolvedOAuthApp) -> Self {
@@ -201,7 +199,6 @@ impl DriveOAuthConfig {
             client_id: resolved.credentials().client_id().into(),
             client_secret: Zeroizing::new(resolved.credentials().client_secret().into()),
             redirect_uri: resolved.callback_uri("/api/connectors/gdrive/callback"),
-            revision: resolved.revision(),
         }
     }
     pub(crate) fn client_secret(&self) -> &str {

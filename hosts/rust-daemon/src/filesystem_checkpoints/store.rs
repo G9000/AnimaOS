@@ -280,55 +280,6 @@ impl CheckpointStore {
         )?;
         Ok(session)
     }
-    /// Inspect only an existing partition. Immutable evidence reads must never
-    /// provision storage, create a capture lock, or repair partial metadata.
-    pub(super) fn read_session(&self) -> Result<Session, CaptureError> {
-        self.validate_config()?;
-        let workspace = HeldRoot::open(&self.config.workspace_root)?;
-        if workspace.identity()? != self.config.scope.root_identity_digest {
-            return Err(CaptureError::InvalidScope);
-        }
-        let store = HeldRoot::open(&self.config.store_root)?;
-        provision::verify_private_root(&self.config.store_root, &store, false)?;
-        let workspace_path = self
-            .config
-            .workspace_root
-            .canonicalize()
-            .map_err(io_error)?;
-        let store_path = self.config.store_root.canonicalize().map_err(io_error)?;
-        if store_path.starts_with(&workspace_path)
-            || workspace_path.starts_with(&store_path)
-            || store.identity()? == workspace.identity()?
-        {
-            return Err(CaptureError::InvalidScope);
-        }
-        match store.directory.symlink_metadata("capture.lock") {
-            Ok(_) => return Err(CaptureError::RecoveryRequired),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(io_error(error)),
-        }
-        let scopes = open_child(&store.directory, "scopes")?;
-        let partition = open_child(&scopes, &checkpoint_scope_digest(&self.config.scope))?;
-        let lock_directory = store.directory.try_clone().map_err(io_error)?;
-        let mut count = 200_000;
-        let mut bytes = 0;
-        inventory(
-            &store.directory,
-            0,
-            &mut count,
-            &mut bytes,
-            self.config.policy.limits.store_bytes,
-        )?;
-        Ok(Session {
-            workspace,
-            store,
-            partition,
-            _parents: vec![scopes],
-            lock_directory,
-            lock: None,
-            lock_identity: (0, 0),
-        })
-    }
     pub(super) fn selections(
         &self,
         directory: &Dir,
@@ -563,6 +514,7 @@ impl CheckpointStore {
         }
         Ok(bytes)
     }
+    #[cfg(test)]
     pub(super) fn capture(
         &mut self,
         selection: CaptureSelection,
@@ -697,6 +649,7 @@ impl CheckpointStore {
         .map_err(|_| CaptureError::RecoveryRequired)?;
         Ok(record)
     }
+    #[cfg(test)]
     pub(super) fn list(&self) -> Result<Vec<CaptureSummary>, CaptureError> {
         let session = self.session()?;
         Ok(self
@@ -712,6 +665,7 @@ impl CheckpointStore {
             })
             .collect())
     }
+    #[cfg(test)]
     pub(super) fn get(&self, id: &str) -> Result<CaptureRecord, CaptureError> {
         if !digest_valid(id) {
             return Err(CaptureError::Unavailable);
@@ -722,6 +676,7 @@ impl CheckpointStore {
             .find(|record| record.checkpoint_id == id)
             .ok_or(CaptureError::Unavailable)
     }
+    #[cfg(test)]
     pub(super) fn diff(&self, id: &str) -> Result<Vec<CaptureDiff>, CaptureError> {
         let session = self.session()?;
         let record = self
@@ -790,6 +745,7 @@ impl CheckpointStore {
         diff.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(diff)
     }
+    #[cfg(test)]
     pub(super) fn read_content(&self, id: &str, path: &str) -> Result<Vec<u8>, CaptureError> {
         let session = self.session()?;
         let record = self

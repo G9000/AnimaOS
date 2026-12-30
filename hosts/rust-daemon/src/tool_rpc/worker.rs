@@ -143,6 +143,7 @@ impl Drop for CallerDrop {
 }
 
 impl WorkerRuntime {
+    #[cfg(test)]
     pub(super) fn new() -> Self {
         Self::with_capacity(1)
     }
@@ -162,12 +163,14 @@ impl WorkerRuntime {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn available_slots(&self) -> usize {
         self.state.slots.available_permits()
     }
 
     /// There is deliberately no PATH lookup or permissive physical fallback.
     /// The injected backend owns actual process-tree custody.
+    #[cfg(test)]
     pub(super) async fn run(
         &self,
         config: WorkerConfig,

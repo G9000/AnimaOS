@@ -120,7 +120,7 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(.work-status, .usage-table thead th, .tools-status, .tools-group header > span, .oauth-label, .settings-model-route label) {
+  :is(.usage-table thead th, .tools-status, .tools-group header > span, .oauth-label) {
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 400;
@@ -419,9 +419,6 @@
   color: var(--friendly-muted);
 }
 
-:root .scenic-shell.friendly-shell .settings-window .work-status {
-  font-weight: 500;
-}
 
 :root .scenic-shell.friendly-shell .settings-window .system-header {
   justify-content: space-between;
@@ -623,7 +620,7 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(p, .sk-row-desc, .settings-item-desc, .settings-window-subtitle) {
+  :is(p, .sk-row-desc) {
   text-wrap: pretty;
 }
 
@@ -704,12 +701,6 @@
   padding: 0;
 }
 
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-status[data-status='cancelled'] {
-  color: var(--friendly-muted);
-}
 
 /* ── Connections: OAuth setup ──
  * The two provider apps are halves of the opened panel, split by a
@@ -782,26 +773,6 @@
 }
 
 /* Task status: running reads as ink, waiting as amber, done as mint. */
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-status[data-status='in-progress'] {
-  color: var(--friendly-ink);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-status[data-status='pending'] {
-  color: var(--color-amber);
-}
-
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .work-status[data-status='completed'] {
-  color: var(--color-mint);
-}
 
 /* A connected service is a good state, not a pink one. */
 :root

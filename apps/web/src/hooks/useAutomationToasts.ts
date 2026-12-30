@@ -36,7 +36,7 @@ export interface AutomationToastsOptions {
  * Toasts for what automations say in the main chat while the owner is not
  * looking at the bottom of it. The companion's event stream (the one stream
  * every view shares) announces each message of every session with
- * `message.created`; one in the main chat is read, and an `automation` or
+ * `message.created`. For possible side posts we read the message. An `automation` or
  * `automationNote` message becomes a toast unless the owner is already
  * looking at it. Only messages that arrive live are announced: a page that
  * loads later shows them in the chat itself.
@@ -124,7 +124,9 @@ export function useAutomationToasts({
         enabled: on,
       } = latestRef.current;
       if (!on || event.agentId !== agent || !event.sessionId) return;
-      if (event.sessionId !== session && !event.messageId.startsWith('automation:')) return;
+      // Ordinary run commits aren't automation posts. Older streams may omit runId.
+      if ((event.runId || event.sessionId !== session) && !event.messageId.startsWith('automation:'))
+        return;
       announce(event.agentId, event.sessionId, event.messageId);
     },
     [announce, latestRef],

@@ -176,23 +176,6 @@ impl DaemonState {
         )
     }
 
-    /// Rebuild history while retaining the admitted tool and attachment scope.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn build_run_runtime_with_bindings(
-        &self,
-        agent_id: &str,
-        room_id: &str,
-        input: &Content,
-        config: Option<&AgentConfig>,
-        files: &RenderedAgentFiles,
-        tools: ToolExecutionContext,
-        adapter: Arc<dyn anima_core::ModelAdapter>,
-    ) -> Option<RunBuild> {
-        self.build_run_runtime_with_bindings_and_project(
-            agent_id, room_id, input, config, files, tools, adapter, None,
-        )
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn build_run_runtime_with_bindings_and_project(
         &self,

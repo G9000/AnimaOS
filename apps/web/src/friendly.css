@@ -1,9 +1,6 @@
 .friendly-shell {
   --friendly-canvas: var(--ph-canvas);
-  --friendly-sunken: var(--ph-field);
   --friendly-surface: var(--ph-canvas);
-  --friendly-card: var(--ph-panel);
-  --friendly-raised: var(--ph-raised);
   --friendly-border: var(--ph-line);
   --friendly-ink: var(--ph-ink);
   --friendly-muted: var(--ph-muted);

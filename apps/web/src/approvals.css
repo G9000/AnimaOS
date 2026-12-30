@@ -437,22 +437,6 @@ textarea.approval-card-input {
 .approvals-cards .approval-card {
   max-width: 100%;
 }
-.approvals-policy {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: var(--color-ink-3);
-  font-size: 13px;
-}
-.approvals-policy select {
-  border: 1px solid var(--color-line);
-  border-radius: var(--control-radius);
-  padding: 4px 8px;
-  background: var(--color-panel);
-  color: var(--color-ink);
-  font-size: 13px;
-}
 .approvals-error {
   color: var(--color-danger);
   font-size: 13px;

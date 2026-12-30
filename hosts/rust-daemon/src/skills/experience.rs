@@ -88,6 +88,7 @@ impl SkillService {
         .await
     }
 
+    #[cfg(test)]
     pub(crate) async fn settle_uses(
         &self,
         agent: &str,

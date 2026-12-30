@@ -143,11 +143,6 @@ impl<'a> ProjectedCosts<'a> {
         }
         Self { inner, pruned }
     }
-
-    /// Messages whose cost is their omission marker.
-    pub(crate) fn pruned(&self) -> usize {
-        self.pruned.len()
-    }
 }
 
 impl ContextTokenEstimator for ProjectedCosts<'_> {

@@ -207,6 +207,7 @@ impl JobService {
             .ok_or(JobError::NotFound)
     }
 
+    #[cfg(test)]
     pub(crate) async fn create(
         &self,
         agent_id: &str,
@@ -218,6 +219,7 @@ impl JobService {
             .await
     }
 
+    #[cfg(test)]
     pub(crate) async fn create_with_controls(
         &self,
         agent_id: &str,
@@ -444,6 +446,7 @@ impl JobService {
         .await
     }
 
+    #[cfg(test)]
     pub(crate) async fn review_output(
         &self,
         agent_id: &str,

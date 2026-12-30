@@ -91,6 +91,7 @@ pub(crate) struct MicrosoftSelectedRead {
     pub(crate) metadata: MicrosoftFileMetadata,
     pub(crate) bytes: Option<Vec<u8>>,
     pub(crate) status: String,
+    #[cfg(test)]
     pub(crate) generation: String,
     pub(crate) selection_revision: u64,
 }
@@ -936,6 +937,7 @@ impl MicrosoftFileManager {
         });
         Ok(metadata)
     }
+    #[cfg(test)]
     pub(crate) async fn verify_selected(
         &self,
         agent: &str,
@@ -1170,6 +1172,7 @@ impl MicrosoftFileManager {
             metadata,
             bytes,
             status: status.into(),
+            #[cfg(test)]
             generation: record.generation,
             selection_revision: record.selection_revision,
         })

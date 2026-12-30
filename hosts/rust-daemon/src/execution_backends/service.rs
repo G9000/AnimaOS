@@ -318,6 +318,7 @@ impl ExecutionService {
         )
         .await
     }
+    #[cfg(test)]
     pub(crate) async fn execute_scoped(
         &self,
         request: ExecutionRequest,

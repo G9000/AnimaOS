@@ -373,6 +373,48 @@ function SessionHeader({
   );
 }
 
+function imageTool(name: unknown) {
+  return name === 'generate_image' || name === 'edit_image';
+}
+
+function imageActivity(
+  runs: readonly LiveRun[],
+  agentId: string | null,
+  sessionId: string | null,
+) {
+  const changes: unknown[] = [];
+  for (const { run, tools } of runs) {
+    if (run.agentId !== agentId || run.sessionId !== sessionId) continue;
+    const before = changes.length;
+    for (const name of run.toolsStarted)
+      if (imageTool(name)) changes.push(name);
+    for (const tool of tools)
+      if (imageTool(tool.name))
+        changes.push([tool.stepId, tool.toolCallId, tool.status]);
+    for (const receipt of run.actionReceipts ?? [])
+      if (imageTool(receipt.name))
+        changes.push([receipt.toolCallId, receipt.status]);
+    if (changes.length > before) changes.push([run.id, run.status]);
+  }
+  return changes.length ? JSON.stringify(changes) : '';
+}
+
+function browserRunId(runs: readonly LiveRun[]) {
+  let active;
+  let latest;
+  for (const { run } of runs) {
+    if (isActiveRun(run)) {
+      if (!active || run.createdAtMs > active.createdAtMs) active = run;
+    } else if (
+      run.status !== 'queued' &&
+      (!latest || run.createdAtMs > latest.createdAtMs)
+    ) {
+      latest = run;
+    }
+  }
+  return (active ?? latest)?.id ?? null;
+}
+
 const EMPTY_PENDING: readonly PendingBubble[] = [];
 const EMPTY_RUNS: readonly LiveRun[] = [];
 // One element, so a render of the view keeps the message list's props.
@@ -489,24 +531,16 @@ export function SessionView({
     );
     return () => cancelAnimationFrame(frame);
   }, [imageDraftFocus]);
-  const imageRefresh = useMemo(
-    () => ({ messages, runs, contextRefreshKey }),
-    [messages, runs, contextRefreshKey],
+  // Text deltas replace the runs array without changing image history.
+  const imageKey = useMemo(
+    () => imageActivity(runs, saveAgentId, sessionId),
+    [runs, saveAgentId, sessionId],
   );
-  const knownImageWork = useMemo(() => {
-    const imageTool = (name: unknown) =>
-      name === 'generate_image' || name === 'edit_image';
-    if (
-      runs.some(
-        ({ run, tools }) =>
-          run.agentId === session?.agentId &&
-          run.sessionId === sessionId &&
-          (run.toolsStarted.some(imageTool) ||
-            run.actionReceipts?.some((receipt) => imageTool(receipt.name)) ||
-            tools.some((tool) => imageTool(tool.name))),
-      )
-    )
-      return true;
+  const imageRefresh = useMemo(
+    () => ({ messages, imageKey, contextRefreshKey }),
+    [messages, imageKey, contextRefreshKey],
+  );
+  const savedImageWork = useMemo(() => {
     const imageCalls = new Set(
       messages.flatMap((message) => {
         const calls =
@@ -535,7 +569,7 @@ export function SessionView({
         typeof message.content.metadata?.toolCallId === 'string' &&
         imageCalls.has(message.content.metadata.toolCallId),
     );
-  }, [messages, runs, session?.agentId, sessionId]);
+  }, [messages]);
   const exportScope = useMemo(
     () =>
       saveAgentId && sessionId ? { agentId: saveAgentId, sessionId } : null,
@@ -773,26 +807,7 @@ export function SessionView({
             : undefined
         }
         agentId={agent.id}
-        runId={
-          runs
-            .filter((item) =>
-              runs.some(
-                ({ run }) =>
-                  run.status === 'running' ||
-                  run.status === 'awaiting_approval',
-              )
-                ? item.run.status === 'running' ||
-                  item.run.status === 'awaiting_approval'
-                : item.run.status !== 'queued',
-            )
-            .reduce<(typeof runs)[number] | null>(
-              (latest, item) =>
-                !latest || item.run.createdAtMs > latest.run.createdAtMs
-                  ? item
-                  : latest,
-              null,
-            )?.run.id ?? null
-        }
+        runId={browserRunId(runs)}
         disabled={
           composer.disabled ||
           composer.sending ||
@@ -1052,7 +1067,7 @@ export function SessionView({
           sessionId={session.id}
           clearGeneration={session.clearGeneration ?? 0}
           refreshKey={imageRefresh}
-          knownImageWork={knownImageWork}
+          knownImageWork={Boolean(imageKey) || savedImageWork}
           enabled={!composer.offline && !missing}
         />
       )}

@@ -10,9 +10,10 @@ mod restore;
 mod service;
 mod store;
 mod workspace;
+#[cfg(test)]
+pub(crate) use service::NativeCheckpointSummary;
 pub(crate) use service::{
-    NativeCheckpointService, NativeCheckpointSummary, NativeMutationReceipt,
-    NATIVE_RECOVERY_REQUIRED,
+    NativeCheckpointService, NativeMutationReceipt, NATIVE_RECOVERY_REQUIRED,
 };
 use store::CheckpointStore;
 #[cfg(all(test, windows))]
@@ -105,6 +106,7 @@ struct CaptureRecord {
     content_bytes: u64,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CaptureSummary {
     checkpoint_id: String,
@@ -114,6 +116,7 @@ struct CaptureSummary {
     profile: CaptureProfile,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DiffKind {
     Added,
@@ -122,6 +125,7 @@ enum DiffKind {
     ModeChanged,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CaptureDiff {
     path: String,

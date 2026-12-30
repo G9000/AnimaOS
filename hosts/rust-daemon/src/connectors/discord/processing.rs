@@ -9,6 +9,7 @@ use anima_core::{DataValue, TaskStatus};
 use futures::future::BoxFuture;
 use std::collections::BTreeMap;
 impl DiscordManager {
+    #[cfg(test)]
     pub(crate) async fn process_one(&self, id: String) -> Result<bool, DiscordManagerError> {
         let manager = self.clone();
         self.owned(async move { manager.process_one_owned(id, None).await })
@@ -185,6 +186,7 @@ impl DiscordManager {
         }
         Ok(true)
     }
+    #[cfg(test)]
     pub(crate) async fn send_from_owner_accepted(
         &self,
         agent: String,

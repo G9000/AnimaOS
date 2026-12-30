@@ -113,6 +113,7 @@ impl ProfileOwner {
             .collect()
     }
 
+    #[cfg(test)]
     pub(crate) fn acquire(resources: impl IntoIterator<Item = PathBuf>) -> io::Result<Self> {
         Self::acquire_resources(resources.into_iter().map(ProfileResource::File))
     }

@@ -122,6 +122,7 @@ fn file_draft_id(slug: &str) -> String {
 
 impl SkillService {
     /// A companion proposes a skill (spec §8.3 `propose_skill`).
+    #[cfg(test)]
     pub(crate) async fn propose(&self, proposal: Proposal) -> Result<SkillDraft, SkillError> {
         self.propose_with_base(proposal, None).await
     }
@@ -207,6 +208,7 @@ impl SkillService {
     }
 
     /// The owner imports a `SKILL.md` as a draft (spec §8.4).
+    #[cfg(test)]
     pub(crate) async fn import(
         &self,
         bytes: Vec<u8>,

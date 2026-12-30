@@ -2735,18 +2735,6 @@ impl DaemonState {
         )
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn with_model_adapter_and_events(
-        model_adapter: Arc<dyn ModelAdapter>,
-        event_fanout: EventFanout,
-    ) -> Self {
-        Self::with_model_adapter_and_events_and_limits(
-            model_adapter,
-            event_fanout,
-            DEFAULT_MAX_BACKGROUND_PROCESSES,
-        )
-    }
-
     pub(crate) fn with_model_adapter_and_events_and_limits(
         model_adapter: Arc<dyn ModelAdapter>,
         event_fanout: EventFanout,

@@ -375,19 +375,6 @@ impl MailManager {
             worker: std::sync::Mutex::new(None),
         }))
     }
-    pub(crate) fn production(
-        state: &SharedDaemonState,
-        runs: AgentRunCoordinator,
-        oauth_apps: OAuthAppService,
-    ) -> Self {
-        Self::new(
-            state,
-            runs,
-            Arc::new(super::gcalendar::store::OsKeyringGoogleCredentialStore::new()),
-            Arc::new(client::MailClient::new()),
-            oauth_apps,
-        )
-    }
     pub(crate) async fn configured(&self, p: Provider) -> Result<bool, MailError> {
         let Some(provider) = p.oauth_provider() else {
             return Ok(true);
@@ -604,6 +591,7 @@ impl MailManager {
         );
         Ok((c, url))
     }
+    #[cfg(test)]
     pub(crate) async fn complete_connect(
         &self,
         p: Provider,

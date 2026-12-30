@@ -172,6 +172,7 @@ impl ConnectorManager {
             && state.outbound.get(&claim.outbound.id) == Some(&claim.outbound)
     }
 
+    #[cfg(test)]
     pub(crate) async fn deliver_pending_once(
         &self,
         connector_id: String,
@@ -182,6 +183,7 @@ impl ConnectorManager {
             .map_err(|_| ConnectorManagerError::WorkerStopped)?
     }
 
+    #[cfg(test)]
     async fn deliver_pending_once_owned(
         &self,
         connector_id: String,

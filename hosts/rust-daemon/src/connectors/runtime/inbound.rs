@@ -159,6 +159,7 @@ impl ConnectorManager {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) async fn approve_pending(
         &self,
         connector_id: String,

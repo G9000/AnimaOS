@@ -12,8 +12,10 @@ use anima_core::{
         decode_program_request, ProgramOutcome, ProgramSummary, RpcAdmission, RpcCallOutcome,
         RpcProgram, RpcRequest, MAX_RPC_FRAME_BYTES,
     },
-    AgentState, Content, DataValue, Message, TaskResult, TaskStatus, ToolCall,
+    AgentState, DataValue, Message, TaskStatus, ToolCall,
 };
+#[cfg(test)]
+use anima_core::{Content, TaskResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -176,6 +178,7 @@ impl Broker {
         self.descriptors.clone()
     }
 
+    #[cfg(test)]
     pub(crate) fn effective_call_limit(&self) -> u32 {
         self.program.summary(None).effective_call_limit
     }
@@ -194,6 +197,7 @@ impl Broker {
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn request(&mut self, frame: &[u8]) -> TaskResult<Content> {
         project(self.request_reply(frame).await)
     }
@@ -384,6 +388,7 @@ impl Broker {
     }
 }
 
+#[cfg(test)]
 fn project(reply: BrokerReply) -> TaskResult<Content> {
     if reply.disposition == BrokerDisposition::Success {
         TaskResult::success(

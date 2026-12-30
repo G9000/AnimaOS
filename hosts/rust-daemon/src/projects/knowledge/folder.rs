@@ -35,6 +35,7 @@ pub(crate) struct KnowledgeFolderGrant {
     pub(crate) root_identity: String,
 }
 
+#[cfg(test)]
 pub(super) fn scan_folder(
     grant: &KnowledgeFolderGrant,
     cancel: &CancelSignal,

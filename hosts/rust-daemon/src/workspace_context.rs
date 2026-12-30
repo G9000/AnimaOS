@@ -91,6 +91,7 @@ impl WorkspaceContextBinding {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn parse(&self, text: &str) -> Result<PromptContext, &'static str> {
         self.parse_for_provider(text, None)
     }
@@ -215,6 +216,7 @@ pub(crate) struct WorkspaceRunContext {
 }
 
 impl WorkspaceRunContext {
+    #[cfg(test)]
     pub(crate) async fn load(
         state: SharedDaemonState,
         manager: Option<McpManager>,

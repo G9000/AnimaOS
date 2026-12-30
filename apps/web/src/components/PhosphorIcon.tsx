@@ -1,5 +1,4 @@
 import type { SVGProps } from 'react';
-import wordmark from '../../../../design/phosphor/brand/anima-wordmark.svg';
 
 const icons = import.meta.glob<string>(
   '../../../../design/phosphor/icons/*.svg',
@@ -125,24 +124,5 @@ export function PhosphorIcon({ name, size, className, ...props }: Props) {
     >
       <image href={src} width={grid} height={grid} />
     </svg>
-  );
-}
-
-export function AnimaWordmark({
-  className,
-  alt = 'Anima',
-}: {
-  className?: string;
-  alt?: string;
-}) {
-  return (
-    <img
-      src={wordmark}
-      className={className ? `ph-wordmark ${className}` : 'ph-wordmark'}
-      alt={alt}
-      width={269}
-      height={69}
-      draggable={false}
-    />
   );
 }

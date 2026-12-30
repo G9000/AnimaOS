@@ -1,27 +1,8 @@
-.companion-shell .studio-brand {
-  min-height: 68px;
-  border: 0;
-  padding: 20px 24px;
-  font-size: 21px;
-}
-.companion-shell .studio-brand-mark {
-  color: var(--color-ink);
-}
 .companion-shell .studio-topbar {
   background: transparent;
   border-bottom: 0;
   min-height: 64px;
   padding: 12px 28px;
-}
-.companion-shell .studio-breadcrumb {
-  gap: 12px;
-}
-.companion-model {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
 }
 .companion-chat-panel {
   height: 100%;
@@ -36,13 +17,6 @@
 .companion-shell .studio-composer .glass-strong {
   box-shadow: none;
 }
-.companion-shell .studio-messages .glass {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  backdrop-filter: none;
-  padding-left: 0;
-}
 .companion-shell .studio-main {
   background: var(--color-abyss);
 }
@@ -50,9 +24,6 @@
   .companion-shell .studio-topbar {
     min-height: 50px;
     padding: 8px 14px;
-  }
-  .companion-model {
-    display: none;
   }
   .companion-shell .studio-composer {
     padding-bottom: 8px;

@@ -87,7 +87,7 @@ export function useCompanionSessions(
 ) {
   const live = options.live ?? false;
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(agentId));
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,11 +120,11 @@ export function useCompanionSessions(
   const [previousScope, setPreviousScope] = useState(scope);
   if (previousScope !== scope) {
     setPreviousScope(scope);
+    setLoading(Boolean(agentId));
     setLoadingMore(false);
     if (!agentId) {
       setSessions([]);
       setHasMore(false);
-      setLoading(false);
       setError(null);
       setDaemonTooOld(false);
     }
@@ -156,7 +156,6 @@ export function useCompanionSessions(
     const request = ++generation.current;
     const startEpoch = mutationEpochRef.current;
     const pages = pagesRef.current;
-    setLoading(true);
     try {
       const listed: Session[] = [];
       const seen = new Set<string>();

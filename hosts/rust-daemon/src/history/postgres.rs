@@ -568,6 +568,7 @@ impl HistoryStore for PostgresHistoryStore {
             .collect()
     }
 
+    #[cfg(test)]
     async fn search_messages(
         &self,
         agent_ids: &[String],

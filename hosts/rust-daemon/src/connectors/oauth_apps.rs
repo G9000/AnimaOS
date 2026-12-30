@@ -48,7 +48,6 @@ pub(crate) enum OAuthProvider {
     Microsoft,
 }
 impl OAuthProvider {
-    pub(crate) const ALL: [Self; 2] = [Self::Google, Self::Microsoft];
     pub(crate) fn redirect_uris(self) -> &'static [&'static str] {
         match self {
             Self::Google => &[GOOGLE_MAIL, GOOGLE_CALENDAR, GOOGLE_DRIVE],
@@ -163,14 +162,8 @@ impl ResolvedOAuthApp {
     pub(crate) fn callback_uri(&self, path: &str) -> String {
         format!("{}{path}", self.public_origin)
     }
-    pub(crate) fn provider(&self) -> OAuthProvider {
-        self.provider
-    }
     pub(crate) fn credentials(&self) -> &OAuthAppCredentials {
         &self.credentials
-    }
-    pub(crate) fn source(&self) -> OAuthAppSource {
-        self.source
     }
     pub(crate) fn revision(&self) -> u64 {
         self.revision
@@ -398,18 +391,6 @@ impl OAuthAppService {
             _guard: guard,
         })
     }
-    pub(crate) async fn with_locked_config<T, F, Fut>(
-        &self,
-        provider: OAuthProvider,
-        op: F,
-    ) -> Result<T, OAuthAppError>
-    where
-        F: FnOnce(Option<ResolvedOAuthApp>, u64) -> Fut,
-        Fut: Future<Output = Result<T, OAuthAppError>>,
-    {
-        let lease = self.locked_config(provider).await?;
-        op(lease.resolved.clone(), lease.revision).await
-    }
     pub(crate) async fn status(
         &self,
         provider: OAuthProvider,
@@ -421,24 +402,14 @@ impl OAuthAppService {
             &self.inner.public_origin,
         ))
     }
-    pub(crate) async fn statuses(&self) -> Result<Vec<OAuthAppStatus>, OAuthAppError> {
-        let mut out = Vec::new();
-        for p in OAuthProvider::ALL {
-            out.push(self.status(p).await?);
-        }
-        Ok(out)
-    }
+    #[cfg(test)]
     pub(crate) async fn put(
         &self,
         provider: OAuthProvider,
         credentials: OAuthAppCredentials,
     ) -> Result<u64, OAuthAppError> {
-        let (tx, rx) = oneshot::channel();
-        let this = self.clone();
-        tokio::spawn(async move {
-            let _ = tx.send(this.put_owned(provider, credentials).await);
-        });
-        rx.await.map_err(|_| OAuthAppError::OperationCancelled)?
+        self.put_if_unused(provider, credentials, || async { false })
+            .await
     }
     pub(crate) async fn put_if_unused<F, Fut>(
         &self,
@@ -463,14 +434,6 @@ impl OAuthAppService {
         });
         rx.await.map_err(|_| OAuthAppError::OperationCancelled)?
     }
-    async fn put_owned(
-        &self,
-        provider: OAuthProvider,
-        credentials: OAuthAppCredentials,
-    ) -> Result<u64, OAuthAppError> {
-        let mut guard = self.lock(provider).lock_owned().await;
-        self.put_with_guard(provider, credentials, &mut guard).await
-    }
     async fn put_with_guard(
         &self,
         provider: OAuthProvider,
@@ -487,13 +450,9 @@ impl OAuthAppService {
         guard.revision = revision;
         Ok(revision)
     }
+    #[cfg(test)]
     pub(crate) async fn delete(&self, provider: OAuthProvider) -> Result<u64, OAuthAppError> {
-        let (tx, rx) = oneshot::channel();
-        let this = self.clone();
-        tokio::spawn(async move {
-            let _ = tx.send(this.delete_owned(provider).await);
-        });
-        rx.await.map_err(|_| OAuthAppError::OperationCancelled)?
+        self.delete_if_unused(provider, || async { false }).await
     }
     pub(crate) async fn delete_if_unused<F, Fut>(
         &self,
@@ -516,10 +475,6 @@ impl OAuthAppService {
             let _ = tx.send(result);
         });
         rx.await.map_err(|_| OAuthAppError::OperationCancelled)?
-    }
-    async fn delete_owned(&self, provider: OAuthProvider) -> Result<u64, OAuthAppError> {
-        let mut guard = self.lock(provider).lock_owned().await;
-        self.delete_with_guard(provider, &mut guard).await
     }
     async fn delete_with_guard(
         &self,
