@@ -503,6 +503,10 @@ function phSpecimens() {
             notice('Changes saved.', 'good'),
             notice('Approval needed.', 'warn', link('Review', 'inbox')),
             notice('Connection failed.', 'bad', link('Retry', 'reconnect')),
+            notice(
+              'This view could not load. Reload Anima to try again.',
+              'bad',
+            ),
           ),
           'diagnostics',
         ],
@@ -841,5 +845,5 @@ function phComponents({
     for (const root of grid.querySelectorAll('.ph-scene'))
       interaction.prepare(root);
   }
-  return show;
+  return { show, title: (id) => triggers.get(id)?.textContent };
 }

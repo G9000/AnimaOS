@@ -75,7 +75,22 @@ export default defineConfig(() => {
       port: 4200,
       host: 'localhost',
     },
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'katex-woff2',
+        enforce: 'pre',
+        transform: {
+          filter: { id: /\/katex\/dist\/katex\.min\.css$/ },
+          handler(css) {
+            // Keep the same font format as the console before Vite emits assets.
+            return css.replace(/(url\([^)]+\.woff2\)\s*format\("woff2"\)),[^;}]+/g, '$1');
+          },
+        },
+      },
+    ],
+    worker: { format: 'es' },
     build: {
       outDir: './dist',
       emptyOutDir: true,

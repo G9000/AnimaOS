@@ -281,6 +281,14 @@
             segments('Reading density', ['Comfortable', 'Compact']) +
               slider('Text size', 50),
           ) +
+          section(
+            'Rich replies',
+            toggle('Render math', 'Display LaTeX as equations.', true),
+            toggle('Preview diagrams', 'Draw Mermaid charts locally.', true),
+            toggle('Wrap long code lines', 'Fit code to the chat width.'),
+            toggle('Show line numbers', 'Keep numbers out of copies.'),
+            link('Preview a rich reply', 'rich', 'right'),
+          ) +
           list([
             '@presence',
             'Presence style',

@@ -22,7 +22,35 @@ metadata and does not physically delete saved files.
 Dictation and read-aloud use browser speech APIs when supported, with microphone
 permission for dictation. They cancel when the conversation becomes inactive.
 Browser speech may use an external service; these are not daemon voice APIs.
-Model text is rendered as text with hidden characters revealed.
+
+## Rich chat replies
+
+The console renders Markdown and reveals hidden characters. Use `$x^2$` or
+`\(x^2\)` for inline math, and `$$...$$` or `\[...\]` for display math.
+Fenced blocks labeled `math`, `tex`, `latex` or `mermaid` offer a preview
+and the original source. For example, ask for a flowchart in a Mermaid block.
+
+```mermaid
+flowchart LR
+  A[Draft] --> B[Review] --> C[Publish]
+```
+
+The console loads KaTeX and Mermaid locally when needed. While a reply streams,
+an open fence stays as text. A diagram that fails or exceeds the rendering
+limits stays available as copyable source. Raw HTML stays inert and ordinary
+Markdown images remain placeholders.
+
+Search for **Rich replies** in Settings or open **Look → Rich replies**.
+Math and diagram previews start on. Turn either off to read the source instead.
+A fenced block can still show a single preview. Diagrams wait until they
+come into view. Choose **Expand diagram** to zoom, fit or save a PNG locally.
+
+Code starts with horizontal scrolling and no line numbers. Set a default for
+each in the same panel, or use **Wrap** on one code block. Highlighting and
+numbering wait for the closing fence and skip blocks over 65,536 characters.
+**Copy** preserves the source without numbering or visual line breaks.
+These choices affect saved and future chats in this browser. They leave
+the conversation and what the model receives unchanged.
 
 ## Local development and checks
 

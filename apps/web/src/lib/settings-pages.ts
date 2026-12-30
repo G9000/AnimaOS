@@ -19,7 +19,7 @@ export const PERSONAL_TABS = [
   {
     id: 'look',
     label: 'Look',
-    parts: ['theme', 'accent', 'text-size', 'spacing', 'workspace', 'chat'],
+    parts: ['theme', 'accent', 'text-size', 'spacing', 'workspace', 'replies', 'chat'],
   },
   { id: 'notifications', label: 'Notifications', parts: ['connected-apps'] },
 ] as const;
@@ -127,6 +127,13 @@ export const SETTINGS_SHORTCUTS: readonly {
     keywords: 'appearance',
     page: 'you',
     section: 'look',
+  },
+  {
+    title: 'Rich replies',
+    description: 'Math, diagrams and code in chat',
+    keywords: 'chat rendering markdown math formulas equations LaTeX Mermaid diagrams code wrap line numbers',
+    page: 'you',
+    section: 'replies',
   },
   {
     title: 'Workspace name and picture',
@@ -237,7 +244,7 @@ const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
     ['accent', 'Accent', 'color colour pink lavender sage amber'],
     ['text-size', 'Text size', 'font large'],
     ['spacing', 'Spacing', 'compact comfortable'],
-    ['chat', 'More about the chat', 'motion width orb'],
+    ['chat', 'More about the chat', 'motion orb work steps tools timing advanced input plan model'],
     ['connected-apps', 'Connected apps', 'away from this computer'],
   ],
   memory: [

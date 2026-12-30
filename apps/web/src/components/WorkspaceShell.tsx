@@ -642,6 +642,7 @@ export function WorkspaceShell({
       ),
       title: item.title,
       description: item.description,
+      words: item.keywords,
       group: 'Settings',
       run: () =>
         navigate({ kind: 'page', page: item.page, section: item.section }),

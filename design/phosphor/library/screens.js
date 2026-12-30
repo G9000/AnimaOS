@@ -204,7 +204,12 @@ const phScreenGroups = [
       [
         'rich',
         'Rich answer',
-        'Keep lists, a source, a code block and copy controls in the reading column.',
+        'Read an equation, highlighted code and a diagram with its original source.',
+      ],
+      [
+        'diagram',
+        'Expanded diagram',
+        'Zoom in on the print workflow, fit it to the window or save the sample as a PNG.',
       ],
       [
         'thinking',
@@ -770,7 +775,7 @@ const phScreenGroups = [
       [
         'appearance',
         'Appearance',
-        'Keep true black as the reference. Preview reading density, motion and text size.',
+        'Choose reading density, text size, motion and how math, diagrams and code appear in replies.',
       ],
       [
         'notifications',
@@ -1048,7 +1053,7 @@ const phScreenGroups = [
       [
         'models',
         'Model settings',
-        'Show the main model, fallback chain and optional side model.',
+        'Show the model list, provider status, usage limits and routing options.',
       ],
       [
         'model-keys',
@@ -1445,7 +1450,7 @@ const phRelated = [
   ],
   [
     'Chat layouts',
-    ['chat', 'conversation', 'rich', 'plain', 'quiet', 'group', 'today'],
+    ['chat', 'conversation', 'rich', 'diagram', 'plain', 'quiet', 'group', 'today'],
   ],
   [
     'Chat states',

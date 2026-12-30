@@ -31,7 +31,9 @@ import type {
 import type { AgentDetail, ChatMessage } from '../lib/types';
 import { AlertIcon, SendIcon, StopIcon } from './icons';
 import { PhosphorIcon } from './PhosphorIcon';
+import { ReplyDisplay, useReplyPreferences } from '../lib/reply-preferences';
 import { MarkdownMessage } from './MarkdownMessage';
+import { DiagramCache, type Diagram } from './markdown/diagram';
 import { ErrorBanner, formatTime } from './ui-bits';
 import {
   ComposerMode,
@@ -195,8 +197,10 @@ const ChatTurn = memo(function ChatTurn({
   agentName = '',
   readAloud,
   secondOpinions,
+  streaming,
 }: {
   message: ChatMessage;
+  streaming?: boolean;
   /** Shown beside assistant replies so every reply is attributed. */
   agentName?: string;
   /** Offers Save to memory on the owner's own messages: the agent decides
@@ -243,7 +247,7 @@ const ChatTurn = memo(function ChatTurn({
         )}
       </div>
       <div className="chat-body min-w-0 max-w-full break-words text-ink">
-        <MarkdownMessage>
+        <MarkdownMessage streaming={streaming}>
           {revealInvisible(message.content.text).text}
         </MarkdownMessage>
         {message.content.attachments && (
@@ -480,9 +484,10 @@ const TranscriptEntry = memo(function TranscriptEntry({
   readAloud?: ReadAloudController;
   knownAttachments: KnownRunAttachments;
 }) {
-  const renderTurn = (message: ChatMessage) => (
+  const renderTurn = (message: ChatMessage, streaming?: boolean) => (
     <ChatTurn
       message={message}
+      streaming={streaming}
       agentId={agentId}
       agentName={agentName}
       readAloud={readAloud}
@@ -600,6 +605,21 @@ const TranscriptEntry = memo(function TranscriptEntry({
   }
 });
 
+function ConversationMarkdown({
+  diagrams,
+  children,
+}: {
+  diagrams: Map<string, Diagram> | null;
+  children: ReactNode;
+}) {
+  const display = useReplyPreferences();
+  return (
+    <ReplyDisplay.Provider value={display}>
+      <DiagramCache.Provider value={diagrams}>{children}</DiagramCache.Provider>
+    </ReplyDisplay.Provider>
+  );
+}
+
 export const MessageList = memo(function MessageList({
   agent,
   sending,
@@ -667,6 +687,16 @@ export const MessageList = memo(function MessageList({
   const highlightedMessageId = jumpReady ? highlightMessageId : null;
   const atBottom = useRef(true);
   const viewport = useRef<{ width: number; height: number } | null>(null);
+  const transcript = useMemo(
+    () => items ?? buildTranscript({ messages: agent.messages }),
+    [items, agent.messages],
+  );
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const hasTranscript = transcript.length > 0 || sending;
+  const [diagrams, setDiagrams] = useState<Map<string, Diagram> | null>(null);
+  useResetOnChange([agent.id, conversationKey, hasTranscript], () => {
+    setDiagrams(hasTranscript ? new Map() : null);
+  });
   const tailRef = useRef<HTMLDivElement>(null);
   const hasTail = tail != null;
   const firstMessageId = agent.messages[0]?.id;
@@ -707,12 +737,13 @@ export const MessageList = memo(function MessageList({
       if (atBottom.current) scroller.scrollTop = scroller.scrollHeight;
       checkHistoryRef.current(scroller);
     });
-    // Wrapping changes when the window or keyboard changes size, even
-    // without a new message. Leave older history where the owner put it.
+    // Window resizing and late diagram or equation layout both change height.
+    // Follow the reply only while the reader is at the bottom.
     observer.observe(scroller);
+    if (messagesRef.current) observer.observe(messagesRef.current);
     if (tailRef.current) observer.observe(tailRef.current);
     return () => observer.disconnect();
-  }, [hasTail, scrollerRef, checkHistoryRef]);
+  }, [hasTail, hasTranscript, scrollerRef, checkHistoryRef]);
   const messageElements = useRef(new Map<string, HTMLDivElement>());
   const anchor = useRef<{
     firstId: string | undefined;
@@ -734,10 +765,6 @@ export const MessageList = memo(function MessageList({
     agentId: agent.id,
     done: false,
   });
-  const transcript = useMemo(
-    () => items ?? buildTranscript({ messages: agent.messages }),
-    [items, agent.messages],
-  );
   const voiceSettings = useVoiceSettings();
   const latestAssistant = useMemo(() => {
     for (let index = transcript.length - 1; index >= 0; index--) {
@@ -984,7 +1011,7 @@ export const MessageList = memo(function MessageList({
   }, [transcript, trackTopDay]);
 
   return (
-    <>
+    <ConversationMarkdown diagrams={diagrams}>
       <div className="studio-conversation-body">
         {dayStops.length > 1 && (
           <nav className="day-rail" aria-label="Jump to a day">
@@ -1028,11 +1055,11 @@ export const MessageList = memo(function MessageList({
             checkHistory(element);
           }}
         >
-          {transcript.length === 0 && !sending && loading ? (
+          {!hasTranscript && loading ? (
             <div className="studio-transcript-loading" aria-busy="true">
               <span className="sr-only">Loading conversation…</span>
             </div>
-          ) : transcript.length === 0 && !sending ? (
+          ) : !hasTranscript ? (
             (emptyState ?? (
               <h2 className="chat-empty-heading sr-only">
                 Say something to {agent.name}
@@ -1044,7 +1071,10 @@ export const MessageList = memo(function MessageList({
               active={showsReviews}
               api={actions?.taskReviews}
             >
-              <div className="studio-messages mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 sm:px-6">
+              <div
+                ref={messagesRef}
+                className="studio-messages mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 sm:px-6"
+              >
                 {summary && (
                   <KeptSummary
                     key={summaryKey ?? summary.createdAtMs}
@@ -1079,6 +1109,7 @@ export const MessageList = memo(function MessageList({
                         undefined
                       }
                       data-day={dayKeys[index] ?? undefined}
+                      data-latest={index === transcript.length - 1 || undefined}
                       className="studio-message-anchor"
                     >
                       {days[index] && (
@@ -1127,7 +1158,7 @@ export const MessageList = memo(function MessageList({
           )}
         </div>
       </div>
-    </>
+    </ConversationMarkdown>
   );
 });
 

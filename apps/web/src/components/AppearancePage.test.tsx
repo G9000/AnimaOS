@@ -218,6 +218,40 @@ describe('appearance page', () => {
     });
   });
 
+  it('loads examples only when Rich replies opens and exposes the controls to the SDK', async () => {
+    const user = userEvent.setup();
+    const agent = createAgent();
+    const { container } = renderClosed(<AppearancePage />);
+    expect(row('Rich replies').open).toBe(false);
+    expect(container.querySelector('.reply-preview')).toBeNull();
+    await user.click(screen.getByText('Rich replies'));
+    await screen.findByRole('switch', { name: 'Render math' });
+    const labels = ['Render math', 'Preview diagrams', 'Wrap long code lines', 'Show line numbers'];
+    const controls = agent.snapshot().map(({ label }) => label);
+    for (const label of labels) expect(controls).toContain(label);
+    await act(async () => {
+      const result = await agent.act({
+        steps: [
+          { ref: 'Render math', action: 'setChecked', args: [false] },
+          { ref: 'Wrap long code lines', action: 'setChecked', args: [true] },
+          { ref: 'Show line numbers', action: 'setChecked', args: [true] },
+        ],
+      });
+      expect(result.ok, result.error?.message).toBe(true);
+    });
+    expect(screen.getByRole('radio', { name: 'Code' })).toBeChecked();
+    const code = container.querySelector('[data-markdown-overflow="code"]');
+    expect(code).toHaveAttribute('data-wrap', 'true');
+    expect(code).toHaveAttribute('data-numbered', 'true');
+    expect(readAppearancePreferences()).toEqual(DEFAULT_APPEARANCE_PREFERENCES);
+    await user.click(screen.getByRole('button', { name: 'Reset rich replies' }));
+    expect(screen.getByRole('switch', { name: 'Render math' })).toBeChecked();
+    expect(code).not.toHaveAttribute('data-wrap');
+    expect(code).not.toHaveAttribute('data-numbered');
+    await user.click(screen.getByText('Rich replies'));
+    expect(container.querySelector('.chat-md')).toBeNull();
+  });
+
   it('has no chat background to choose: the chat sits on a plain field', () => {
     render(<AppearancePage />);
     expect(

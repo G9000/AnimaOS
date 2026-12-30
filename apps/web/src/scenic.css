@@ -39,9 +39,7 @@
 
 /* Anything stacked above the chat (a side thread's header, notices) stays
  * on top of it and clickable. */
-.scenic-shell
-  :has(> :is(.studio-conversation-body, .chat-results-layout))
-  > :has(~ :is(.studio-conversation-body, .chat-results-layout)) {
+.scenic-shell section > :is(.chat-notices, .chat-options) {
   position: relative;
   z-index: 2;
 }
@@ -641,10 +639,7 @@
 
 .chat-turn:hover .chat-actions > *,
 .chat-turn:focus-within .chat-actions > *,
-.studio-message-anchor:last-child .chat-actions > *,
-.studio-message-anchor:nth-last-child(2):has(+ .chat-thinking)
-  .chat-actions
-  > * {
+.studio-message-anchor[data-latest] .chat-actions > * {
   opacity: 1;
 }
 

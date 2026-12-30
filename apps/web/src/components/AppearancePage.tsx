@@ -4,6 +4,7 @@ import {
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
+import { ReplySettings } from './settings/ReplySettings';
 import {
   APPEARANCE_ACCENT_HEX,
   APPEARANCE_ACCENTS,
@@ -190,6 +191,7 @@ export function AppearancePage({
               onChange={(density) => setPreferences({ density })}
             />
           </SettingsMore>
+          <ReplySettings group={id} />
           <SettingsMore
             title="More about the chat"
             part="chat"
