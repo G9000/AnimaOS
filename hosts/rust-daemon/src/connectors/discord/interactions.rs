@@ -223,7 +223,9 @@ impl DiscordManager {
                     outbound.push((before, record.clone()));
                 }
             }
-            let detached = disable_schedules.then(|| {
+            let changed_home = previous.home_destination().map(|home| home.channel.id)
+                != next.home_destination().map(|home| home.channel.id);
+            let detached = (disable_schedules || changed_home).then(|| {
                 crate::schedules::failure::detach_connector(
                     &mut state,
                     &next.id,

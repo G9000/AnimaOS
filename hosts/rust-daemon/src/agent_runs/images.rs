@@ -70,6 +70,13 @@ fn authority(
         .approvals
         .get(&approval.record().id)
         .ok_or("Image owner approval is unavailable")?;
+    if record.resolution.as_ref().is_some_and(|resolution| {
+        resolution.resolved_by == crate::approvals::ResolvedBy::Unrestricted
+    }) && state.autonomy_of(&approval.witness.run.agent_id).mode
+        != crate::approvals::autonomy::AutonomyMode::Unrestricted
+    {
+        return Err("Unrestricted image access was revoked".into());
+    }
     if record != approval.record() {
         return Err("Image owner approval changed".into());
     }

@@ -53,6 +53,10 @@ pub struct UpdateStatus {
     /// The newer version that can be installed, if any.
     pub available: Option<String>,
     pub last_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
 }
 
 /// `GET /v1/status`.

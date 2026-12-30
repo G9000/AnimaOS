@@ -73,8 +73,9 @@ pub(super) fn execute_mail_create_draft(
             let connector = manager.connector_for_agent(&agent.id, provider).await.map_err(|e| e.to_string())?
                 .ok_or("Ask the owner to connect this mail account in Connectors")?;
             let mut refusal = None;
+            let owner_run = super::account_action::owner_run(&context, &agent);
             let draft = manager
-                .create_draft_checked(&agent.id, &connector.id, provider, input, |state| {
+                .create_draft_checked(&agent.id, &connector.id, provider, input, owner_run, |state| {
                     let checked = match &context.handoff {
                         Some(selection) => selection.claim_draft(&context, state, &call, &connector.id),
                         None => super::handoff::check_write(&context, &call),
@@ -86,6 +87,9 @@ pub(super) fn execute_mail_create_draft(
                 })
                 .await
                 .map_err(|error| refusal.unwrap_or_else(|| error.to_string()))?;
+            if owner_run.is_some() {
+                return Ok(format!("Draft saved (id: {}). No email was sent. Only if the owner requested sending it, verify the contents and recipient and use apply_account_change with action send_email and this change_id.", draft.id));
+            }
             Ok(format!("Draft saved (id: {}). No email was sent. Ask the owner to review it and press Send under Work → Email drafts.", draft.id))
         }.await;
         result_content(result)

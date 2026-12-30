@@ -20,6 +20,7 @@ use super::{is_valid_slug, parse_skill_file, SkillDraft, SkillRecord};
 
 /// `decidedBy` of a draft approved because its agent runs in Free.
 pub(crate) const AUTONOMY_FREE_DECIDER: &str = "autonomy:free";
+pub(super) const AUTONOMY_UNRESTRICTED_DECIDER: &str = "autonomy:unrestricted";
 /// Ledger entries kept, newest first.
 pub(crate) const MAX_SKILL_LEDGER_ENTRIES: usize = 200;
 /// Entries one `GET /api/skill-ledger` returns at most.
@@ -247,7 +248,7 @@ impl SkillService {
         &self,
         draft: SkillDraft,
     ) -> Result<ProposeOutcome, SkillError> {
-        {
+        let decider = {
             let guard = self.state.read().await;
             if guard.skills.draft(&draft.id) != Some(&draft) || !draft.is_pending() {
                 return Err(SkillError::conflict(
@@ -260,10 +261,13 @@ impl SkillService {
             if !guard.agents.contains_key(&by.agent_id) {
                 return Err(SkillError::NotFound);
             }
-            if !guard.agent_autonomy(&by.agent_id).is_free() {
-                return Ok(ProposeOutcome::Drafted(draft));
+            use crate::approvals::autonomy::AutonomyMode;
+            match guard.agent_autonomy(&by.agent_id).mode {
+                AutonomyMode::Free => AUTONOMY_FREE_DECIDER,
+                AutonomyMode::Unrestricted => AUTONOMY_UNRESTRICTED_DECIDER,
+                _ => return Ok(ProposeOutcome::Drafted(draft)),
             }
-        }
+        };
         let action = if draft.base_hash.is_some() {
             SkillLedgerAction::Updated
         } else {
@@ -273,7 +277,7 @@ impl SkillService {
             .approve_draft_by_exact(
                 &draft.id,
                 DraftApproval::default(),
-                Some(AUTONOMY_FREE_DECIDER.to_string()),
+                Some(decider.to_string()),
                 Some(draft.clone()),
             )
             .await;
@@ -832,6 +836,23 @@ mod tests {
             .set_control_plane_store(Some(crate::skills::test_support::broken_store()));
         assert!(skills.revert_last("notes").await.is_err());
         assert_eq!(skills.ledger(1).await, before);
+    }
+
+    #[tokio::test]
+    async fn unrestricted_skill_activation_records_the_correct_standing_permission() {
+        let (state, agent, _) = daemon("ledger-unrestricted", AutonomyMode::Unrestricted).await;
+        let skills = service(&state);
+        let (approved, _) = activated(
+            skills
+                .propose_from_agent(proposal(&agent, "Notes", "Do Notes."))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(
+            approved.draft.decided_by.as_deref(),
+            Some(AUTONOMY_UNRESTRICTED_DECIDER)
+        );
+        assert_eq!(skills.ledger(1).await.len(), 1);
     }
 
     #[tokio::test]

@@ -180,7 +180,7 @@ pub fn roll_back(
 }
 
 /// The killed server, or a virus scanner, may hold a file for a moment longer.
-fn retry(mut action: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+pub(super) fn retry(mut action: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     for _ in 0..10 {
         if action().is_ok() {
             return Ok(());

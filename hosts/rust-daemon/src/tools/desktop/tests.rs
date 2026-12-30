@@ -19,7 +19,7 @@ fn desktop_config() -> anima_core::AgentConfig {
 }
 
 #[test]
-fn desktop_requires_explicit_custom_grants_and_owner_chat() {
+fn desktop_requires_explicit_custom_or_unrestricted_grants_and_owner_chat() {
     let mut config = desktop_config();
     let direct = Scope {
         owner_chat: true,
@@ -63,6 +63,17 @@ fn desktop_requires_explicit_custom_grants_and_owner_chat() {
         assert!(desktop_names(&config, direct).is_empty());
         assert!(!mode.tool_names().unwrap().iter().any(|name| is_tool(name)));
     }
+    PermissionMode::Unrestricted.store(&mut config);
+    assert_eq!(desktop_names(&config, direct).len(), 2);
+    assert!(desktop_names(
+        &config,
+        Scope {
+            delegated: true,
+            ..direct
+        }
+    )
+    .is_empty());
+    assert!(desktop_names(&config, Scope::default()).is_empty());
     PermissionMode::Custom.store(&mut config);
     config
         .tools

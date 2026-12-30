@@ -28,6 +28,7 @@ const ACTION_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct ActionRequest {
     pub action: Action,
     pub force: bool,
+    pub expected_version: Option<String>,
     pub reply: oneshot::Sender<Result<SupervisorStatus, Refusal>>,
 }
 
@@ -124,10 +125,12 @@ async fn autostart_route(State(state): State<ApiState>, body: Bytes) -> Response
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ActionBody {
     #[serde(default)]
     force: bool,
+    expected_version: Option<String>,
 }
 
 async fn action_route(
@@ -138,18 +141,19 @@ async fn action_route(
     let Ok(action) = serde_json::from_value::<Action>(serde_json::Value::String(action)) else {
         return error(StatusCode::NOT_FOUND, "Unknown action");
     };
-    let force = if body.iter().all(u8::is_ascii_whitespace) {
-        false
+    let options = if body.iter().all(u8::is_ascii_whitespace) {
+        ActionBody::default()
     } else {
         match serde_json::from_slice::<ActionBody>(&body) {
-            Ok(body) => body.force,
-            Err(_) => return error(StatusCode::BAD_REQUEST, "Expected {\"force\": bool}"),
+            Ok(body) => body,
+            Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid action options"),
         }
     };
     let (reply, answer) = oneshot::channel();
     let request = ActionRequest {
         action,
-        force,
+        force: options.force,
+        expected_version: options.expected_version,
         reply,
     };
     if state.requests.send(request).await.is_err() {

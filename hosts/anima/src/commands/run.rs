@@ -9,7 +9,7 @@ use tokio::sync::Notify;
 
 use crate::config::Config;
 use crate::paths::AnimaPaths;
-use crate::server_env::server_env;
+use crate::server_env::{effective_port, server_env};
 use crate::ui::ui_router;
 
 /// Set by the supervisor that started this server.
@@ -18,6 +18,8 @@ const SUPERVISOR_URL_ENV: &str = "ANIMA_SUPERVISOR_URL";
 pub fn run() -> io::Result<()> {
     let paths = AnimaPaths::discover()?;
     paths.ensure()?;
+    #[cfg(windows_installer)]
+    crate::update::windows::before_start(&paths)?;
     let cfg = Config::load(&paths.config_file)?;
     let process_env: BTreeMap<String, String> = std::env::vars().collect();
     // The environment must be complete before the runtime spawns any other thread.
@@ -32,7 +34,7 @@ pub fn run() -> io::Result<()> {
         .enable_all()
         .build()?
         .block_on(run_from_env(ServeOptions {
-            ui: ui_router(),
+            ui: ui_router(supervised.then(|| effective_port(&cfg, &process_env))),
             shutdown,
         }))
 }

@@ -110,9 +110,17 @@ impl SupervisorRelay {
         self.send(Method::GET, "/v1/status", None).await
     }
 
-    /// `POST /v1/actions/{action}` with `{ "force": force }`.
-    pub(crate) async fn action(&self, action: &str, force: bool) -> Result<Upstream, Unreachable> {
-        let body = serde_json::json!({ "force": force });
+    /// `POST /v1/actions/{action}` with the owner's action options.
+    pub(crate) async fn action(
+        &self,
+        action: &str,
+        force: bool,
+        expected_version: Option<String>,
+    ) -> Result<Upstream, Unreachable> {
+        let mut body = serde_json::json!({ "force": force });
+        if let Some(version) = expected_version {
+            body["expectedVersion"] = version.into();
+        }
         self.send(Method::POST, &format!("/v1/actions/{action}"), Some(body))
             .await
     }

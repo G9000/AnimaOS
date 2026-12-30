@@ -91,6 +91,31 @@ describe('native installer lifecycle', () => {
 });
 
 describe('native package configuration', () => {
+  test('Windows update versions are scoped to the Windows installer', () => {
+    const value = '0.1.1-preview.42';
+    expect(packaging.packageVersion('win32', value)).toBe(value);
+    expect(packaging.packageVersion('win32', '1.2.3')).toBe('1.2.3');
+    expect(packaging.packageVersion('linux', value)).toBe(
+      packaging.packageVersion('linux'),
+    );
+    for (const bad of [
+      '1.2.3-beta.1',
+      '1.2.3+4',
+      '1.2.3-preview.01',
+      '1.2.3\n',
+      '65536.0.1',
+      '01.0.1',
+    ]) {
+      expect(() => packaging.packageVersion('win32', bad)).toThrow('version');
+    }
+    expect(template).toContain(
+      'VIAddVersionKey "InternalName" "dev.animaos.anima.windows-x64.setup"',
+    );
+    expect(template).toContain(
+      'VIAddVersionKey "OriginalFilename" "anima_${VERSION}_x64-setup.exe"',
+    );
+  });
+
   test('publishes only a plan tag matching the workspace release version', () => {
     expect(
       packaging.validateReleasePlan({ announcement_tag: 'v0.1.0' }, '0.1.0'),

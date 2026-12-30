@@ -269,6 +269,21 @@ impl HistoryService {
         self.enqueue_deletion(HistoryDeletion::agent(agent_id));
     }
 
+    pub(crate) fn retry_agent_deletion(&self, agent_id: &str) {
+        let deletion = HistoryDeletion::agent(agent_id);
+        let mut outbox = self.outbox();
+        if !outbox
+            .items
+            .iter()
+            .any(|queued| matches!(&queued.item, OutboxItem::Delete(d) if *d == deletion))
+        {
+            outbox.push(OutboxItem::Delete(deletion));
+            self.enforce_capacity(&mut outbox);
+        }
+        drop(outbox);
+        self.wake.notify_one();
+    }
+
     fn enqueue_deletion(&self, deletion: HistoryDeletion) {
         {
             let mut outbox = self.outbox();
@@ -455,8 +470,8 @@ impl HistoryService {
         self.write_usage(state, transactions, report).await
     }
 
-    /// Writes queued items in order until the queue is empty. Each applied
-    /// deletion's saved entry is cleared before the next item is written.
+    /// Writes queued history items in order. A pending memory cleanup keeps its
+    /// saved marker and can be retried separately after the history deletion.
     async fn write_queue(
         &self,
         state: &SharedDaemonState,
@@ -738,8 +753,28 @@ async fn clear_saved_deletion(
     deletion: &HistoryDeletion,
 ) -> Result<(), HistoryError> {
     let _transaction = transactions.lock().await;
+    let erase_agent = if deletion.session_id.is_none() {
+        let guard = state.read().await;
+        !guard.agents.contains_key(&deletion.agent_id)
+            && guard.pending_history_deletions.contains(deletion)
+    } else {
+        false
+    };
+    if erase_agent {
+        if let Err(error) =
+            crate::state::agent_lifecycle::erase_memory(state, &deletion.agent_id, None).await
+        {
+            // History has been deleted. Leave the durable marker for an owner retry
+            // or restart without blocking any other agent's history queue.
+            warn!(agent_id = %deletion.agent_id, %error, "local memory cleanup pending");
+            return Ok(());
+        }
+    }
     let persist = {
         let mut guard = state.write().await;
+        if erase_agent {
+            guard.erase_removed_agent_records(&deletion.agent_id);
+        }
         if !guard.clear_history_deletion(deletion) {
             return Ok(());
         }

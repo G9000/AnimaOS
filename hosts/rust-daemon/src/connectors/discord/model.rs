@@ -397,6 +397,8 @@ pub(crate) struct DiscordOutboundChunk {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DiscordOutboundRecord {
     pub(crate) id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) schedule_id: Option<String>,
     pub(crate) connector_id: String,
     pub(crate) agent_id: String,
     pub(crate) room_id: String,

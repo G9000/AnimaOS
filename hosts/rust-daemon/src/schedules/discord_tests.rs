@@ -29,9 +29,7 @@ async fn schedule(service: &SchedulerService, agent: &str) -> ScheduledPromptRec
             ScheduleTrigger::Interval {
                 interval_ms: 60_000,
             },
-            ScheduleTarget::Connector {
-                connector_id: "discord-scheduled".into(),
-            },
+            service.test_target("discord-scheduled").await,
             true,
             None,
             Some(2),
@@ -96,6 +94,11 @@ async fn home_schedule_queues_and_restores(bot_wide: bool) {
             .next()
             .expect("durable native Discord delivery");
         assert_eq!(outbound.connector_id, connector.id);
+        assert_eq!(outbound.schedule_id.as_deref(), Some(record.id.as_str()));
+        let receipt = &state.schedules[&record.id].latest_deliveries()[0];
+        assert_eq!(receipt.result, delivery::DeliveryResult::Queued);
+        assert_eq!(receipt.recipient.as_ref().unwrap().chat_id, "42");
+        assert_eq!(receipt.destination_name.as_deref(), Some("#home"));
         assert_eq!(outbound.room_id, destination_room);
         assert_eq!(outbound.text, "Heads up");
         assert_eq!(
@@ -186,6 +189,7 @@ async fn deferred_discord_report_uses_its_original_home_or_records_failed_delive
         let evidence = watch.delivery_events.last().unwrap();
         if retarget {
             assert!(state.discord_outbound.is_empty());
+            assert!(!watch.enabled && watch.needs_recipient_review());
             assert_eq!(evidence.result, delivery::DeliveryResult::Failed);
         } else {
             assert_eq!(state.discord_outbound.len(), 1);
@@ -309,9 +313,7 @@ async fn discord_schedule_requires_an_explicit_home() {
             ScheduleTrigger::Interval {
                 interval_ms: 60_000
             },
-            ScheduleTarget::Connector {
-                connector_id: "discord-scheduled".into()
-            },
+            service.test_target("discord-scheduled").await,
             true,
             None,
             Some(2),
@@ -322,39 +324,44 @@ async fn discord_schedule_requires_an_explicit_home() {
 }
 
 #[tokio::test]
-async fn discord_automation_target_selects_only_the_owners_active_explicit_home() {
+async fn shared_channels_require_explicit_consent_and_the_saved_home() {
     let (service, state, agent, _) = service_with_daemon(DaemonState::new());
-    let connector = connection(&agent, None);
-    state
-        .write()
-        .await
-        .discord_connectors
-        .insert(connector.id.clone(), connector);
-    assert_eq!(service.automations().discord_target(&agent).await, None);
     let connector = connection(&agent, Some("42"));
     state
         .write()
         .await
         .discord_connectors
         .insert(connector.id.clone(), connector);
+    let mut target = service.test_target("discord-scheduled").await;
+    let guard = state.read().await;
+    assert_eq!(validate_target(&guard, &agent, &target), Ok(()));
     assert_eq!(
-        service.automations().discord_target(&agent).await,
-        Some(ScheduleTarget::Connector {
-            connector_id: "discord-scheduled".into()
-        })
+        validate_target(&guard, "someone-else", &target),
+        Err(ScheduleError::TargetUnavailable)
     );
+    if let ScheduleTarget::Connector {
+        recipient: Some(recipient),
+        ..
+    } = &mut target
+    {
+        recipient.allow_group = false;
+    }
+    assert!(matches!(
+        validate_target(&guard, &agent, &target),
+        Err(ScheduleError::Invalid(_))
+    ));
+    if let ScheduleTarget::Connector {
+        recipient: Some(recipient),
+        ..
+    } = &mut target
+    {
+        recipient.allow_group = true;
+        recipient.chat_id = "123".into();
+    }
     assert_eq!(
-        service.automations().discord_target("someone-else").await,
-        None
+        validate_target(&guard, &agent, &target),
+        Err(ScheduleError::TargetUnavailable)
     );
-    state
-        .write()
-        .await
-        .discord_connectors
-        .get_mut("discord-scheduled")
-        .unwrap()
-        .enabled = false;
-    assert_eq!(service.automations().discord_target(&agent).await, None);
 }
 
 #[tokio::test]

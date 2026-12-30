@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 
-import type { ConsoleSessionClaim } from '../lib/console-session';
+import { LAUNCH_CODE_SPENT_WARNING, type ConsoleSessionClaim } from '../lib/console-session';
 import { ErrorBanner } from './ui-bits';
 
-/** Tells the owner when the launch link that opened this console did not
- *  open a session, above all when someone else had already used it. */
+/** Once the gate verifies access, only a reused link still needs attention. */
 export function ConsoleSessionNotice({
   claim,
 }: {
@@ -15,7 +14,8 @@ export function ConsoleSessionNotice({
   useEffect(() => {
     let current = true;
     void claim.then((outcome) => {
-      if (current && outcome.kind === 'refused') setWarning(outcome.warning);
+      if (current && outcome.kind === 'refused' && outcome.warning === LAUNCH_CODE_SPENT_WARNING)
+        setWarning(outcome.warning);
     });
     return () => {
       current = false;

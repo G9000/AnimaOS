@@ -89,6 +89,7 @@ export interface RecoveredAttachmentDraft {
   attachmentIds?: string[];
   attachments?: UploadedAttachment[];
   skill?: string;
+  plan?: boolean;
   agentId?: string;
   sessionId?: string;
   outcome?: import('@animaos/sdk').OutcomeDefinition;
@@ -100,6 +101,7 @@ export function recoveredDraft(
     attachmentIds?: string[];
     attachments?: UploadedAttachment[];
     skill?: string;
+    plan?: boolean;
     agentId?: string;
     sessionId?: string;
     outcome?: import('@animaos/sdk').OutcomeDefinition;
@@ -109,6 +111,7 @@ export function recoveredDraft(
   return {
     requestId: send.key,
     text: send.text,
+    ...(send.plan ? { plan: true } : {}),
     ...(send.outcome
       ? {
           outcome: JSON.parse(JSON.stringify(send.outcome)),

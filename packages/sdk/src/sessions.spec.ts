@@ -67,6 +67,22 @@ describe('sessions client', () => {
     expect(requests[1].init?.body).toBeUndefined();
   });
 
+  it('moves a queued message by identity, without resubmitting its text', async () => {
+    const run = { id: 'run/1', status: 'cancelled', steeredInto: 'active' };
+    const { sessions, requests } = transport(() => Response.json({ run }));
+    expect(
+      await sessions.steerQueuedRun('agent/a', 'chat:1', 'run/1', 'active'),
+    ).toEqual(run);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe(
+      '/api/agents/agent%2Fa/sessions/chat%3A1/queue/run%2F1/steer',
+    );
+    expect(requests[0].init?.method).toBe('POST');
+    expect(JSON.parse(String(requests[0].init?.body))).toEqual({
+      targetRunId: 'active',
+    });
+  });
+
   it('edits a waiting prompt and distinguishes unchanged order from move to end', async () => {
     const run = { id: 'run/1', input: { text: 'edited' }, queueOrder: 2 };
     const { sessions, requests } = transport(() => Response.json({ run }));

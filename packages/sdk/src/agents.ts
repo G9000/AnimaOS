@@ -31,6 +31,33 @@ export interface AgentSummary {
   lastTask: DaemonTaskResult | null;
 }
 
+export interface ArchivedAgent {
+  id: string;
+  name: string | null;
+  pendingErasure: boolean;
+}
+
+export interface AgentLifecyclePreview {
+  privateMemories: number;
+  resetMemories: number;
+  chats: number;
+  helpers: number;
+  resetStage: 'memory' | 'personality' | null;
+  resetBlocked: string | null;
+  resetToken: string | null;
+  personalityRevision: string | null;
+}
+
+export interface AgentResetRequest {
+  resetToken: string;
+  personalityRevision: string;
+}
+
+export interface AgentResetReceipt {
+  mainSessionId: string;
+  resetToken: string;
+}
+
 export interface AgentMemory {
   id: string;
   agentId: string;
@@ -181,11 +208,12 @@ export interface AgentScheduleInput {
   trigger:
     | { type: 'interval'; intervalMs: number }
     | { type: 'daily'; hour: number; minute: number; timeZone: string };
-  target: { type: 'workspace' } | { type: 'connector'; connectorId: string };
+  target: import('./automations.js').AutomationTarget;
   enabled?: boolean;
 }
 
-export interface AgentSchedule extends AgentScheduleInput {
+export interface AgentSchedule extends Omit<AgentScheduleInput, 'target'> {
+  target: import('./automations.js').Automation['target'];
   id: string;
   agentId: string;
   enabled: boolean;
@@ -283,6 +311,37 @@ export class AgentsClient {
       { method: 'PATCH', body: patch },
     );
     return response.agent;
+  }
+
+  async listArchived(): Promise<ArchivedAgent[]> {
+    const response = await this.client.requestJson<{ agents: ArchivedAgent[] }>(
+      '/api/agents/archived',
+    );
+    return response.agents;
+  }
+
+  lifecycle(agentId: string): Promise<AgentLifecyclePreview> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/lifecycle`,
+    );
+  }
+
+  setArchived(
+    agentId: string,
+    archived: boolean,
+  ): Promise<{ archived: boolean }> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/archive`,
+      { method: 'PUT', body: { archived } },
+    );
+  }
+
+  /** Confirm a preview. Replaying the same token returns the same main chat. */
+  reset(agentId: string, input: AgentResetRequest): Promise<AgentResetReceipt> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/reset`,
+      { method: 'POST', body: input },
+    );
   }
 
   async remove(agentId: string): Promise<void> {

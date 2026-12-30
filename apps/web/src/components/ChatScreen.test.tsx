@@ -19,6 +19,7 @@ import {
 import { buildTranscript } from '../lib/transcript';
 import { runFixture } from '../test/live';
 import { saveAppearancePreferences } from '../lib/appearance-preferences';
+import { allowBrowserSpeech, saveVoiceSettings } from '../lib/voice-settings';
 
 const messages: AgentDetail['messages'] = [
   {
@@ -2373,6 +2374,12 @@ it('tags an owner message that arrived from Telegram in the main chat', () => {
 });
 
 describe('Composer mic and send', () => {
+  beforeEach(() => saveVoiceSettings({ dictationEngine: 'auto' }));
+  afterEach(() => {
+    localStorage.removeItem('anima.voiceSettings');
+    allowBrowserSpeech(false);
+  });
+
   const base = {
     agentName: 'Nova',
     setDraft: vi.fn(),
@@ -2519,7 +2526,7 @@ describe('automation cards in the main chat', () => {
     ).toBeVisible();
     expect(screen.getByText('Their cut-off is 3:00 PM.')).toBeVisible();
     expect(
-      screen.getByText(/Weekly review went to Discord · #home/),
+      screen.getByText(/Weekly review · Discord · #home/),
     ).toBeVisible();
     expect(screen.queryByText(/written for the model/)).toBeNull();
   });

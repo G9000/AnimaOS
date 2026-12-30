@@ -183,31 +183,38 @@ export function NeedsYouPanel({
                       <span className="needs-you-kind">{kindLabel(item)}</span>
                       <span>{timeAgo(item.atMs)}</span>
                     </div>
-                    <ItemBody item={item} />
+                    {item.kind === 'approve' &&
+                    item.approval.tool === PLAN_TOOL ? (
+                      <ApprovalCard
+                        key={item.approval.revision}
+                        approval={item.approval}
+                        onDecide={decideApproval}
+                      />
+                    ) : (
+                      <ItemBody item={item} />
+                    )}
                     <div className="needs-you-actions">
-                      {item.kind === 'approve' && !key && (
-                        <>
-                          <button
-                            type="button"
-                            className="needs-you-primary"
-                            disabled={busy === item.id}
-                            onClick={() => void decide(item, 'allow_once')}
-                          >
-                            {item.approval.tool === PLAN_TOOL
-                              ? 'Start plan'
-                              : 'Allow once'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy === item.id}
-                            onClick={() => void decide(item, 'deny')}
-                          >
-                            {item.approval.tool === PLAN_TOOL
-                              ? 'Not now'
-                              : 'Deny'}
-                          </button>
-                        </>
-                      )}
+                      {item.kind === 'approve' &&
+                        item.approval.tool !== PLAN_TOOL &&
+                        !key && (
+                          <>
+                            <button
+                              type="button"
+                              className="needs-you-primary"
+                              disabled={busy === item.id}
+                              onClick={() => void decide(item, 'allow_once')}
+                            >
+                              Allow once
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy === item.id}
+                              onClick={() => void decide(item, 'deny')}
+                            >
+                              Deny
+                            </button>
+                          </>
+                        )}
                       {key && (
                         <Button
                           className="needs-you-primary"

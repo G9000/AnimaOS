@@ -38,17 +38,25 @@ pub(crate) fn contents(entries: &[Memory]) -> String {
 /// memory lock that committed the change, so two edits cannot land their
 /// copies out of order. No workspace (or an empty root) skips the copy.
 pub(crate) fn write_copies(workspace_root: Option<&Path>, manager: &MemoryManager, agent_id: &str) {
+    if let Err(error) = write_copies_checked(workspace_root, manager, agent_id) {
+        warn!(agent_id, %error, "could not write the core memory file copy");
+    }
+}
+
+pub(crate) fn write_copies_checked(
+    workspace_root: Option<&Path>,
+    manager: &MemoryManager,
+    agent_id: &str,
+) -> io::Result<()> {
     let Some(root) = workspace_root.filter(|root| !root.as_os_str().is_empty()) else {
-        return;
+        return Ok(());
     };
     let (user, notes) = blocks_for(manager, agent_id);
-    if let Err(error) = write_blocks(
+    write_blocks(
         root,
         agent_id,
         &[(CoreBlock::User, &user), (CoreBlock::Notes, &notes)],
-    ) {
-        warn!(agent_id, %error, "could not write the core memory file copy");
-    }
+    )
 }
 
 fn write_blocks(
@@ -59,12 +67,18 @@ fn write_blocks(
     let directory = root.join(profile_relative(agent_id));
     // An agent never gets a copy until it has an entry; an existing copy is
     // kept current, down to the header alone.
-    if blocks.iter().all(|(_, entries)| entries.is_empty())
-        && blocks
-            .iter()
-            .all(|(block, _)| fs::symlink_metadata(directory.join(file_name(*block))).is_err())
-    {
-        return Ok(());
+    if blocks.iter().all(|(_, entries)| entries.is_empty()) {
+        let mut found_copy = false;
+        for (block, _) in blocks {
+            match fs::symlink_metadata(directory.join(file_name(*block))) {
+                Ok(_) => found_copy = true,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if !found_copy {
+            return Ok(());
+        }
     }
     // The workspace root must already exist; a missing root is never recreated.
     if !root.is_dir() {
@@ -81,11 +95,14 @@ fn write_blocks(
         .ancestors()
         .find(|path| path.exists())
         .unwrap_or(root);
-    if !ancestor.canonicalize()?.starts_with(&root_real) {
+    let relative = ancestor
+        .strip_prefix(root)
+        .map_err(|_| outside_workspace())?;
+    if ancestor.canonicalize()? != root_real.join(relative) {
         return Err(outside_workspace());
     }
     fs::create_dir_all(&directory)?;
-    if !directory.canonicalize()?.starts_with(&root_real) {
+    if directory.canonicalize()? != root_real.join(profile_relative(agent_id)) {
         return Err(outside_workspace());
     }
     for (block, entries) in blocks {
@@ -97,7 +114,7 @@ fn write_blocks(
 fn outside_workspace() -> io::Error {
     io::Error::new(
         io::ErrorKind::PermissionDenied,
-        "the profile directory resolves outside the workspace",
+        "the profile directory resolves outside its designated location",
     )
 }
 
@@ -215,6 +232,25 @@ mod tests {
             fs::read_to_string(root.join(".animaos-swarm")).unwrap(),
             "not a directory"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn erasure_never_overwrites_another_profile_inside_the_same_workspace() {
+        let root = temp_root("linked-sibling");
+        let directory = root.join(profile_relative(AGENT.id));
+        let sibling = root.join(profile_relative("another-agent"));
+        fs::create_dir_all(&sibling).unwrap();
+        fs::write(sibling.join("USER.md"), "another owner's copy").unwrap();
+        std::os::unix::fs::symlink(&sibling, &directory).unwrap();
+        let error = write_copies_checked(Some(&root), &MemoryManager::new(), AGENT.id).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            fs::read_to_string(sibling.join("USER.md")).unwrap(),
+            "another owner's copy"
+        );
+        assert!(!sibling.join("MEMORY.md").exists());
         let _ = fs::remove_dir_all(root);
     }
 

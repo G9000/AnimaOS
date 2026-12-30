@@ -49,11 +49,30 @@ function setup(
     />,
   );
   const user = userEvent.setup();
-  const trigger = screen.getByRole('button', { name: 'Nova, menu' });
+  const trigger = screen.getByRole('button', {
+    name:
+      props.agent?.permissionMode === 'unrestricted'
+        ? 'Nova, Unrestricted, menu'
+        : 'Nova, menu',
+  });
   return { user, trigger, open: () => user.click(trigger), ...handlers };
 }
 
 describe('the agent menu in the top bar', () => {
+  it('keeps the active Unrestricted grant visible alongside activity', () => {
+    const { trigger } = setup({
+      agent: { ...nova, permissionMode: 'unrestricted' },
+      status: 'Working',
+      busy: true,
+    });
+    const status = within(trigger).getByRole('status');
+    expect(status).toBeVisible();
+    expect(status).toHaveTextContent('Unrestricted · Working');
+    expect(status).toHaveAttribute(
+      'title',
+      expect.stringContaining('Settings'),
+    );
+  });
   it('names the agent with what it is doing, and marks it busy', () => {
     const { trigger } = setup({
       status: 'Working on restart recovery',

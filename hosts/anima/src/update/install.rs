@@ -35,7 +35,7 @@ pub fn check_runs(binary: &[u8], version: &str, folder: &Path) -> Result<(), Upd
     outcome
 }
 
-fn build_info(program: &Path) -> Result<serde_json::Value, UpdateError> {
+pub(super) fn build_info(program: &Path) -> Result<serde_json::Value, UpdateError> {
     let failed = |message: String| UpdateError::Unusable(message);
     let mut command = std::process::Command::new(program);
     command

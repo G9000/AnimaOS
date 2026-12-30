@@ -42,6 +42,20 @@ function version() {
   return value;
 }
 
+export function packageVersion(
+  platform,
+  override = process.env.ANIMA_WINDOWS_VERSION,
+) {
+  if (platform !== 'win32' || override === undefined) return version();
+  const numeric =
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-preview\.(?:0|[1-9]\d*))?$/;
+  const parsed = numeric.exec(override);
+  if (!parsed || parsed.slice(1).some((part) => Number(part) > 65535)) {
+    throw new Error('Invalid Windows installer version');
+  }
+  return override;
+}
+
 export function debianDependencies(binary, run = spawnSync) {
   const root = mkdtempSync(join(tmpdir(), 'anima-shlibs-'));
   try {
@@ -94,7 +108,7 @@ export function configuration(
     name: 'anima-native',
     productName: 'Anima',
     identifier: 'dev.animaos.anima',
-    version: version(),
+    version: packageVersion(platform),
     publisher: 'AnimaOS',
     authors: ['animaOS contributors'],
     description: 'Anima local agent runtime',
@@ -187,7 +201,7 @@ function checkBinary(binary) {
   } catch {
     throw new Error('The supplied binary returned invalid build-info JSON');
   }
-  validateBuildInfo(info, version());
+  validateBuildInfo(info, packageVersion(process.platform));
 }
 
 function checkTemplate() {

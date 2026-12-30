@@ -251,7 +251,7 @@ impl DiscordManager {
                 .remove(&(record.id.clone(), intent.generation));
             let mut schedules = Vec::new();
             if !enabled {
-                for schedule in state.schedules.values_mut().filter(|s|matches!(&s.target,crate::schedules::ScheduleTarget::Connector{connector_id} if connector_id==&record.id)) {
+                for schedule in state.schedules.values_mut().filter(|s|matches!(&s.target,crate::schedules::ScheduleTarget::Connector { connector_id, .. } if connector_id==&record.id)) {
                     let before=schedule.clone();schedule.enabled=false;schedule.updated_at_ms=now_ms();schedules.push((before,schedule.clone()));
                 }
             }
@@ -796,6 +796,18 @@ impl DiscordManager {
                     Some(c) if c.is_active() => c,
                     _ => break,
                 };
+                if manager
+                    .state
+                    .read()
+                    .await
+                    .is_agent_paused(&current.agent_id)
+                {
+                    tokio::select! {
+                        _ = stopped.changed() => break 'worker,
+                        _ = close.changed() => break 'worker,
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => continue 'worker,
+                    }
+                }
                 if current.settings.is_some() {
                     if let Err(error) = manager.discover_channels(&current, epoch, &token).await {
                         manager.set_status(&id,DiscordRuntimeStatus::Degraded,Some("Discord discovery could not complete; saved conversation cursors are retained.")).await;

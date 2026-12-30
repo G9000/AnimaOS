@@ -69,12 +69,19 @@ console.log(run.id, run.status); // usually 'queued'
 | `attachmentIds` | Up to 10 ids from `client.attachments.upload()` |
 | `skill` | Slug of an enabled, active [skill](/sdk/extensions/#skills) whose instructions join this run |
 | `mode` | `queue` (default) or `steer` (below) |
+| `plan` | Set `true` in a web chat to require review before changes. Omit for Do. |
 | `browserSelection` | Explicit owner opt-in for scoped browser work |
 | `timeZone` | The sender's IANA time zone, kept as the owner's |
 
 The `idempotencyKey` is required (1 to 128 visible ASCII characters). Sending the same key again within 24 hours returns the original run and creates nothing; reusing it for a different message is a `409`. Keep one key per logical message and reuse it when you retry.
 
 A queued run waits behind the session's earlier messages. A companion holds at most eight waiting messages; beyond that the daemon answers `429`.
+
+### Plan and Do
+
+The daemon saves `plan` with each accepted input. A queue edit, a later message and a restart leave it unchanged. A retry with the same key and a different Plan choice returns `409`. A linked recovery inherits the choice and needs fresh review before taking action.
+
+In Plan, Anima can inspect permitted information and answer read-only questions. For a change, review the complete `propose_plan` [approval](/sdk/approvals/). Use `allow_once` to start, `deny` with feedback to request a revision or `deny` without a note to cancel. Starting a plan grants no tool permissions. Even Unrestricted requires this explicit start.
 
 ## Follow a Run
 
@@ -153,7 +160,25 @@ console.log(steered.steer?.status); // 'pending' when it joined a running run
 const stopped = await client.runs.stop(agentId, run.id);
 ```
 
-`mode: 'steer'` joins the running run and returns that run with `steer: { status: 'pending' }`. With no active run to join, the message is queued like any other. A steer the run never reads becomes a queued message after the run ends.
+For new text, `mode: 'steer'` returns the eligible active run with `steer: { status: 'pending' }`. With no active run, the message enters the queue. A Plan message always keeps its own turn, and new messages cannot join an active Plan. A steer that goes unread when the reply completes normally returns to the queue if space is available.
+
+To move an **already queued** text message, pass its ID and the exact reply you want it to join. The daemon uses the saved text, including queue edits, and keeps the existing message key.
+
+```typescript
+const source = await client.sessions.steerQueuedRun(
+  agentId,
+  chat.id,
+  queued.id,
+  active.id,
+);
+if (source.steeredInto) {
+  console.log('Joined reply', source.steeredInto);
+} else {
+  console.log('Already left the queue', source.status, source.replyMessageId);
+}
+```
+
+Retry the same move after a lost response. When the original message already started or finished, follow the returned run. If the target changed first, the daemon returns `409` and leaves the message queued. Never stop and resubmit as a way to steer.
 
 `runs.stop()` cancels a queued run at once, and ends a running one at its next checkpoint. Stopping again, or stopping a finished run, changes nothing. Tools already running finish, except that a `bash` command is killed; background processes keep running, and completed effects are not undone.
 

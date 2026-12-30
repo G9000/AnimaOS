@@ -222,6 +222,11 @@ impl LearningService {
         if guard.control_plane_store.is_none() || guard.learning_slots.is_closed() {
             return Err(unavailable());
         }
+        if guard.is_agent_paused(agent_id) {
+            return Err(ApiError::conflict(
+                "Restore this agent or finish its reset before learning",
+            ));
+        }
         if trigger != LearningTrigger::Manual && !guard.learning_auto_allowed(agent_id) {
             return Err(ApiError::conflict("Automatic learning review is disabled"));
         }
@@ -1322,6 +1327,8 @@ impl crate::state::DaemonState {
 
     /// Free mode reviews long tasks by itself; Strict only after the opt-in.
     pub(super) fn learning_auto_allowed(&self, agent_id: &str) -> bool {
-        self.learning_mode(agent_id) == LearningMode::Free || self.learning.enabled(agent_id)
+        !self.is_agent_paused(agent_id)
+            && (self.learning_mode(agent_id) == LearningMode::Free
+                || self.learning.enabled(agent_id))
     }
 }

@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::{ScheduleOutcomeStatus, ScheduleTrigger, ScheduledPromptRecord};
+use super::{ScheduleOutcomeStatus, ScheduleRecipient, ScheduleTrigger, ScheduledPromptRecord};
 
 const MAX_DELIVERY_EVENTS: usize = 100;
 
@@ -23,9 +23,15 @@ pub(crate) fn telegram_send_result(
                 .collect();
             let complete = receipts.len() == chunk_telegram_text(text).len()
                 && !receipts.is_empty()
+                && receipts.iter().all(|receipt| {
+                    receipt.chat.id == chat_id && !receipt.message_id.trim().is_empty()
+                })
                 && receipts
                     .iter()
-                    .all(|receipt| receipt.chat.id == chat_id && !receipt.message_id.is_empty());
+                    .map(|receipt| &receipt.message_id)
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    == receipts.len();
             (
                 if complete {
                     DeliveryResult::Sent
@@ -34,6 +40,9 @@ pub(crate) fn telegram_send_result(
                 },
                 ids,
             )
+        }
+        Err(Error::HttpStatus { status: 408 } | Error::UpstreamApi { code: Some(408) }) => {
+            (DeliveryResult::Unknown, Vec::new())
         }
         Err(
             Error::HttpStatus { status: 400..=499 }
@@ -70,6 +79,8 @@ pub(crate) enum DeliveryChannel {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum DeliveryResult {
+    Queued,
+    Sending,
     Sent,
     Failed,
     Unknown,
@@ -89,6 +100,10 @@ pub(crate) struct DeliveryEvent {
     pub(crate) outbound_id: Option<String>,
     pub(crate) scheduled_at_ms: Option<u64>,
     pub(crate) channel: DeliveryChannel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) recipient: Option<ScheduleRecipient>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) destination_name: Option<String>,
     pub(crate) attempted_at_ms: Option<u64>,
     pub(crate) completed_at_ms: Option<u64>,
     pub(crate) result: DeliveryResult,
@@ -96,12 +111,110 @@ pub(crate) struct DeliveryEvent {
     pub(crate) provider_message_ids: Vec<String>,
 }
 
+pub(crate) fn recover_deliveries(snapshot: &mut crate::control_plane_store::ControlPlaneSnapshot) {
+    use crate::connectors::OutboundDeliveryState;
+    for row in &mut snapshot.outbound {
+        if row.delivery_state == OutboundDeliveryState::Sending {
+            row.delivery_state = OutboundDeliveryState::Unconfirmed;
+        }
+    }
+    for schedule in &mut snapshot.schedules {
+        let mut seen = std::collections::BTreeSet::new();
+        for event in schedule.delivery_events.iter_mut().rev() {
+            if !seen.insert(event.occurrence_id.clone()) {
+                continue;
+            }
+            if event.result == DeliveryResult::Sending {
+                event.result = DeliveryResult::Unknown;
+            }
+            let Some(id) = &event.outbound_id else {
+                continue;
+            };
+            if event.channel == DeliveryChannel::Discord {
+                if let Some(row) = snapshot
+                    .discord_outbound
+                    .iter_mut()
+                    .find(|row| row.id == *id)
+                {
+                    row.schedule_id.get_or_insert_with(|| schedule.id.clone());
+                }
+            } else if event.channel == DeliveryChannel::Telegram
+                && event.result == DeliveryResult::Unknown
+                && event.attempted_at_ms.is_some()
+            {
+                if let Some(row) = snapshot
+                    .outbound
+                    .iter_mut()
+                    .find(|row| row.id == *id && row.delivery_state.awaits_delivery())
+                {
+                    row.delivery_state = OutboundDeliveryState::Unconfirmed;
+                }
+            }
+        }
+    }
+}
+
+impl DeliveryEvent {
+    pub(crate) fn confirmed(&self) -> bool {
+        self.result == DeliveryResult::Sent
+            && self.completed_at_ms.is_some()
+            && (self.channel == DeliveryChannel::Workspace
+                || (self.attempted_at_ms.is_some()
+                    && self.outbound_id.is_some()
+                    && !self.provider_message_ids.is_empty()
+                    && self
+                        .provider_message_ids
+                        .iter()
+                        .all(|id| !id.trim().is_empty())))
+    }
+}
+
 impl ScheduledPromptRecord {
+    pub(crate) fn latest_deliveries(&self) -> Vec<DeliveryEvent> {
+        let mut seen = std::collections::BTreeSet::new();
+        self.delivery_events
+            .iter()
+            .rev()
+            .filter(|e| {
+                matches!(
+                    e.channel,
+                    DeliveryChannel::Telegram | DeliveryChannel::Discord
+                ) && seen.insert(&e.occurrence_id)
+            })
+            .map(|event| {
+                let mut copy = event.clone();
+                if event.result == DeliveryResult::Sent && !event.confirmed() {
+                    copy.result = DeliveryResult::Unknown;
+                }
+                copy
+            })
+            .collect()
+    }
+
     pub(crate) fn record_delivery_event(&mut self, event: DeliveryEvent) {
         self.delivery_events.push(event);
-        if self.delivery_events.len() > MAX_DELIVERY_EVENTS {
-            self.delivery_events
-                .drain(..self.delivery_events.len() - MAX_DELIVERY_EVENTS);
+        while self.delivery_events.len() > MAX_DELIVERY_EVENTS {
+            // An attempt adds several transitions. Keep the last evidence of
+            // each occurrence ahead of older transitions for the same report.
+            let mut seen = std::collections::BTreeSet::new();
+            let mut superseded = None;
+            for (index, event) in self.delivery_events.iter().enumerate().rev() {
+                if !seen.insert(&event.occurrence_id) {
+                    superseded = Some(index);
+                }
+            }
+            let discard = superseded.or_else(|| {
+                self.delivery_events[..self.delivery_events.len() - 1]
+                    .iter()
+                    .position(|event| {
+                        !matches!(
+                            event.result,
+                            DeliveryResult::Queued | DeliveryResult::Sending
+                        ) && (event.result != DeliveryResult::Unknown
+                            || event.outbound_id.is_none())
+                    })
+            });
+            self.delivery_events.remove(discard.unwrap_or(0));
         }
     }
 }
@@ -145,7 +258,13 @@ impl ReminderStatus {
             _ if fired.is_some_and(|f| record.pending_reports.iter().any(|r| r.occurrence_id == f.run_idempotency_key)) => (
                 "deferred", "The watch finished. Its report is saved and waiting for delivery.",
             ),
-            Some(event) if event.result == DeliveryResult::Sent => (
+            Some(event) if event.result == DeliveryResult::Queued => (
+                "queued", "The report is waiting for its destination to accept it.",
+            ),
+            Some(event) if event.result == DeliveryResult::Sending => (
+                "sending", "An attempt is in progress. No final channel acknowledgement is available.",
+            ),
+            Some(event) if event.confirmed() => (
                 "sent",
                 if event.channel == DeliveryChannel::Workspace {
                     "Posted in the console's main chat (saved there); receipt cannot be verified. This does not confirm device delivery or that the user saw it."
@@ -156,7 +275,7 @@ impl ReminderStatus {
             Some(event) if event.result == DeliveryResult::Failed => (
                 "failed", "Sending failed or the reminder could not run. No successful delivery is confirmed.",
             ),
-            _ if record.last_safe_outcome.as_ref().is_some_and(|outcome| outcome.status == ScheduleOutcomeStatus::Failed) => (
+            None if record.last_safe_outcome.as_ref().is_some_and(|outcome| outcome.status == ScheduleOutcomeStatus::Failed) => (
                 "failed", "The reminder run failed. No successful delivery is confirmed.",
             ),
             _ if fired.is_none() && record.enabled && (scheduled_at_ms.is_some_and(|due| due > now) || matches!(record.trigger, ScheduleTrigger::Event { .. })) => (

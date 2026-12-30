@@ -3,7 +3,8 @@ use utoipa::ToSchema;
 
 use crate::schedules::{
     display_name, is_running, ActiveHours, AutomationCreator, ScheduleFireRecord,
-    ScheduleOutcomeStatus, ScheduleTarget, ScheduleTrigger, ScheduledPromptRecord,
+    ScheduleOutcomeStatus, ScheduleRecipient, ScheduleTarget, ScheduleTrigger,
+    ScheduledPromptRecord,
 };
 
 #[derive(Clone, Debug, Deserialize, ToSchema)]
@@ -66,6 +67,7 @@ pub(crate) enum ScheduleTargetRequest {
     Connector {
         #[serde(rename = "connectorId")]
         connector_id: String,
+        recipient: ScheduleRecipient,
     },
 }
 
@@ -73,7 +75,13 @@ impl From<ScheduleTargetRequest> for ScheduleTarget {
     fn from(value: ScheduleTargetRequest) -> Self {
         match value {
             ScheduleTargetRequest::Workspace => Self::Workspace,
-            ScheduleTargetRequest::Connector { connector_id } => Self::Connector { connector_id },
+            ScheduleTargetRequest::Connector {
+                connector_id,
+                recipient,
+            } => Self::Connector {
+                connector_id,
+                recipient: Some(recipient),
+            },
         }
     }
 }
@@ -228,6 +236,8 @@ pub(crate) enum ScheduleTargetResponse {
     Connector {
         #[serde(rename = "connectorId")]
         connector_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        recipient: Option<ScheduleRecipient>,
     },
 }
 
@@ -312,6 +322,8 @@ pub(crate) struct ScheduleResponse {
     pub(crate) active_hours: Option<ActiveHoursBody>,
     pub(crate) delivery_hours: Option<ActiveHoursBody>,
     pub(crate) pending_report_count: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) deliveries: Vec<crate::schedules::delivery::DeliveryEvent>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) goal_check: Option<GoalCheckResponse>,
     pub(crate) created_by: AutomationCreatorResponse,
@@ -338,6 +350,7 @@ impl From<ScheduledPromptRecord> for ScheduleResponse {
     fn from(value: ScheduledPromptRecord) -> Self {
         let name = display_name(&value);
         let running = is_running(&value);
+        let deliveries = value.latest_deliveries();
         let removes_at_ms = crate::schedules::finished_at_for_removal(&value)
             .map(|at| at.saturating_add(crate::schedules::FINISHED_ONCE_RETENTION_MS));
         let trigger = match value.trigger {
@@ -365,9 +378,13 @@ impl From<ScheduledPromptRecord> for ScheduleResponse {
         };
         let target = match value.target {
             ScheduleTarget::Workspace => ScheduleTargetResponse::Workspace,
-            ScheduleTarget::Connector { connector_id } => {
-                ScheduleTargetResponse::Connector { connector_id }
-            }
+            ScheduleTarget::Connector {
+                connector_id,
+                recipient,
+            } => ScheduleTargetResponse::Connector {
+                connector_id,
+                recipient,
+            },
         };
         let last_outcome = value.last_safe_outcome.map(|item| ScheduleOutcomeResponse {
             status: item.status.contract_name().into(),
@@ -391,6 +408,7 @@ impl From<ScheduledPromptRecord> for ScheduleResponse {
             active_hours: value.active_hours.map(Into::into),
             delivery_hours: value.delivery_hours.map(Into::into),
             pending_report_count: value.pending_reports.len(),
+            deliveries,
             goal_check: value.goal_check.map(|check| GoalCheckResponse {
                 goal_id: check.goal_id,
                 session_id: check.session_id,
@@ -469,4 +487,50 @@ impl From<ScheduleFireRecord> for ScheduleRunResponse {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub(crate) struct ScheduleRunsEnvelope {
     pub(crate) runs: Vec<ScheduleRunResponse>,
+}
+
+#[cfg(test)]
+mod audience_tests {
+    use super::*;
+    use crate::schedules::delivery::{DeliveryChannel, DeliveryEvent, DeliveryResult};
+
+    #[test]
+    fn connector_writes_require_ids_and_receipts_preserve_the_original_room_name() {
+        let json = serde_json::json!({
+            "type": "connector", "connectorId": "telegram-1",
+            "recipient": { "chatId": "-33", "botId": "12", "kind": "group", "allowGroup": true }
+        });
+        let mut incomplete = json.clone();
+        incomplete.as_object_mut().unwrap().remove("recipient");
+        assert!(serde_json::from_value::<ScheduleTargetRequest>(incomplete).is_err());
+        let target: ScheduleTarget = serde_json::from_value::<ScheduleTargetRequest>(json.clone())
+            .unwrap()
+            .into();
+        let mut job = crate::schedules::test_automation("owner", "brief");
+        job.target = target;
+        let mut event = DeliveryEvent {
+            occurrence_id: "occurrence1".into(),
+            outbound_id: Some("out1".into()),
+            scheduled_at_ms: Some(1),
+            channel: DeliveryChannel::Telegram,
+            recipient: job.target.recipient().cloned(),
+            destination_name: Some("Daily digest".into()),
+            attempted_at_ms: None,
+            completed_at_ms: None,
+            result: DeliveryResult::Queued,
+            provider_message_ids: vec![],
+        };
+        job.record_delivery_event(event.clone());
+        event.attempted_at_ms = Some(2);
+        event.completed_at_ms = Some(3);
+        event.result = DeliveryResult::Sent;
+        job.record_delivery_event(event);
+        let value = serde_json::to_value(ScheduleResponse::from(job)).unwrap();
+        assert_eq!(value["target"], json);
+        let deliveries = value["deliveries"].as_array().unwrap();
+        assert_eq!(deliveries.len(), 1);
+        assert_eq!(deliveries[0]["destinationName"], "Daily digest");
+        assert_eq!(deliveries[0]["recipient"], json["recipient"]);
+        assert_eq!(deliveries[0]["result"], "unknown", "no provider IDs");
+    }
 }

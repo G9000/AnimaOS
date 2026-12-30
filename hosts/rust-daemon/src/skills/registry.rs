@@ -435,6 +435,19 @@ impl SkillRegistry {
         }
     }
 
+    pub(crate) fn erase_agent_proposals(&mut self, agent_id: &str) {
+        let before = self.drafts.len();
+        self.drafts.retain(|draft| {
+            !draft
+                .proposed_by
+                .as_ref()
+                .is_some_and(|owner| owner.agent_id == agent_id)
+        });
+        if self.drafts.len() != before {
+            self.generation += 1;
+        }
+    }
+
     pub(crate) fn remove_draft(&mut self, id: &str) -> Option<SkillDraft> {
         let index = self.drafts.iter().position(|draft| draft.id == id)?;
         self.generation += 1;
@@ -646,6 +659,18 @@ mod tests {
             None,
             at_ms,
         )
+    }
+
+    #[test]
+    fn erasing_proposals_keeps_the_installed_skill_and_other_agents_drafts() {
+        let mut registry = SkillRegistry::default();
+        registry.put(record("notes")).unwrap();
+        registry.put_draft(agent_draft("selected", "notes", 1));
+        registry.put_draft(agent_draft("other", "research", 2));
+        registry.erase_agent_proposals("selected");
+        assert_eq!(registry.pending_from("selected"), 0);
+        assert_eq!(registry.pending_from("other"), 1);
+        assert_eq!(registry.snapshot().skills.len(), 1);
     }
 
     #[test]

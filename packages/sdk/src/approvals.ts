@@ -33,7 +33,8 @@ export type ApprovalStatus =
   'pending' | 'allowed' | 'denied' | 'stopped' | 'expired';
 export type ApprovalDecision =
   'allow_once' | 'allow_run' | 'allow_session' | 'allow_always' | 'deny';
-export type ApprovalResolvedBy = 'owner' | 'timeout' | 'stop' | 'restart';
+export type ApprovalResolvedBy =
+  'owner' | 'unrestricted' | 'timeout' | 'stop' | 'restart';
 
 export interface ApprovalResolution {
   /** `null` for a stopped or expired request. */

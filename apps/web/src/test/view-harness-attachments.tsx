@@ -148,7 +148,7 @@ export function registerAttachmentJourneys({
     const cancel = vi.fn();
     vi.stubGlobal('SpeechRecognition', Recognition);
     vi.stubGlobal('speechSynthesis', { speak, cancel });
-    saveVoiceSettings({ playbackEngine: 'browser' });
+    saveVoiceSettings({ playbackEngine: 'browser', dictationEngine: 'auto' });
     vi.stubGlobal('SpeechSynthesisUtterance', Utterance);
     vi.mocked(daemon.sessionMessages).mockResolvedValue({
       messages: [

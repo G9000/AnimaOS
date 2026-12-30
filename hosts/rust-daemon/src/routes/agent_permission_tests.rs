@@ -248,3 +248,178 @@ async fn failed_persistence_restores_mode_grants_and_approvals() {
     assert!(!guard.autonomy_of(id).is_free());
     assert_eq!(guard.approvals.policy(id).exec, Deny);
 }
+
+#[tokio::test]
+async fn unrestricted_requires_a_fresh_owner_grant_and_is_never_inferred() {
+    use crate::approvals::autonomy::AutonomyMode;
+    use crate::approvals::Verdict;
+    use crate::permissions::PermissionMode;
+    let state = Arc::new(RwLock::new(DaemonState::new()));
+    for invalid in [
+        json!({"permissionMode":"unrestricted"}),
+        json!({"permissionMode":"full_access","confirmUnrestricted":true}),
+        json!({"permissionMode":"unrestricted","confirmUnrestricted":true,"tools":["bash"]}),
+        json!({"permissionMode":"unrestricted","confirmUnrestricted":true,"settings":{"workspaceRole":"helper"}}),
+        json!({"settings":{"_animaOwnerPermissionModeV1":"unrestricted"}}),
+    ] {
+        let mut body = invalid;
+        body["name"] = json!("Local");
+        body["model"] = json!("test");
+        assert!(handle_create_agent(request(body), &state).await.is_err());
+    }
+    assert!(state.read().await.list_agents().is_empty());
+    let created = handle_create_agent(
+        request(json!({"name":"Local", "model":"test", "permissionMode":"full_access"})),
+        &state,
+    )
+    .await
+    .unwrap();
+    let id = &created.agent.state.id;
+    let command = |text: &str| anima_core::ToolCall {
+        id: "cmd".into(),
+        name: "bash".into(),
+        args: [("command".into(), anima_core::DataValue::String(text.into()))].into(),
+    };
+    let risky = command("git clean -fdx");
+    assert!(handle_update_agent(
+        id,
+        request(json!({"permissionMode":"unrestricted"})),
+        &state
+    )
+    .await
+    .is_err());
+    {
+        let mut guard = state.write().await;
+        let agent = guard.get_agent(id).unwrap().state;
+        assert_eq!(guard.approval_verdict(&agent, "chat", &risky), Verdict::Ask);
+        let mut autonomy = guard.autonomy_of(id);
+        autonomy.deny_patterns = vec!["private *".into()];
+        guard.autonomy.set(autonomy);
+    }
+    handle_update_agent(
+        id,
+        request(json!({"permissionMode":"unrestricted","confirmUnrestricted":true})),
+        &state,
+    )
+    .await
+    .unwrap();
+    {
+        let mut guard = state.write().await;
+        let agent = guard.get_agent(id).unwrap().state;
+        assert_eq!(
+            PermissionMode::of(&agent.config),
+            Some(PermissionMode::Unrestricted)
+        );
+        assert!(agent.config.allows_tool("desktop_observe"));
+        assert!(PermissionMode::permits(&agent.config, "desktop_act"));
+        for name in [
+            "create_workflow",
+            "update_automation",
+            "resume_automation",
+            "delete_automation",
+            "checkpoint_restore",
+            "doctor_undo",
+            "memory_remove",
+            "create_standing_intent",
+        ] {
+            assert!(agent.config.allows_tool(name), "missing {name}");
+        }
+        let mut setup = command("private item");
+        setup.name = "manage_skill_setup".into();
+        assert_eq!(
+            guard.approval_verdict(&agent, "chat", &setup),
+            Verdict::Deny
+        );
+        assert_eq!(
+            guard.approval_verdict(&agent, "chat", &risky),
+            Verdict::Allow
+        );
+        assert_eq!(
+            guard.approval_verdict(&agent, "chat", &command("private item")),
+            Verdict::Deny
+        );
+        assert_eq!(
+            guard.approval_verdict(&agent, "chat", &command("reboot")),
+            Verdict::Deny
+        );
+        assert_eq!(guard.autonomy_of(id).mode, AutonomyMode::Unrestricted);
+        assert_eq!(
+            AutonomyMode::matching(&guard.approvals.policy(id)),
+            AutonomyMode::Free
+        );
+        let snapshot = guard.control_plane_snapshot();
+        guard.restore_control_plane_snapshot(snapshot).unwrap();
+        assert_eq!(guard.autonomy_of(id).mode, AutonomyMode::Unrestricted);
+        assert_eq!(
+            guard.approval_verdict(&guard.get_agent(id).unwrap().state, "chat", &risky),
+            Verdict::Allow
+        );
+    }
+    handle_update_agent(id, request(json!({"permissionMode":"full_access"})), &state)
+        .await
+        .unwrap();
+    let guard = state.read().await;
+    let agent = guard.get_agent(id).unwrap().state;
+    assert_eq!(guard.approval_verdict(&agent, "chat", &risky), Verdict::Ask);
+    assert_eq!(guard.autonomy_of(id).mode, AutonomyMode::Free);
+    assert!(!PermissionMode::permits(&agent.config, "desktop_act"));
+}
+
+#[tokio::test]
+async fn unrestricted_records_exact_actions_without_impersonating_the_owner_and_still_respects_plan(
+) {
+    use crate::agent_runs::test_support::ledger_run;
+    use crate::approvals::{
+        plan::PlanReview, ApprovalGate, ApprovalStatus, GateOutcome, ResolvedBy,
+    };
+    use crate::runs::RunSource;
+    let state = Arc::new(RwLock::new(DaemonState::new()));
+    let coordinator = crate::agent_runs::AgentRunCoordinator::new(
+        state.clone(),
+        Arc::new(tokio::sync::Semaphore::new(8)),
+    );
+    let created = handle_create_agent(
+        request(json!({"name":"Autonomous","model":"test","permissionMode":"unrestricted","confirmUnrestricted":true})),
+        &state,
+    ).await.unwrap();
+    let id = &created.agent.state.id;
+    let link = ledger_run(&coordinator, id, "chat:exact").await;
+    let agent = state.read().await.get_agent(id).unwrap().state;
+    let call = anima_core::ToolCall {
+        id: "image-1".into(),
+        name: "generate_image".into(),
+        args: Default::default(),
+    };
+    let gate = |plan| {
+        ApprovalGate::new(
+            coordinator.clone(),
+            link.clone(),
+            RunSource::Web,
+            anima_core::CancelSignal::new(),
+            PlanReview::new(plan),
+        )
+    };
+    let (blocked, decision) = gate(true)
+        .check_exact_with_record(&agent, &call, &call)
+        .await;
+    assert!(matches!(blocked, GateOutcome::Refuse(_)) && decision.is_none());
+    assert_eq!(state.read().await.approvals.records().count(), 0);
+
+    let (outcome, record) = gate(false)
+        .check_exact_with_record(&agent, &call, &call)
+        .await;
+    assert!(matches!(outcome, GateOutcome::Approved(None)));
+    let record = record.unwrap();
+    assert_eq!(record.status, ApprovalStatus::Allowed);
+    assert_eq!(
+        record.resolution.as_ref().unwrap().resolved_by,
+        ResolvedBy::Unrestricted
+    );
+    let guard = state.read().await;
+    assert_eq!(guard.approvals.get(&record.id), Some(&record));
+    assert!(guard.approvals.pending().is_empty());
+    assert_eq!(
+        guard.runs.get(&link.run_id).unwrap().status,
+        crate::runs::RunStatus::Running
+    );
+}

@@ -591,6 +591,7 @@ pub(crate) fn outbound_for(
         .collect();
     DiscordOutboundRecord {
         id,
+        schedule_id: None,
         connector_id: connector.id.clone(),
         agent_id: connector.agent_id.clone(),
         room_id: connector.room_id.clone(),

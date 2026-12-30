@@ -12,7 +12,13 @@ import {
   localTimeZone,
 } from '../lib/automations';
 import { daemon } from '../lib/daemon-api';
-import { automationFixture, automationRunFixture } from '../test/automations';
+import {
+  automationFixture,
+  automationRunFixture,
+  homeChannel,
+  privateChat,
+  teamChat,
+} from '../test/automations';
 import { AutomationsPage } from './AutomationsPage';
 
 function fakeView(overrides: Partial<AutomationsView> = {}): AutomationsView {
@@ -29,6 +35,9 @@ function fakeView(overrides: Partial<AutomationsView> = {}): AutomationsView {
     remove: vi.fn().mockResolvedValue(true),
     undo: vi.fn().mockResolvedValue(true),
     runNow: vi.fn().mockResolvedValue(true),
+    snooze: vi.fn().mockResolvedValue(true),
+    complete: vi.fn().mockResolvedValue(true),
+    resend: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
 }
@@ -46,7 +55,7 @@ function renderPage(
       agentName="Nova"
       version={0}
       online={extra.online ?? true}
-      telegramConnectorId={null}
+      destinations={[privateChat]}
       focusId={extra.focusId ?? null}
       onFocusHandled={onFocusHandled}
       onShowInChat={onShowInChat}
@@ -134,7 +143,6 @@ describe('AutomationsPage', () => {
         agentName="Nova"
         version={0}
         online
-        telegramConnectorId={null}
         onShowInChat={vi.fn()}
       />,
     );
@@ -537,7 +545,7 @@ describe('AutomationsPage', () => {
     const user = userEvent.setup();
     const onTelegram = automationFixture('schedule-4', {
       name: 'Digest',
-      target: { type: 'connector', connectorId: 'connector-old' },
+      target: privateChat.target,
     });
     const view = fakeView({ automations: [onTelegram] });
     renderPage(view);
@@ -580,9 +588,8 @@ describe('AutomationsPage', () => {
       ),
     );
     const form = screen.getByRole('form', { name: 'Edit Digest' });
-    await user.selectOptions(
-      within(form).getByLabelText('Runs in'),
-      'workspace',
+    await user.click(
+      within(form).getByRole('radio', { name: 'Main chat only' }),
     );
     await user.click(
       within(form).getByRole('button', { name: 'Save changes' }),
@@ -806,11 +813,11 @@ describe('AutomationsPage', () => {
     it('names where each row goes: the main chat, plus Telegram, or Discord with a note', () => {
       const telegram = automationFixture('tg', {
         name: 'Pay rent',
-        target: { type: 'connector', connectorId: 'tg-1' },
+        target: privateChat.target,
       });
       const discord = automationFixture('dc', {
         name: 'Weekly review',
-        target: { type: 'connector', connectorId: 'dc-1' },
+        target: homeChannel.target,
       });
       render(
         <AutomationsPage
@@ -819,8 +826,7 @@ describe('AutomationsPage', () => {
           agentName="Nova"
           version={0}
           online
-          telegramConnectorId="tg-1"
-          discordDestinations={[{ connectorId: 'dc-1', label: 'Nova · #home' }]}
+          destinations={[privateChat, homeChannel]}
           onShowInChat={vi.fn()}
         />,
       );
@@ -830,11 +836,57 @@ describe('AutomationsPage', () => {
 
       expect(goesTo('Morning brief')).toMatch(/Goes to your main chat\.$/);
       expect(goesTo('Pay rent')).toMatch(
-        /Goes to your main chat and Telegram\.$/,
+        /Goes to your main chat and Telegram · @leo · Private · 22\.$/,
       );
       expect(goesTo('Weekly review')).toMatch(
-        /Goes to Discord #home and a note in your main chat\.$/,
+        /Goes to Discord · #home · Channel · 42 and a note in your main chat\.$/,
       );
     });
   });
+});
+
+it('creates the selected group report only after the owner confirms its audience', async () => {
+  const user = userEvent.setup();
+  const view = fakeView();
+  vi.mocked(daemon.previewAutomation).mockResolvedValue([
+    Date.UTC(2027, 1, 1, 10),
+  ]);
+  render(
+    <AutomationsPage
+      agentId="agent-main"
+      agentName="Nova"
+      view={view}
+      version={0}
+      online
+      destinations={[privateChat, teamChat]}
+      onShowInChat={vi.fn()}
+    />,
+  );
+  await user.click(screen.getByRole('button', { name: 'New' }));
+  const form = within(screen.getByRole('form', { name: 'New automation' }));
+  await user.type(form.getByLabelText('Prompt'), 'Share the team digest');
+  await user.type(form.getByLabelText('When'), 'every 2 hours');
+  await form.findByRole('region', { name: 'Next runs' });
+  expect(form.getByRole('radio', { name: 'Main chat only' })).toBeChecked();
+  await user.click(form.getByRole('radio', { name: teamChat.label }));
+  expect(
+    within(form.getByRole('region', { name: 'Next runs' })).getByText(
+      teamChat.label,
+    ),
+  ).toBeVisible();
+  const submit = form.getByRole('button', { name: 'Create automation' });
+  expect(submit).toBeDisabled();
+  await user.click(submit);
+  expect(view.create).not.toHaveBeenCalled();
+  await user.click(
+    form.getByRole('checkbox', {
+      name: /Share every report with everyone in Telegram · Team/,
+    }),
+  );
+  await user.click(submit);
+  expect(view.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      target: teamChat.target,
+    }),
+  );
 });

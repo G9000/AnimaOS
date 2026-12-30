@@ -35,6 +35,9 @@ impl DiscordManager {
         batch: DiscordMessageBatch,
     ) -> Result<(), DiscordManagerError> {
         let _intake = self.intake.lock().await;
+        if self.state.read().await.is_agent_paused(&c.agent_id) {
+            return Ok(());
+        }
         if !batch.boundary_proven || batch.messages.len() > 1000 {
             return Err(DiscordManagerError::Conflict);
         }
@@ -108,7 +111,8 @@ impl DiscordManager {
         let _txn = self.transaction.lock().await;
         let (previous, next, inserted, removed, sessions, persist, content_missing) = {
             let mut state = self.state.write().await;
-            if !self.authority_current(&c.id, epoch)
+            if state.is_agent_paused(&c.agent_id)
+                || !self.authority_current(&c.id, epoch)
                 || !c.is_active()
                 || !state.discord_connectors.get(&c.id).is_some_and(|current| {
                     current.matches_destination(c)

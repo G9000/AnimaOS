@@ -555,6 +555,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     for (const [mode, label] of [
       ['read_only', /^Read only/],
       ['full_access', /^Full access/],
+      ['unrestricted', /^Unrestricted/],
       ['custom', /^Custom/],
       ['operate', /^Operate/],
     ] as const) {
@@ -564,6 +565,14 @@ test('first-run recovery completes one real daemon run and persists its reply', 
         await expect(
           page.getByText(/Programs can read and change files outside/),
         ).toBeVisible();
+      }
+      if (mode === 'unrestricted') {
+        await expect(
+          page.getByRole('button', { name: 'Save changes', exact: true }),
+        ).toBeDisabled();
+        await page
+          .getByRole('checkbox', { name: /understand the risks/ })
+          .click();
       }
       if (mode === 'custom') await blocked.click();
       const update = page.waitForResponse(
@@ -584,6 +593,82 @@ test('first-run recovery completes one real daemon run and persists its reply', 
       await expect(option).toBeChecked();
       if (mode === 'custom') await expect(blocked).toBeChecked();
     }
+    const agentPath = `/api/agents/${run.agentId}`;
+    const management = async () => {
+      await page.goto(`${consoleOrigin}/#/settings`);
+      await page
+        .getByRole('list', { name: 'Settings pages' })
+        .getByRole('button', { name: /^You and / })
+        .click();
+      return openRow(page, 'Manage agent');
+    };
+    const confirmChange = async (
+      action: 'Archive' | 'Reset' | 'Delete',
+      method: 'PUT' | 'POST' | 'DELETE',
+      suffix: string,
+    ) => {
+      const row = await management();
+      await row
+        .getByRole('button', { name: `${action}…`, exact: true })
+        .click();
+      const dialog = page.getByRole('alertdialog');
+      await expect(dialog).toHaveAttribute('data-agent-hidden', /./);
+      const changed = page.waitForResponse(
+        (response) =>
+          response.request().method() === method &&
+          new URL(response.url()).pathname === agentPath + suffix,
+      );
+      await dialog
+        .getByRole('button', {
+          name: action === 'Reset' ? action : `${action} agent`,
+          exact: true,
+        })
+        .click();
+      const response = await changed;
+      expect(response.status()).toBe(200);
+      return response.json();
+    };
+
+    await test.step('Archive keeps the original chat available after a restore', async () => {
+      expect(await confirmChange('Archive', 'PUT', '/archive')).toMatchObject({
+        archived: true,
+      });
+      const archive = page.getByRole('region', { name: 'Archived agents' });
+      await expect(archive).toBeVisible();
+      expect((await read('/api/agents/archived')).agents).toContainEqual(
+        expect.objectContaining({ id: run.agentId, pendingErasure: false }),
+      );
+      await page.reload();
+      await archive.getByRole('button', { name: 'Restore' }).click();
+      await expect(reply).toBeVisible();
+      expect((await read('/api/agents/archived')).agents).toEqual([]);
+    });
+    await test.step('Reset opens a new chat while the earlier transcript survives', async () => {
+      const receipt = await confirmChange('Reset', 'POST', '/reset');
+      expect(receipt.mainSessionId).toBeTruthy();
+      expect(receipt.mainSessionId).not.toBe(run.sessionId);
+      await expect
+        .poll(() => decodeURIComponent(new URL(page.url()).hash))
+        .toContain(receipt.mainSessionId);
+      await expect(composer).toBeEditable();
+      await expect(reply).toHaveCount(0);
+      expect((await read(historyPath)).messages).toContainEqual(
+        expect.objectContaining({ text: REPLY }),
+      );
+      expect((await read(agentPath + '/lifecycle')).resetMemories).toBe(0);
+    });
+    await test.step('Permanent deletion leaves no restorable agent', async () => {
+      expect(await confirmChange('Delete', 'DELETE', '')).toMatchObject({
+        deleted: true,
+      });
+      await expect(setup).toBeVisible();
+      expect((await read('/api/agents/archived')).agents).toEqual([]);
+      expect((await read('/api/agents')).agents).not.toContainEqual(
+        expect.objectContaining({
+          state: expect.objectContaining({ id: run.agentId }),
+        }),
+      );
+    });
     expect(runSubmissions).toBe(1);
     const setupRequests = ['refused', 'test', 'greeting'];
     expect([

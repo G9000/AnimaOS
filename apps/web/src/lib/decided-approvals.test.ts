@@ -52,6 +52,9 @@ function step(overrides: Partial<ToolStep> = {}): ToolStep {
 describe('decidedText', () => {
   it('says what the owner did, and never claims an answer they did not give', () => {
     expect(decidedText(decided('a'))).toBe('You allowed this');
+    expect(decidedText(decided('auto', { resolvedBy: 'unrestricted' }))).toBe(
+      'Allowed by Unrestricted mode',
+    );
     expect(decidedText(decided('a', { decision: 'deny' }))).toBe('You said no');
     expect(
       decidedText(decided('a', { decision: 'deny', note: 'Use main' })),

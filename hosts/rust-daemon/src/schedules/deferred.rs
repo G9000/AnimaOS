@@ -60,10 +60,14 @@ pub(super) fn stage(
     discord_home: Option<&DiscordConnectorRecord>,
     now: u64,
 ) -> Result<Option<ScheduledOutbound>, ApiError> {
+    if record.target != report.target || !record.target.matches_recipient(state, &record.agent_id) {
+        return Err(ApiError::conflict("The delivery recipient changed"));
+    }
     let schedule_id = &record.id;
     let mut outbound = None;
     if let Some(home) = discord_home {
-        let item = outbound_for(home, &report.reply_id, &report.body, false);
+        let mut item = outbound_for(home, &report.reply_id, &report.body, false);
+        item.schedule_id = Some(schedule_id.clone());
         if let Some(previous) = state.discord_outbound.get(&item.id) {
             if previous.text != item.text || previous.room_id != item.room_id {
                 return Err(ApiError::conflict("Discord scheduled output changed"));
@@ -83,7 +87,7 @@ pub(super) fn stage(
             state.discord_outbound.insert(item.id.clone(), item.clone());
             outbound = Some(ScheduledOutbound::Discord(item));
         }
-    } else if let ScheduleTarget::Connector { connector_id } = &record.target {
+    } else if let ScheduleTarget::Connector { connector_id, .. } = &record.target {
         let connector = state
             .connectors
             .get(connector_id)
@@ -110,6 +114,7 @@ pub(super) fn stage(
             },
             text: report.body.clone(),
             created_at_ms: now,
+            attempted_at_ms: None,
             delivered_at_ms: None,
             attempts: 0,
             delivery_state: OutboundDeliveryState::Pending,
@@ -146,12 +151,12 @@ fn destination(
     record: &ScheduledPromptRecord,
     report: &Report,
 ) -> Result<Option<DiscordConnectorRecord>, ()> {
-    if record.target != report.target {
+    if record.target != report.target || !report.target.matches_recipient(state, &record.agent_id) {
         return Err(());
     }
     match &report.target {
         ScheduleTarget::Workspace => Ok(None),
-        ScheduleTarget::Connector { connector_id } => {
+        ScheduleTarget::Connector { connector_id, .. } => {
             if let Some((credentials, revision, room)) = &report.discord_authority {
                 let connector = state
                     .discord_connectors
@@ -212,19 +217,24 @@ async fn flush_one(inner: &SchedulerInner, id: &str, now: u64) -> Result<(), Sch
     else {
         return Ok(());
     };
+    if state.is_agent_paused(&record.agent_id) {
+        return Ok(());
+    }
     let mut report = record.pending_reports[0].clone();
     report.main_chat = report_chat(&state, &record);
     if matches!(record.target, ScheduleTarget::Workspace) && report.main_chat.is_none() {
         return Ok(());
     }
-    let (outbound, result) = match destination(&state, &record, &report) {
+    let destination = destination(&state, &record, &report);
+    let changed = destination.is_err();
+    let (outbound, result) = match destination {
         Ok(home) => match stage(&mut state, &record, &report, home.as_ref(), now) {
             Ok(item) => (
                 item,
                 if matches!(record.target, ScheduleTarget::Workspace) {
                     delivery::DeliveryResult::Sent
                 } else {
-                    delivery::DeliveryResult::Unknown
+                    delivery::DeliveryResult::Queued
                 },
             ),
             // A full outbox can drain before the next tick.
@@ -234,6 +244,9 @@ async fn flush_one(inner: &SchedulerInner, id: &str, now: u64) -> Result<(), Sch
         Err(()) => (None, delivery::DeliveryResult::Failed),
     };
     let schedule = state.schedules.get_mut(id).expect("locked watch");
+    if changed {
+        schedule.pause_for_recipient(now);
+    }
     schedule.pending_reports.remove(0);
     if let Some(event) = schedule
         .delivery_events

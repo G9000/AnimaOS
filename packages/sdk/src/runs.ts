@@ -128,6 +128,10 @@ export interface Run {
   /** The `Idempotency-Key` the run was accepted or started with, so a client
    *  matches its own sends; `null` for a run without one. */
   idempotencyKey: string | null;
+  /** This input must remain inspection only until the owner starts its plan. */
+  plan?: boolean;
+  /** The exact reply this queued message joined. Repeating the move returns this receipt. */
+  steeredInto?: string;
   status: RunStatus;
   /** Effective waiting order; absent on older daemons and null outside the queue. */
   queueOrder?: number | null;
@@ -191,8 +195,7 @@ export interface StartRunInput {
   mode?: RunMode;
   /** Request a conversational opening for a text-only owner Talk turn. */
   spoken?: boolean;
-  /** Plan mode: the agent shows its plan and waits for a go before a job
-   *  that changes things. Left out, the message is a Do message. */
+  /** Inspect only until the owner starts a plan. Omit to use Do for this input. */
   plan?: boolean;
   /** Explicit owner opt-in for a new immediately eligible Chat run; replay never renews it. */
   browserSelection?: BrowserSelection;

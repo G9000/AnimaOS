@@ -17,7 +17,7 @@ const groups = [
   [
     'desktop',
     'Windows desktop',
-    'Read or interact with one window you select. Each request needs your approval.',
+    'Read or interact with one window you select. Custom asks each time. Unrestricted approves eligible requests automatically.',
   ],
   [
     'memory',

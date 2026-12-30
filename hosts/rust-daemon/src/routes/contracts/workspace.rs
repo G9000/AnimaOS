@@ -5,6 +5,10 @@ use utoipa::ToSchema;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WorkspaceInspectAgentPreview {
     pub(crate) name: String,
+    pub(crate) tools: Vec<String>,
+    pub(crate) read_only: bool,
+    pub(crate) denied_actions: Vec<crate::approvals::RiskClass>,
+    pub(crate) already_local: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) bio: Option<String>,
     pub(crate) provider: String,
@@ -15,6 +19,8 @@ pub(crate) struct WorkspaceInspectAgentPreview {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WorkspaceInspectResponse {
     pub(crate) found: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) review_revision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) company_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -79,6 +85,8 @@ pub(crate) struct WorkspaceConfigRequest {
 #[derive(Clone, Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BootstrapAgentRequest {
+    #[serde(default)]
+    pub(crate) confirm_unrestricted: bool,
     pub(crate) permission_mode: Option<crate::permissions::PermissionMode>,
     pub(crate) permission_policy: Option<crate::approvals::ApprovalPolicy>,
     pub(crate) name: String,
@@ -112,10 +120,21 @@ pub(crate) struct WorkspaceBootstrapResponse {
     pub(crate) steward: super::AgentRuntimeSnapshotResponse,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WorkspaceImportAccess {
+    Ask,
+    ReadOnly,
+    Allow,
+}
+
 #[derive(Clone, Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct WorkspaceResumeRequest {
     pub(crate) root_path: String,
+    /// The preview the local owner reviewed. It does not grant access on its own.
+    pub(crate) review_revision: String,
+    pub(crate) access: WorkspaceImportAccess,
 }
 
 #[derive(Clone, Debug, Serialize, ToSchema)]

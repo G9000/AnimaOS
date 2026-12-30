@@ -21,13 +21,84 @@ pub fn open() -> io::Result<ExitCode> {
     if std::env::var_os("ANIMA_NO_OPEN").is_some_and(|value| value == "1") {
         return Ok(ExitCode::SUCCESS);
     }
-    ::open::that(&url).map_err(|error| {
+    open_browser(&url).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!("could not open {server_url}/: {error}"),
         )
     })?;
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn open_browser(url: &str) -> io::Result<()> {
+    ::open::that(url)
+}
+
+// Use the default URL handler directly. PowerShell startup can outlast a launch code.
+#[cfg(windows)]
+fn browser_command(url: &str) -> io::Result<std::process::Command> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let parsed = reqwest::Url::parse(url)
+        .ok()
+        .filter(|parsed| {
+            parsed.scheme() == "http"
+                && parsed.host_str() == Some("127.0.0.1")
+                && parsed.username().is_empty()
+                && parsed.password().is_none()
+                && parsed.path() == "/"
+                && parsed.fragment().is_none()
+        })
+        .ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "invalid local console address")
+        })?;
+    let system = std::env::var_os("SystemRoot")
+        .map(std::path::PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "Windows system directory unavailable",
+            )
+        })?
+        .join("System32");
+    let mut command = Command::new(system.join("rundll32.exe"));
+    command
+        .current_dir(system)
+        .args(["url.dll,FileProtocolHandler", parsed.as_str()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000);
+    Ok(command)
+}
+
+#[cfg(windows)]
+pub(crate) fn open_browser(url: &str) -> io::Result<()> {
+    use std::time::{Duration, Instant};
+    let mut handler = browser_command(url)?.spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = handler.try_wait()? {
+            return if status.success() {
+                Ok(())
+            } else {
+                Err(io::Error::other(
+                    "Windows could not launch the default browser",
+                ))
+            };
+        }
+        if Instant::now() >= deadline {
+            let _ = handler.kill();
+            let _ = handler.wait();
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Windows took too long to open the console",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// Explorer/Finder/menu launches have nowhere useful to print an error.
@@ -124,6 +195,26 @@ pub fn relaunch_detached() -> io::Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::console_url;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_opens_only_the_local_console_via_the_default_url_handler() {
+        let url = console_url("http://127.0.0.1:8080", Some("admin"));
+        let command = super::browser_command(&url).unwrap();
+        let program = std::path::Path::new(command.get_program());
+        assert!(program.is_absolute() && program.ends_with("System32/rundll32.exe"));
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            ["url.dll,FileProtocolHandler", &url]
+        );
+        for invalid in [
+            "file:///foo",
+            "http://127.0.0.1:8080@other.example/",
+            "https://other.example/",
+        ] {
+            assert!(super::browser_command(invalid).is_err());
+        }
+    }
 
     #[test]
     fn the_console_url_carries_a_launch_code() {

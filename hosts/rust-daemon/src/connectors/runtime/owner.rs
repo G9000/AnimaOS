@@ -230,6 +230,7 @@ impl ConnectorManager {
                 assistant_message_id: reply_id,
                 text: reply.text.clone(),
                 created_at_ms: now_ms(),
+                attempted_at_ms: None,
                 delivered_at_ms: None,
                 attempts: 0,
                 delivery_state: if stopped {

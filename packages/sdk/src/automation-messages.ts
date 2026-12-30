@@ -3,7 +3,7 @@
  * appends an assistant message whose `text` is written for the model; the
  * owner reads the structured `metadata` instead. `automation` is a full card
  * (a reminder or a report); `automationNote` is a one-line note that the
- * text went somewhere else (a Discord channel).
+ * report has a Discord destination. Read delivery evidence separately.
  */
 
 export interface AutomationCardMeta {
@@ -16,12 +16,13 @@ export interface AutomationCardMeta {
   reminder: boolean;
   /** The text to show. */
   body: string;
-  /** `telegram`: a copy was also sent to Telegram. */
+  destinationLabel?: string;
   delivery: 'main' | 'telegram';
   /** The run failed or was interrupted: `body` is a notice, or a reminder's
    *  saved text, instead of the agent's reply. */
   failed?: true;
   runId: string;
+  occurrenceId?: string;
   firedAtMs: number;
 }
 
@@ -29,10 +30,10 @@ export interface AutomationNoteMeta {
   kind: 'automationNote';
   automationId: string;
   automationName: string;
-  /** The full text that was sent. */
+  /** The complete report. */
   body: string;
   delivery: 'discord';
-  /** The run failed or was interrupted: a reminder's saved text was sent. */
+  /** The run failed or was interrupted. */
   failed?: true;
   /** Where it went, e.g. `#home`. */
   destinationLabel: string;
@@ -41,6 +42,7 @@ export interface AutomationNoteMeta {
   /** The message in that session. */
   destinationMessageId?: string;
   runId: string;
+  occurrenceId?: string;
   firedAtMs: number;
 }
 
@@ -80,12 +82,15 @@ function time(fields: Fields, key: string): number | null {
 export function automationMessageMeta(
   message: AutomationMessageLike,
 ): AutomationMessageMeta | null {
-  const fields = fieldsOf(message.metadata) ?? fieldsOf(message.content?.metadata);
+  const fields =
+    fieldsOf(message.metadata) ?? fieldsOf(message.content?.metadata);
   if (!fields) return null;
   if (fields.kind !== 'automation' && fields.kind !== 'automationNote')
     return null;
   const automationId = text(fields, 'automationId');
   const runId = text(fields, 'runId');
+  const occurrenceId = text(fields, 'occurrenceId');
+  const destinationLabel = text(fields, 'destinationLabel');
   const firedAtMs = time(fields, 'firedAtMs');
   if (!automationId || !runId || firedAtMs === null) return null;
   const automationName = text(fields, 'automationName') ?? 'Automation';
@@ -101,6 +106,8 @@ export function automationMessageMeta(
       body,
       delivery: fields.delivery === 'telegram' ? 'telegram' : 'main',
       ...failed,
+      ...(occurrenceId ? { occurrenceId } : {}),
+      ...(destinationLabel ? { destinationLabel } : {}),
       runId,
       firedAtMs,
     };
@@ -117,6 +124,7 @@ export function automationMessageMeta(
     ...(destinationSessionId ? { destinationSessionId } : {}),
     ...(destinationMessageId ? { destinationMessageId } : {}),
     ...failed,
+    ...(occurrenceId ? { occurrenceId } : {}),
     runId,
     firedAtMs,
   };

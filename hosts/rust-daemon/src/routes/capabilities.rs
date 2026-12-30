@@ -211,13 +211,29 @@ fn metadata(name: &str) -> (&'static str, Vec<&'static str>) {
     match name {
         name if crate::tools::desktop::is_tool(name) => (
             "desktop",
-            vec!["Windows, a direct owner chat without a browser selection, explicit Custom grants and one-time approval. The owner picks one local window for this turn."],
+            vec!["Windows and a direct owner chat without a browser selection. The owner picks one window for this turn. Custom needs desktop grants and one-time approval for each request. Unrestricted approves eligible requests automatically."],
         ),
         "generate_image" | "edit_image" => (
             "utility",
             vec![
-                "A direct owner chat, workspace, durable image storage, a locally ready OpenAI credential, explicit tool grants and exact owner approval. Local configuration is not provider health; saved-byte readback does not prove visual correctness.",
+                "A direct owner chat, workspace, durable image storage, a locally ready OpenAI credential and explicit tool grants. Each paid request requires exact approval, granted automatically in Unrestricted. Provider availability and image quality still need verification.",
             ],
+        ),
+        crate::tools::account_action::NAME => (
+            "productivity",
+            vec!["Unrestricted in a direct owner chat, a connected account and an eligible email draft or calendar change from the same run. No separate send or apply prompt."],
+        ),
+        name if crate::tools::account_action::SOURCES.contains(&name) => (
+            "productivity",
+            vec!["A connected account and permission to prepare a draft. Sending or applying it is a separate action."],
+        ),
+        "mail_list_messages" | "calendar_list_events" => (
+            "productivity",
+            vec!["A connected account and permission to read it."],
+        ),
+        crate::tools::PLAN_TOOL => (
+            "utility",
+            vec!["In Plan mode, changes wait for the owner to choose Start plan, even in Unrestricted."],
         ),
         "execute_code" => (
             "terminal",

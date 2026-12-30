@@ -11,6 +11,7 @@ import {
   LATER_CHOICES,
   SNOOZE_MINUTES,
   reminderState,
+  deliveryFor,
   type AutomationCardActions,
   type ReminderState,
 } from '../../lib/automation-cards';
@@ -24,9 +25,9 @@ import {
   HashIcon,
   SnoozeIcon,
   SparkIcon,
-  TelegramIcon,
 } from '../icons';
 import { MarkdownMessage } from '../MarkdownMessage';
+import { DeliveryReceipt } from '../automations/DeliveryReceipt';
 import { formatTime } from '../ui-bits';
 
 /** An automation run's words in the main chat (the daemon's message
@@ -53,11 +54,25 @@ function isoTime(ms: number): string {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : '';
 }
 
-function AlsoTelegram() {
+function Receipt({
+  meta,
+  actions,
+}: {
+  meta: AutomationMessageMeta;
+  actions?: AutomationCardActions;
+}) {
+  const automation = actions?.automations.find(
+    (item) => item.id === meta.automationId,
+  );
+  const service = meta.delivery === 'telegram' ? 'Telegram' : 'Discord';
   return (
-    <span className="automation-card-also">
-      <TelegramIcon size={12} /> Also sent to Telegram
-    </span>
+    <DeliveryReceipt
+      automation={automation}
+      event={deliveryFor(automation, meta)}
+      fallback={[service, meta.destinationLabel].filter(Boolean).join(' · ')}
+      online={actions?.online ?? false}
+      onResend={actions?.onResend}
+    />
   );
 }
 
@@ -75,8 +90,11 @@ function EditWatchButton({
   actions?: AutomationCardActions;
 }) {
   if (!actions?.loaded || !actions.onEditAutomation) return null;
-  const automation = actions.automations.find((item) => item.id === automationId);
-  if (!automation || automation.goalCheck || automation.trigger.type === 'once') return null;
+  const automation = actions.automations.find(
+    (item) => item.id === automationId,
+  );
+  if (!automation || automation.goalCheck || automation.trigger.type === 'once')
+    return null;
   return (
     <button
       type="button"
@@ -113,7 +131,10 @@ function ReportCard({
         <SparkIcon size={16} className="automation-card-icon" />
         <div className="automation-card-titles">
           <h3 className="automation-card-title">{name}</h3>
-          <p className="automation-card-sub">{meta.goalId ? 'Follow-up' : 'Automation'}{trigger}</p>
+          <p className="automation-card-sub">
+            {meta.goalId ? 'Follow-up' : 'Automation'}
+            {trigger}
+          </p>
         </div>
         <time
           className="automation-card-time"
@@ -128,7 +149,7 @@ function ReportCard({
       <EditWatchButton automationId={meta.automationId} actions={actions} />
       {meta.delivery === 'telegram' && (
         <footer className="automation-card-foot">
-          <AlsoTelegram />
+          <Receipt meta={meta} actions={actions} />
         </footer>
       )}
     </article>
@@ -262,12 +283,11 @@ function ReminderCard({
               </span>
             )}
           </div>
-          {meta.delivery === 'telegram' && <AlsoTelegram />}
         </footer>
       )}
-      {state === null && meta.delivery === 'telegram' && (
+      {meta.delivery === 'telegram' && (
         <footer className="automation-card-foot">
-          <AlsoTelegram />
+          <Receipt meta={meta} actions={actions} />
         </footer>
       )}
       {problem && (
@@ -295,7 +315,7 @@ function DiscordNote({
       <div className="automation-note-row">
         <HashIcon size={14} className="automation-card-icon" />
         <span className="automation-note-text">
-          {name} went to Discord · {where}
+          {name} · Discord · {where}
         </span>
         <time
           className="automation-card-time"
@@ -318,12 +338,13 @@ function DiscordNote({
           type="button"
           className="automation-note-toggle"
           aria-expanded={open}
-          aria-label={`${open ? 'Hide' : 'Show'} what ${name} sent`}
+          aria-label={`${open ? 'Hide' : 'Show'} report from ${name}`}
           onClick={() => setOpen((value) => !value)}
         >
           <ChevronIcon size={14} />
         </button>
       </div>
+      <Receipt meta={meta} actions={actions} />
       {open && (
         <div className="automation-note-body">
           <MarkdownMessage>{revealInvisible(meta.body).text}</MarkdownMessage>

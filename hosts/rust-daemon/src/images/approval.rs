@@ -55,13 +55,13 @@ impl ImageWitness {
             || record.arguments_truncated
             || actual != expected
             || !record.resolution.as_ref().is_some_and(|r| {
-                r.resolved_by == ResolvedBy::Owner
+                matches!(r.resolved_by, ResolvedBy::Owner | ResolvedBy::Unrestricted)
                     && r.decision == Some(ApprovalDecisionKind::AllowOnce)
                     && r.matcher.is_none()
                     && r.rule_id.is_none()
             })
         {
-            return Err("Images require the exact owner AllowOnce review".into());
+            return Err("Images require an exact owner or Unrestricted approval".into());
         }
         Ok(ImageOwnerApproval {
             witness: self.clone(),
@@ -145,10 +145,15 @@ mod tests {
         assert!(disclosure.contains("OpenAI") && disclosure.contains("API charges"));
     }
     #[test]
-    fn only_the_exact_owner_allow_once_creates_image_authority() {
+    fn only_an_exact_owner_or_unrestricted_allow_once_creates_image_authority() {
         let witness = witness();
         let request = allowed(&witness, ApprovalDecisionKind::AllowOnce);
         assert!(witness.resolve(&request).is_ok());
+        let mut automatic = request.clone();
+        automatic.resolution.as_mut().unwrap().resolved_by = ResolvedBy::Unrestricted;
+        assert!(witness.resolve(&automatic).is_ok());
+        automatic.tool_call_id = "replayed".into();
+        assert!(witness.resolve(&automatic).is_err());
         for decision in [
             ApprovalDecisionKind::AllowAlways,
             ApprovalDecisionKind::AllowSession,

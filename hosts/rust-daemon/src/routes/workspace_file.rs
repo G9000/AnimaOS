@@ -50,9 +50,18 @@ pub(crate) struct WorkspaceFileAgent {
     pub(crate) provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tools: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) denied_actions: Vec<crate::approvals::RiskClass>,
 }
 
 impl WorkspaceFileAgent {
+    pub(crate) fn read_only(&self) -> bool {
+        self.tools
+            .iter()
+            .flatten()
+            .all(|name| crate::permissions::PermissionMode::is_inspection_tool(name))
+    }
+
     pub(crate) fn effective_provider(&self, workspace_provider: &str) -> String {
         self.provider
             .as_deref()
@@ -83,11 +92,37 @@ pub(crate) fn load_workspace_file(path: &Path) -> Result<WorkspaceFile, ApiError
             "anima.yaml: agents must list at least one agent",
         ));
     }
+    let mut names = std::collections::BTreeSet::new();
     for agent in &file.agents {
+        if agent
+            .denied_actions
+            .contains(&crate::approvals::RiskClass::Read)
+        {
+            return Err(ApiError::bad_request_static(
+                "anima.yaml: read is not a configurable action",
+            ));
+        }
         if agent.name.trim().is_empty() {
             return Err(ApiError::bad_request_static(
                 "anima.yaml: agent name is required",
             ));
+        }
+        let name = agent.name.trim();
+        if !names.insert(name.to_lowercase()) {
+            return Err(ApiError::bad_request(format!(
+                "anima.yaml: duplicate agent name '{name}'"
+            )));
+        }
+        if agent
+            .model
+            .as_deref()
+            .unwrap_or(&file.model)
+            .trim()
+            .is_empty()
+        {
+            return Err(ApiError::bad_request(format!(
+                "anima.yaml: agent {name} has no model and the file sets no default"
+            )));
         }
         if agent.system.trim().is_empty() {
             return Err(ApiError::bad_request(format!(

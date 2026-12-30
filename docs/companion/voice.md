@@ -6,8 +6,8 @@ You can also transcribe a selected WAV attachment.
 
 ## Install Whisper for offline dictation
 
-1. Open **Settings → You and Anima → Voice → Microphone**. If the chat
-   microphone offers to download Whisper, follow **Voice settings**.
+1. Choose the microphone in chat to open the Whisper download, or go to
+   **Settings → You and Anima → Voice → Microphone**.
 2. Choose **Download Whisper · 83 MB**. AnimaOS downloads multilingual
    Whisper Base and the Silero voice detector from Hugging Face. It verifies
    both files before use. Cancel during the download if needed. A retry
@@ -17,9 +17,8 @@ You can also transcribe a selected WAV attachment.
    You can leave it off to transcribe only WAV attachments.
 4. Open **More voice options** and choose **Check local model**. To try the
    microphone, choose **Record sample**. The check itself records nothing.
-5. Return to your chat. The default **Prefer this computer** setting uses
-   Whisper on localhost as soon as the download finishes. Select **Only
-   this computer** to require local transcription on any connection.
+5. Return to your chat. With the default **Only this computer** setting,
+   the microphone uses Whisper as soon as the download finishes.
 
 The download goes to the computer running AnimaOS. Whisper runs on its CPU
 without a restart, Python, or an API key. An administrator's manual speech
@@ -49,8 +48,8 @@ text to an online service.
 
 ## Have a hands-free conversation
 
-1. Set up local Whisper and choose a voice. In **Microphone**, select **Prefer
-   this computer** or **Only this computer**. Use a browser with microphone
+1. Set up local Whisper and choose a voice. In **Microphone**, select **Only
+   this computer** or **Prefer this computer**. Use a browser with microphone
    access and AudioWorklet support over localhost or HTTPS.
 2. In your own Web Chat, choose **Talk**, read the microphone notice and choose
    **Start talking**. Wait for **Listening**. The first start can take longer
@@ -94,7 +93,7 @@ Under **Microphone → More voice options → Turn speech into text**, choose
 where speech is processed. AnimaOS keeps any choice already saved in this
 browser.
 
-- **Only this computer** requires Whisper. It transcribes audio in memory
+- **Only this computer** is the default. Whisper transcribes audio in memory
   on the computer running AnimaOS. If you connect to another computer, your
   recording goes to that computer. AnimaOS never falls back to browser speech
   in this mode. If Whisper needs installing, the mic opens Voice settings.
@@ -103,17 +102,16 @@ browser.
   A busy or timed-out worker lets you **Retry transcription** from memory or
   **Discard** the recording. Starting over, switching chats or leaving the
   composer releases the pending recording. A failed clip stays local.
-- **Prefer this computer** is the default. On localhost with microphone
-  capture support, AnimaOS checks for local Whisper. If the check fails,
-  retry it or select another engine. Before installation, on remote consoles
-  or with a different provider, you can choose **Use browser in this tab**
-  to allow browser speech.
+- **Prefer this computer** checks for local Whisper on localhost when the
+  browser supports microphone capture. If the check fails, retry it or select
+  another engine. Before installation, on remote consoles or with a different
+  provider, you can choose **Use browser in this tab** to allow browser speech.
 - **In the browser** previews words while you speak. It uses the browser's
   default microphone and may send speech to the browser vendor's online
   service. If the service stops before confirming the last words, review the
   recovered text. Choose **Only this computer** to keep processing on your daemon.
 - **Input device → Off** hides the chat mic and disables the dictation shortcut
-  on this device. Choosing a microphone again restores **Prefer this computer**
+  on this device. Choosing a microphone again restores **Only this computer**
   and keeps your language, dictionary and read-aloud preferences.
 
 **Spoken language** defaults to detection in Whisper and the browser language

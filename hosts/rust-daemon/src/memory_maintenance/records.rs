@@ -197,6 +197,18 @@ pub(crate) struct MaintenanceRegistry {
     pub(crate) operations: BTreeMap<String, MaintenanceOperation>,
 }
 impl MaintenanceRegistry {
+    pub(crate) fn has_active_agent(&self, agent_id: &str) -> bool {
+        self.operations.values().any(|op| {
+            op.agent_id == agent_id
+                && matches!(
+                    op.state,
+                    MaintenanceState::Reviewing
+                        | MaintenanceState::PreparedApply
+                        | MaintenanceState::PreparedUndo
+                )
+        })
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
         if self.operations.len() > MAX_OPERATIONS
             || self.sources.len() > MAX_SOURCES

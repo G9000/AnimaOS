@@ -253,8 +253,8 @@ it('picks an available local model before recording without requesting the brows
   expect(send).not.toHaveBeenCalled();
 });
 
-it('offers installation before capture in local-only mode and never offers the browser', async () => {
-  saveVoiceSettings({ dictationEngine: 'local' });
+it('offers Whisper installation by default without capturing or offering browser speech', async () => {
+  localStorage.clear();
   const { start } = localMicrophone();
   const browser = vi.spyOn(Recognition.prototype, 'start');
   vi.spyOn(daemon.voice, 'capabilities')
@@ -285,8 +285,8 @@ it('offers installation before capture in local-only mode and never offers the b
   expect(input()).toHaveValue('my words');
 });
 
-it('keeps local-only input closed when only a cloud provider is available', async () => {
-  saveVoiceSettings({ dictationEngine: 'local' });
+it('keeps the default mic closed when only a cloud provider is available', async () => {
+  localStorage.clear();
   const { start } = localMicrophone();
   const browser = vi.spyOn(Recognition.prototype, 'start');
   vi.mocked(daemon.voice.capabilities).mockResolvedValue({

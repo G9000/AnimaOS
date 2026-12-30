@@ -1,5 +1,5 @@
 //! What an automation leaves in the owner's main chat when it speaks: a card
-//! (shown in full there), or a note when the output went to Discord. The
+//! (shown in full there), or a note when output is queued for Discord. The
 //! main chat always hears about it, so its agent can answer "where did my
 //! reminder go?" and the console can link to it.
 //!
@@ -13,14 +13,14 @@ use anima_core::{Content, DataValue, Message, MessageRole};
 
 use super::{automations::display_name, ScheduleTrigger, ScheduledPromptRecord};
 
-/// Where the automation's output went besides the main chat.
+/// The destination of the queued copy, when there is one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MainChatDelivery {
     /// Only the main chat.
     Main,
     /// The main chat, and a copy to the owner's Telegram chat.
     Telegram,
-    /// Posted to a Discord channel; the main chat gets a note.
+    /// Queued for a Discord channel. The main chat gets a note.
     Discord {
         /// `#channel`, as the owner knows it.
         label: String,
@@ -58,6 +58,7 @@ pub(crate) fn main_chat_message(
         ("reminder".to_string(), DataValue::Bool(reminder)),
         ("body".to_string(), string(reply)),
         ("runId".to_string(), string(&report.run_id)),
+        ("occurrenceId".to_string(), string(&report.occurrence_id)),
         (
             "firedAtMs".to_string(),
             DataValue::Number(report.fired_at_ms as f64),
@@ -83,7 +84,10 @@ pub(crate) fn main_chat_message(
                 string(if telegram { "telegram" } else { "main" }),
             );
             let copy = if telegram {
-                " A copy was sent to the owner's Telegram chat."
+                if let Some(recipient) = record.target.recipient() {
+                    metadata.insert("destinationLabel".into(), string(recipient.label()));
+                }
+                " A Telegram copy is queued. Check the receipt for provider confirmation."
             } else {
                 ""
             };
@@ -117,7 +121,7 @@ pub(crate) fn main_chat_message(
                 metadata.insert("destinationMessageId".into(), string(message_id));
             }
             format!(
-                "[{what} \"{name}\" (automation {id}) was posted to Discord {label}, not here. Discord accepting it does not show the owner read it. What was posted:]\n\n{reply}",
+                "[{what} \"{name}\" (automation {id}) is queued for Discord {label}. Check the receipt for provider confirmation. Report:]\n\n{reply}",
                 id = record.id
             )
         }

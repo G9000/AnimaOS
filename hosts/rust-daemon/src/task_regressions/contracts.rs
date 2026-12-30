@@ -138,6 +138,18 @@ impl RegressionRegistry {
         self.runs.len()
     }
 
+    pub(crate) fn has_active_agent(&self, agent_id: &str) -> bool {
+        self.runs.iter().any(|run| {
+            run.request.baseline.agent_id == agent_id && run.status == RunStatus::Running
+        })
+    }
+
+    pub(crate) fn erase_agent(&mut self, agent_id: &str) {
+        // Each comparison is pinned to one agent. Reusable suites and usage limits stay.
+        self.runs
+            .retain(|run| run.request.baseline.agent_id != agent_id);
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
         if self.suites.len() > MAX_SUITES
             || self.runs.len() > MAX_REPORTS

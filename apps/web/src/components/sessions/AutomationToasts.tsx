@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import {
-  DaemonHttpError,
-  type Automation,
-} from '@animaos/sdk';
+import { DaemonHttpError, type Automation } from '@animaos/sdk';
 
 import { COMPANION_UNREACHABLE } from '../../lib/approvals';
 import {
   SNOOZE_MINUTES,
+  deliveryFor,
+  deliveryStatus,
   reminderState,
 } from '../../lib/automation-cards';
 import {
@@ -165,9 +164,7 @@ function ReminderToast({
           type="button"
           className="studio-tool-button"
           disabled={busy || !online || !automation}
-          onClick={() =>
-            void act((target) => onSnooze(target, SNOOZE_MINUTES))
-          }
+          onClick={() => void act((target) => onSnooze(target, SNOOZE_MINUTES))}
         >
           <SnoozeIcon size={13} /> Snooze {SNOOZE_MINUTES} min
         </button>
@@ -187,7 +184,8 @@ function ReminderToast({
       <footer className="automation-toast-foot">
         {telegram ? (
           <span className="automation-card-also">
-            <TelegramIcon size={12} /> Also sent to Telegram
+            <TelegramIcon size={12} /> Telegram ·{' '}
+            {deliveryStatus(deliveryFor(automation, toast.meta))}
           </span>
         ) : (
           <span />

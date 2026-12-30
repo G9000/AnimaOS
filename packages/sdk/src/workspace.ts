@@ -1,4 +1,5 @@
 import type { AgentSnapshot } from './agents.js';
+import type { PolicyClass } from './approvals.js';
 import type { DaemonClient } from './client.js';
 import type { AgentPermissions } from './types.js';
 
@@ -52,8 +53,14 @@ export interface WorkspaceBootstrapResponse {
   steward: AgentSnapshot;
 }
 
+export type WorkspaceImportAccess = 'ask' | 'read_only' | 'allow';
+
 export interface WorkspaceInspectAgentPreview {
   name: string;
+  tools: string[];
+  readOnly: boolean;
+  alreadyLocal: boolean;
+  deniedActions: PolicyClass[];
   bio?: string;
   provider: string;
   model: string;
@@ -61,6 +68,7 @@ export interface WorkspaceInspectAgentPreview {
 
 export interface WorkspaceInspectResponse {
   found: boolean;
+  reviewRevision?: string;
   companyName?: string;
   mission?: string;
   values?: string[];
@@ -71,6 +79,8 @@ export interface WorkspaceInspectResponse {
 
 export interface WorkspaceResumeRequest {
   rootPath: string;
+  reviewRevision: string;
+  access: WorkspaceImportAccess;
 }
 
 export interface WorkspaceResumeResponse {
@@ -154,10 +164,17 @@ export class WorkspaceClient {
     );
   }
 
-  resume(rootPath: string): Promise<WorkspaceResumeResponse> {
+  resume(
+    rootPath: string,
+    review: Omit<WorkspaceResumeRequest, 'rootPath'>,
+  ): Promise<WorkspaceResumeResponse> {
     return this.client.requestJson('/api/workspace/resume', {
       method: 'POST',
-      body: { rootPath } satisfies WorkspaceResumeRequest,
+      body: {
+        rootPath,
+        access: review.access,
+        reviewRevision: review.reviewRevision,
+      } satisfies WorkspaceResumeRequest,
     });
   }
 

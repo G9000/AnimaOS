@@ -83,7 +83,7 @@ pub(crate) use usage::{
 };
 pub(crate) use workspace::{
     BootstrapAgentRequest, WorkspaceBootstrapRequest, WorkspaceBootstrapResponse,
-    WorkspaceConfigRequest, WorkspaceConfigResponse, WorkspaceInspectAgentPreview,
-    WorkspaceInspectQuery, WorkspaceInspectResponse, WorkspaceResponse, WorkspaceResumeRequest,
-    WorkspaceResumeResponse,
+    WorkspaceConfigRequest, WorkspaceConfigResponse, WorkspaceImportAccess,
+    WorkspaceInspectAgentPreview, WorkspaceInspectQuery, WorkspaceInspectResponse,
+    WorkspaceResponse, WorkspaceResumeRequest, WorkspaceResumeResponse,
 };

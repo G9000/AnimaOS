@@ -16,7 +16,16 @@ import {
   describeTrigger,
   localTimeZone,
 } from '../../lib/automations';
-import { discordChannelLabel } from '../../lib/automation-cards';
+import { Button } from '@ui-sdk/react/button';
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox';
+import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio';
+import {
+  destinationKey,
+  needsRecipient,
+  NO_DESTINATIONS,
+  type AutomationDestination,
+} from '../../lib/automation-destinations';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { daemon } from '../../lib/daemon-api';
 import { PHRASE_EXAMPLES, parseSchedule } from '../../lib/schedule-parse';
 import { invisibleNote, revealInvisible } from '../../lib/skills';
@@ -28,19 +37,14 @@ export interface AutomationDraft {
   trigger: AutomationTrigger | null;
   activeHours: ActiveHours | null;
   deliveryHours: ActiveHours | null;
-  /** Null when the owner did not pick one, or picked Telegram with no
-   *  connector to point at: an edit then keeps what is stored, and a new
-   *  automation runs in its own thread. */
+  /** Null on edits that preserve the exact saved recipient. */
   target: AutomationTarget | null;
 }
 
 export interface AutomationEditorProps {
   /** Null for a new automation. */
   automation: Automation | null;
-  /** The companion's Telegram connector with an approved chat, if any. */
-  telegramConnectorId: string | null;
-  /** Ready Discord bots with an explicitly configured home channel. */
-  discordDestinations?: { connectorId: string; label: string }[];
+  destinations?: readonly AutomationDestination[];
   /** True when the daemon took it. */
   onSave: (draft: AutomationDraft) => Promise<boolean>;
   onCancel: () => void;
@@ -63,8 +67,7 @@ function zoneOf(automation: Automation | null): string {
  *  and where it runs. */
 export function AutomationEditor({
   automation,
-  telegramConnectorId,
-  discordDestinations = [],
+  destinations = NO_DESTINATIONS,
   onSave,
   onCancel,
 }: AutomationEditorProps) {
@@ -92,12 +95,17 @@ export function AutomationEditor({
     automation?.deliveryHours ?? null,
   );
   const initialTarget =
-    automation?.target.type === 'connector'
-      ? automation.target.connectorId === telegramConnectorId
-        ? 'telegram'
-        : `discord:${automation.target.connectorId}`
-      : 'workspace';
+    automation && needsRecipient(automation)
+      ? 'unbound'
+      : destinationKey(automation?.target);
   const [target, setTarget] = useState(initialTarget);
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  const selected = destinations.find(
+    (item) => destinationKey(item.target) === target,
+  );
+  const missing = target !== 'workspace' && !selected;
+  const sharing =
+    selected?.target.recipient.allowGroup && target !== initialTarget;
   const [preview, setPreview] = useState<Preview>(null);
   const [saving, setSaving] = useState(false);
 
@@ -194,23 +202,12 @@ export function AutomationEditor({
         ) &&
         deliveryHours.start !== deliveryHours.end)) &&
     !saving &&
-    (Boolean(automation && target === initialTarget) ||
-      target === 'workspace' ||
-      (target === 'telegram' && Boolean(telegramConnectorId)) ||
-      discordDestinations.some(
-        (item) => `discord:${item.connectorId}` === target,
-      ));
+    !missing &&
+    (!sharing || confirmed === target);
 
   const pickedTarget = (): AutomationTarget | null => {
     if (automation && target === initialTarget) return null;
-    if (target === 'workspace') return { type: 'workspace' };
-    const discord = discordDestinations.find(
-      (item) => `discord:${item.connectorId}` === target,
-    );
-    if (discord) return { type: 'connector', connectorId: discord.connectorId };
-    return telegramConnectorId
-      ? { type: 'connector', connectorId: telegramConnectorId }
-      : null;
+    return selected?.target ?? { type: 'workspace' };
   };
 
   const submit = async () => {
@@ -361,6 +358,11 @@ export function AutomationEditor({
         )}
         {!eventMode && preview && 'runs' in preview && (
           <section className="automation-preview" aria-label="Next runs">
+            <p>
+              {missing
+                ? 'Choose a recipient'
+                : (selected?.label ?? 'Main chat only')}
+            </p>
             <ul>
               {preview.runs.map((run) => (
                 <li key={run}>{formatWhen(run)}</li>
@@ -503,45 +505,82 @@ export function AutomationEditor({
           )}
         </fieldset>
       )}
-      <label className="automation-field">
-        Runs in
-        <select
-          value={target}
-          onChange={(event) => setTarget(event.target.value)}
+      <fieldset className="automation-fieldset automation-destinations">
+        <legend>Deliver to</legend>
+        <RadioGroup
+          aria-label="Deliver to"
+          value={missing ? null : target}
+          onValueChange={(value) => {
+            if (!value) return;
+            setTarget(value);
+            setConfirmed(null);
+          }}
         >
-          <option value="workspace">Main chat</option>
-          <option value="telegram" disabled={!telegramConnectorId}>
-            Main chat + Telegram
-          </option>
-          {discordDestinations.map((item) => (
-            <option
-              key={item.connectorId}
-              value={`discord:${item.connectorId}`}
-            >
-              Discord {discordChannelLabel(item.label)} (note in main chat)
-            </option>
+          <label>
+            <Radio value="workspace">
+              <RadioIndicator />
+            </Radio>
+            Main chat only
+          </label>
+          {destinations.map((item) => (
+            <label key={destinationKey(item.target)}>
+              <Radio value={destinationKey(item.target)}>
+                <RadioIndicator />
+              </Radio>
+              {item.label}
+            </label>
           ))}
-          {target.startsWith('discord:') &&
-            !discordDestinations.some(
-              (item) => `discord:${item.connectorId}` === target,
-            ) && (
-              <option value={target} disabled>
-                Saved connector (unavailable)
-              </option>
-            )}
-        </select>
-      </label>
-      <p className="automation-help">
-        The main chat always gets a card or a note, wherever else this goes.
-      </p>
+        </RadioGroup>
+        {missing ? (
+          <p className="automation-problem">
+            The saved recipient is unavailable. Choose a destination to
+            continue.
+          </p>
+        ) : selected ? (
+          <p className="automation-help">
+            {selected.target.recipient.kind === 'discordChannel'
+              ? 'Reports go to this channel. Your main chat gets a note.'
+              : 'Your main chat gets the report and this Telegram chat gets a copy.'}
+          </p>
+        ) : null}
+        {sharing && selected && (
+          <label className="automation-share" data-agent-hidden>
+            <Checkbox
+              checked={confirmed === target}
+              onCheckedChange={(checked, details) => {
+                if (details.source === 'agent') return details.cancel();
+                setConfirmed(checked === true ? target : null);
+              }}
+            >
+              <CheckboxIndicator aria-hidden="true">
+                <PhosphorIcon name="check" size={14} />
+              </CheckboxIndicator>
+            </Checkbox>
+            Share every report with everyone in {selected.label}.
+          </label>
+        )}
+        {automation &&
+          target !== initialTarget &&
+          Boolean(automation.pendingReportCount) && (
+            <p className="automation-help">
+              Changing the recipient cancels {automation.pendingReportCount}{' '}
+              waiting report(s).
+            </p>
+          )}
+      </fieldset>
       <div className="automation-actions">
-        <button
+        <Button
           type="submit"
+          data-agent-confirm={
+            selected
+              ? 'Schedule delivery to ' + selected.label
+              : 'Save this automation.'
+          }
           className="studio-tool-button"
           disabled={!canSave}
         >
           {automation ? 'Save changes' : 'Create automation'}
-        </button>
+        </Button>
         <button type="button" className="studio-tool-button" onClick={onCancel}>
           Cancel
         </button>

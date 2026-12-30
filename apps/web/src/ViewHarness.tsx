@@ -9,6 +9,7 @@ import {
 import {
   isTerminalRunStatus,
   type ApprovalPolicy,
+  type AgentResetRequest,
   type Automation,
   type MemorySearchResult,
   type RunMode,
@@ -43,10 +44,13 @@ import { useDaemonBootstrap } from './hooks/useDaemonBootstrap';
 import { useFirstChat, type FirstChatView } from './hooks/useFirstChat';
 import { useLiveSession } from './hooks/useLiveSession';
 import { useMainChat } from './hooks/useMainChat';
-import { useSessionCommands } from './hooks/useSessionCommands';
+import {
+  useSessionCommands,
+  type CommandChatPatch,
+} from './hooks/useSessionCommands';
 import { useChatModelPreferences } from './hooks/useChatModelPreferences';
 import { parseChatModelCommand } from './lib/chat-model-command';
-import { companionPersonality } from './lib/companion-personality';
+import { ArchivedAgents } from './components/settings/ArchivedAgents';
 import { ShareConversationDialog } from './components/sessions/ShareConversationDialog';
 import { useSessionPending } from './hooks/useSessionPending';
 import { useSessionSends } from './hooks/useSessionSends';
@@ -88,6 +92,7 @@ import { checkinScheduleId } from './lib/automations';
 import { isNewAgent } from './lib/first-chat';
 import { isWelcomeRun } from './lib/transcript';
 import { findAutomationMessage } from './lib/automation-cards';
+import { automationDestinations } from './lib/automation-destinations';
 import { shouldShowSession } from './lib/session-groups';
 import type { ChatAttention, AutomationToast } from './lib/automation-toasts';
 import { useApprovalNotifications } from './hooks/useApprovalNotifications';
@@ -97,6 +102,7 @@ import { AutomationToasts } from './components/sessions/AutomationToasts';
 import { useHashRoute, type HashRoute } from './lib/hash-route';
 import { exportFileName, sessionKey } from './lib/session-groups';
 import {
+  forgetAgentDrafts,
   loadDraft,
   storeDraft,
   loadLiteralDraft,
@@ -189,6 +195,7 @@ interface FailedDraft {
   text: string;
   /** A failed message keeps its key, so resending it unchanged is joined, not doubled. */
   idempotencyKey?: string;
+  plan?: boolean;
   attachmentIds?: string[];
   attachments?: UploadedAttachment[];
   skill?: string;
@@ -203,12 +210,13 @@ type ChatState = {
   /** A new chat is creating its session; its first message waits. */
   sending: boolean;
   error: string | null;
-  notice?: string | null;
+  notice?: CommandChatPatch['notice'];
   literalDraft?: boolean;
   /** A restored message; sent again unchanged, it reuses its key. */
   resend: {
     text: string;
     idempotencyKey: string;
+    plan?: boolean;
     attachmentIds?: string[];
     skill?: string;
     outcome?: OutcomeDefinition;
@@ -623,6 +631,8 @@ export function ViewHarness() {
   }, [activeChatKey]);
   const [chats, setChats] = useState<Record<string, ChatState>>({});
   const chat = activeChatKey ? chatState(chats, activeChatKey) : EMPTY_CHAT;
+  const cancelledSteer =
+    typeof chat.notice === 'object' ? chat.notice?.cancelled : undefined;
   const { draft, failedDrafts, sending, error: workspaceError } = chat;
   const failedDraft = failedDrafts[0]?.text ?? null;
   const storedDraftsRef = useRef(new Map<string, string>());
@@ -704,8 +714,7 @@ export function ViewHarness() {
       })),
     onAccepted: (item, result) => {
       if (!availableAgentIdsRef.current.has(item.agentId)) return;
-      if (item.spoken)
-        setTalkReceipt({ key: item.key, runId: result.run.id });
+      if (item.spoken) setTalkReceipt({ key: item.key, runId: result.run.id });
       if (item.telegram && !result.steer)
         updateChat(item.conversation, {
           delivery: { runId: result.run.id, queued: false },
@@ -805,6 +814,7 @@ export function ViewHarness() {
   const canSteer =
     activeRun !== null &&
     !activeRun.outcome &&
+    !activeRun.plan &&
     !isWelcomeRun(activeRun) &&
     activeSession?.capabilities.steer === true;
   const openPending = useSessionPending({
@@ -1261,7 +1271,7 @@ export function ViewHarness() {
     }
   };
 
-  const resetAgent = async () => {
+  const resetAgent = async (request: AgentResetRequest) => {
     if (
       !agent ||
       mcpBusyRef.current ||
@@ -1278,42 +1288,23 @@ export function ViewHarness() {
     setResetError(null);
     setSettingsSaveError(null);
     try {
-      const [personality, core, recent] = await Promise.all([
-        daemon.agentPersonality(targetAgentId),
-        daemon.coreMemory(targetAgentId),
-        daemon.recentAgentMemories(targetAgentId, 1000),
-      ]);
-      if (personality.source === 'workspace_soul') {
+      const receipt = await daemon.resetAgent(targetAgentId, request);
+      if (receipt.resetToken !== request.resetToken || !receipt.mainSessionId) {
         throw new Error(
-          'This agent reads a shared workspace SOUL.md. Reset it from Files so the shared instructions are not changed for other agents.',
+          'Could not verify the reset. Refresh this agent before trying again.',
         );
       }
-      const agentMemories = recent.memories.filter(
-        (memory) => memory.scope !== 'shared',
-      );
-      const clearCore = [
-        ...core.user.entries.map((entry) =>
-          daemon.removeCoreEntry(targetAgentId, 'user', entry.id),
-        ),
-        ...core.notes.entries.map((entry) =>
-          daemon.removeCoreEntry(targetAgentId, 'notes', entry.id),
-        ),
-      ];
-      const clearMemory = agentMemories.map((memory) =>
-        daemon.deleteMemory(memory.id, memory.content),
-      );
-      const removals = [...clearCore, ...clearMemory];
-      for (let index = 0; index < removals.length; index += 25) {
-        await Promise.all(removals.slice(index, index + 25));
-      }
-      await daemon.saveAgentPersonality(targetAgentId, {
-        content: companionPersonality({ name: agent.name }),
-        revision: personality.revision,
-      });
+      if (!isCurrentResetOperation(operation)) return;
       window.dispatchEvent(
         new CustomEvent('anima:personality-changed', { detail: targetAgentId }),
       );
-      if (isCurrentResetOperation(operation)) setResetError(null);
+      setKnownSession(null);
+      void refreshAgents();
+      void sessions.refresh();
+      navigate(
+        { kind: 'session', sessionId: receipt.mainSessionId },
+        { replace: true },
+      );
     } catch (caught) {
       if (isCurrentResetOperation(operation)) {
         setResetError(errorMessage(caught));
@@ -1326,7 +1317,7 @@ export function ViewHarness() {
     }
   };
 
-  const deleteAgent = async () => {
+  const removeAgent = async (archive: boolean) => {
     if (
       !agent ||
       mcpBusyRef.current ||
@@ -1344,12 +1335,28 @@ export function ViewHarness() {
     setSettingsSaveError(null);
     try {
       try {
-        await daemon.deleteAgent(targetAgentId);
-      } catch (caught) {
-        if (isCurrentResetOperation(operation)) {
-          setResetError(errorMessage(caught));
+        if (archive) {
+          await daemon.setAgentArchived(targetAgentId, true);
+        } else {
+          await daemon.deleteAgent(targetAgentId);
         }
-        return;
+      } catch (caught) {
+        const pending =
+          !archive &&
+          httpStatus(caught) === 503 &&
+          (await daemon.archivedAgents().then(
+            (list) =>
+              list.some(
+                (item) => item.id === targetAgentId && item.pendingErasure,
+              ),
+            () => false,
+          ));
+        if (!pending) {
+          if (isCurrentResetOperation(operation)) {
+            setResetError(errorMessage(caught));
+          }
+          return;
+        }
       }
 
       const ownsSelectedMain = isCurrentResetOperation(operation);
@@ -1358,14 +1365,41 @@ export function ViewHarness() {
         agentOperationGenerationRef.current += 1;
         currentAgentIdRef.current = null;
       }
-      availableAgentIdsRef.current.delete(targetAgentId);
-      removeAgentSnapshot(targetAgentId);
-      sends.forgetAgent(targetAgentId);
-      firstChat.forget(targetAgentId);
-      try {
-        clearCheckins(targetAgentId);
-      } catch {
-        // The daemon deletion is authoritative; local cleanup is best-effort.
+      const removed = new Set([
+        targetAgentId,
+        ...agentSnapshots
+          .filter(
+            ({ state }) =>
+              state.config.settings?.additional?.parentAgentId ===
+              targetAgentId,
+          )
+          .map(({ state }) => state.id),
+      ]);
+      for (const id of removed) {
+        availableAgentIdsRef.current.delete(id);
+        removeAgentSnapshot(id);
+        sends.forgetAgent(id);
+        if (!archive) {
+          firstChat.forget(id);
+          forgetAgentDrafts(id);
+          try {
+            clearCheckins(id);
+          } catch {
+            // The daemon deletion is authoritative. Browser storage may be disabled.
+          }
+        }
+      }
+      if (!archive) {
+        const belongsToRemoved = (key: string) =>
+          removed.has(key.split('\u0000', 1)[0]);
+        for (const key of storedDraftsRef.current.keys()) {
+          if (belongsToRemoved(key)) storedDraftsRef.current.delete(key);
+        }
+        setChats((current) =>
+          Object.fromEntries(
+            Object.entries(current).filter(([key]) => !belongsToRemoved(key)),
+          ),
+        );
       }
     } finally {
       if (resetInFlightRef.current === operation) {
@@ -1391,21 +1425,25 @@ export function ViewHarness() {
     };
   };
 
-  // Plan mode is the owner's choice for the chats they send from now on;
-  // each message tells the daemon which it is.
   const [planMode, setPlanMode] = useState(false);
-  const planModeRef = useRef(planMode);
-  planModeRef.current = planMode;
+  const canPlan = Boolean(
+    (!activeSession || activeSession.kind === 'chat') &&
+    agent?.toolNames.includes('propose_plan'),
+  );
+  const planning = planMode && canPlan;
+  const planModeRef = useRef(planning);
+  planModeRef.current = planning;
 
   const queueSend = (
     target: Pick<Session, 'agentId' | 'id' | 'kind'>,
-    conversation: string,
+    conversationKey: string,
     text: string,
     idempotencyKey: string,
     mode: RunMode = 'queue',
     skill?: string,
     attachmentInput?: SendAttachments,
     outcome?: OutcomeDefinition,
+    capturedPlan = planModeRef.current,
     capturedBrowserSelection?: BrowserSelection | null,
   ) => {
     if (
@@ -1426,16 +1464,12 @@ export function ViewHarness() {
       key: idempotencyKey,
       agentId: target.agentId,
       sessionId: target.id,
-      conversation,
+      conversation: conversationKey,
       text,
       ...(outcome ? { outcome } : {}),
       mode,
       ...(skill ? { skill } : {}),
-      ...(target.kind === 'chat' &&
-      planModeRef.current &&
-      agent?.toolNames.includes('propose_plan')
-        ? { plan: true }
-        : {}),
+      ...(target.kind === 'chat' && capturedPlan ? { plan: true } : {}),
       ...attachmentInput,
       telegram: target.kind === 'telegram',
       discord: target.kind === 'discord',
@@ -1493,6 +1527,7 @@ export function ViewHarness() {
     const lifecycleGeneration = agentLifecycleGenerationRef.current;
     if (pendingSendsRef.current.has(homeKey)) return;
     // Consume before session creation: a later completion owns only this snapshot.
+    const capturedPlan = planModeRef.current;
     const capturedBrowserSelection = consumeBrowserChoice();
     pendingSendsRef.current.add(homeKey);
     updateChat(homeKey, { sending: true, error: null, draft: '' });
@@ -1508,6 +1543,9 @@ export function ViewHarness() {
           {
             requestId: crypto.randomUUID(),
             text,
+            ...(capturedPlan ? { plan: true } : {}),
+            ...(skill ? { skill } : {}),
+            ...attachmentInput,
             ...(outcome ? { outcome, agentId: targetId } : {}),
           },
         ],
@@ -1558,6 +1596,7 @@ export function ViewHarness() {
       skill,
       attachmentInput,
       outcome,
+      capturedPlan,
       capturedBrowserSelection,
     );
   };
@@ -1678,6 +1717,7 @@ export function ViewHarness() {
     session: activeSession,
     chatKey: activeChatKey,
     draft,
+    plan: planning,
     literalDraft: chat.literalDraft,
     resend: chat.resend,
     attachments: attachments.readyAttachments,
@@ -1804,6 +1844,7 @@ export function ViewHarness() {
     online: connection === 'online',
     completeAutomation: automations.complete,
     snoozeAutomation: automations.snooze,
+    resendAutomation: automations.resend,
     openSessionAt,
   });
   const reportPendingSkillCount = useCallback(
@@ -1834,10 +1875,23 @@ export function ViewHarness() {
     return <OfflineRetry retry={retryConnection} />;
   }
 
+  const restoreAgent = async (id: string) => {
+    const previous = agentId;
+    await refreshAgents();
+    if (
+      previous !== currentAgentIdRef.current &&
+      currentAgentIdRef.current !== id
+    )
+      return;
+    selectAgent(id);
+    navigate({ kind: 'home' }, { replace: true });
+  };
+
   const onboardingLifecycleGeneration = agentLifecycleGenerationRef.current;
   if (!agent) {
     return (
       <CompanionSetup
+        archivedAgents={<ArchivedAgents onRestored={restoreAgent} />}
         retryConnection={connection === 'offline' ? retryConnection : undefined}
         providers={providers}
         providersError={providersError}
@@ -1884,7 +1938,9 @@ export function ViewHarness() {
       resetError={resetError}
       saveSettings={saveSettings}
       resetAgent={resetAgent}
-      deleteAgent={deleteAgent}
+      deleteAgent={() => void removeAgent(false)}
+      archiveAgent={() => void removeAgent(true)}
+      onRestored={restoreAgent}
       isMainAgent={agent.workspaceRole !== 'helper'}
       sections={sections}
     />
@@ -2103,11 +2159,8 @@ export function ViewHarness() {
                     agentId: activeSession.agentId,
                     sessionId: activeSession.id,
                     conversation: activeChatKey,
-                    mode: canSteer ? 'steer' : 'queue',
-                    ...(planModeRef.current &&
-                    agent?.toolNames.includes('propose_plan')
-                      ? { plan: true }
-                      : {}),
+                    mode: canSteer && !planModeRef.current ? 'steer' : 'queue',
+                    ...(planModeRef.current ? { plan: true } : {}),
                     spoken: true,
                     telegram: false,
                   });
@@ -2138,8 +2191,8 @@ export function ViewHarness() {
         },
         savedAttachmentCount: savedAttachmentIds.length,
         mode: {
-          plan: planMode,
-          canPlan: Boolean(agent?.toolNames.includes('propose_plan')),
+          plan: planning,
+          canPlan,
           onChange: setPlanMode,
         },
         model: agent
@@ -2154,9 +2207,10 @@ export function ViewHarness() {
               connection: chatModel.view?.primaryConnection,
               limits: chatModel.view?.primaryLimits,
               refresh: chatModel.refresh,
-              onInherit: chatModel.view?.preferences.primary.mode === 'override'
-                ? () => void chatModel.update({ mode: 'inherit' })
-                : undefined,
+              onInherit:
+                chatModel.view?.preferences.primary.mode === 'override'
+                  ? () => void chatModel.update({ mode: 'inherit' })
+                  : undefined,
               onPick: (model: string, provider?: string) => {
                 if (activeSession && chatModel.view)
                   void chatModel.update({
@@ -2171,11 +2225,13 @@ export function ViewHarness() {
                     const view = chatModel.view;
                     const primary = view.primary;
                     const efforts =
-                      view.primaryReasoningEfforts ?? view.availableModels.find(
+                      view.primaryReasoningEfforts ??
+                      view.availableModels.find(
                         (choice) =>
                           choice.provider === primary.provider &&
                           choice.model === primary.model,
-                      )?.reasoningEfforts ?? [];
+                      )?.reasoningEfforts ??
+                      [];
                     return {
                       efforts,
                       effort: primary.reasoningEffort ?? null,
@@ -2224,7 +2280,7 @@ export function ViewHarness() {
           activeRun && activeSession?.capabilities.stop
             ? () => void stopRun(activeRun)
             : undefined,
-        onSteer: canSteer ? commands.steer : undefined,
+        onSteer: canSteer && !planning ? commands.steer : undefined,
         recovery:
           failedDrafts.length > 0 && !sending
             ? {
@@ -2240,6 +2296,12 @@ export function ViewHarness() {
                 restore: () => {
                   if (!activeChatKey) return;
                   const recovered = failedDrafts[0];
+                  if (recovered?.plan && !canPlan) {
+                    setWorkspaceError(
+                      'This was a Plan request. Enable plan proposals before restoring it.',
+                    );
+                    return;
+                  }
                   if (chat.resend?.outcome) {
                     setWorkspaceError(
                       'Send or clear the reviewed draft before restoring another message.',
@@ -2278,6 +2340,8 @@ export function ViewHarness() {
                     )
                   )
                     return;
+                  if (recovered?.plan || !draft.trim())
+                    setPlanMode(Boolean(recovered?.plan));
                   updateChat(activeChatKey, (current) => {
                     const [first, ...rest] = current.failedDrafts;
                     if (!first) return {};
@@ -2288,6 +2352,7 @@ export function ViewHarness() {
                       failedDrafts: rest,
                       resend:
                         first.idempotencyKey ||
+                        first.plan ||
                         first.attachmentIds?.length ||
                         first.skill ||
                         first.outcome
@@ -2295,6 +2360,7 @@ export function ViewHarness() {
                               text: first.text,
                               idempotencyKey:
                                 first.idempotencyKey ?? crypto.randomUUID(),
+                              ...(first.plan ? { plan: true } : {}),
                               ...(first.skill ? { skill: first.skill } : {}),
                               ...(first.outcome
                                 ? { outcome: first.outcome }
@@ -2338,11 +2404,53 @@ export function ViewHarness() {
       }}
       notice={
         <>
-          {chat.notice && (
+          {typeof chat.notice === 'string' && (
             <p role="status" className="px-4 pt-3 text-xs text-ink-3">
               {chat.notice}
             </p>
           )}
+          {cancelledSteer &&
+            !transcriptActions.resentRunIds?.has(cancelledSteer.id) && (
+              <div role="status" className="px-4 pt-3 text-xs text-ink-3">
+                <p>This message was cancelled. Nothing was sent again.</p>
+                <p className="max-h-20 overflow-y-auto wrap-anywhere whitespace-pre-wrap">
+                  {cancelledSteer.input.text}
+                </p>
+                {cancelledSteer.startedAtMs !== null && (
+                  <p>
+                    Work had started. Check its effects before sending again.
+                  </p>
+                )}
+                {transcriptActions.onSendAgain && (
+                  <button
+                    type="button"
+                    className="studio-tool-button"
+                    data-agent-hidden
+                    disabled={
+                      connection !== 'online' ||
+                      resetting ||
+                      sessionLoading ||
+                      daemonTooOld
+                    }
+                    onClick={() =>
+                      transcriptActions.onSendAgain?.(cancelledSteer)
+                    }
+                  >
+                    Send again
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="studio-tool-button"
+                  onClick={() => {
+                    if (activeChatKey)
+                      updateChat(activeChatKey, { notice: null });
+                  }}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
           {waitingForMain && mainChat.error ? (
             <div role="alert" className="inline-error inline-error--action">
               <p>Main chat could not be loaded: {mainChat.error}</p>
@@ -2520,310 +2628,324 @@ export function ViewHarness() {
               : null
           }
           locked={settingsBusy}
-          settings={settingsShown ? {
-            you: (
-              <PersonalSettings
-                section={route.kind === 'page' ? route.section : undefined}
-                navigate={navigate}
-                locked={settingsBusy}
-                panels={{
-                  agent: settingsPage(['profile']),
-                  voice: <ProfileVoice agentName={agent.name} />,
-                  look: (
-                    <AppearancePage>
-                      {workspace?.configured && workspace.workspace && (
-                        <WorkspaceIdentity
-                          workspace={workspace.workspace}
-                          uploadPicture={changeWorkspaceAvatar}
-                          onRenamed={refreshWorkspace}
-                        />
-                      )}
-                    </AppearancePage>
-                  ),
-                  notifications: <NotificationsPage />,
-                }}
-              />
-            ),
-            memory: (
-              <MemoryPage
-                key={agent.id}
-                target={memoryTarget?.agentId === agent.id ? memoryTarget : undefined}
-                agentId={agent.id}
-                agentName={agent.name}
-                online={connection === 'online'}
-                epoch={live.state.epoch}
-              />
-            ),
-            permissions: (
-              <ApprovalsPage
-                key={`${agent.id}:${agent.permissionMode ?? 'legacy'}`}
-                policyRevision={policyRevision}
-                agentId={agent.id}
-                live={live.state}
-                streamOpen={live.status === 'open'}
-                sessions={sessions.sessions}
-                onOpenSession={(approval) =>
-                  commands.openTarget({
-                    agentId: approval.agentId,
-                    sessionId: approval.sessionId,
-                  })
-                }
-                access={(policy) => settingsPage(['access'], policy)}
-                more={
-                  <>
-                    <ChatReadiness
-                      agent={agent}
-                      session={
-                        conversationRoute.kind === 'home'
-                          ? mainChat.session
-                          : viewedSession
+          settings={
+            settingsShown
+              ? {
+                  you: (
+                    <PersonalSettings
+                      section={
+                        route.kind === 'page' ? route.section : undefined
                       }
-                      online={
-                        connection === 'online' &&
-                        live.status !== 'reconnecting'
-                      }
-                      epoch={live.state.epoch}
-                      runId={activeRun?.id}
-                      busy={settingsBusy || mcpBusy}
                       navigate={navigate}
+                      locked={settingsBusy}
+                      panels={{
+                        agent: settingsPage(['profile']),
+                        voice: <ProfileVoice agentName={agent.name} />,
+                        look: (
+                          <AppearancePage>
+                            {workspace?.configured && workspace.workspace && (
+                              <WorkspaceIdentity
+                                workspace={workspace.workspace}
+                                uploadPicture={changeWorkspaceAvatar}
+                                onRenamed={refreshWorkspace}
+                              />
+                            )}
+                          </AppearancePage>
+                        ),
+                        notifications: <NotificationsPage />,
+                      }}
                     />
-                    <SettingsMore title="Every tool" part="capabilities">
-                      <p className="sk-note">
-                        The full list, and what this version supports.
-                      </p>
-                      <WorkspaceCapabilities online={connection === 'online'} />
-                    </SettingsMore>
-                  </>
-                }
-              />
-            ),
-            connections: (
-              <ConnectorsView
-                agentId={agent.id}
-                agentName={agent.name}
-                online={connection === 'online'}
-                epoch={live.state.epoch}
-                disabled={connectionsLocked}
-                mcpPermissionsUncertain={mcpPermissionsUnknownRef.current}
-                mcpPermissionsBusy={mcpBusy}
-                onMcpBusyChanged={(busy) => {
-                  if (
-                    !connectorLifetime.isCurrent(connectorLifetime.token) ||
-                    currentAgentIdRef.current !== agent.id ||
-                    agentLifecycleGenerationRef.current !==
-                      onboardingLifecycleGeneration
-                  )
-                    return;
-                  mcpBusyRef.current = busy;
-                  setMcpBusy(busy);
-                }}
-                onMcpGrantsChanged={async () => {
-                  if (
-                    !connectorLifetime.isCurrent(connectorLifetime.token) ||
-                    currentAgentIdRef.current !== agent.id ||
-                    agentLifecycleGenerationRef.current !==
-                      onboardingLifecycleGeneration
-                  )
-                    return;
-                  const operation = beginAgentOperation(agent.id);
-                  let canonical: DaemonSnapshot;
-                  try {
-                    canonical = (await daemon.getAgent(agent.id)).agent;
-                  } catch (caught) {
-                    if (
-                      connectorLifetime.isCurrent(connectorLifetime.token) &&
-                      isCurrentAgentOperation(operation)
-                    ) {
-                      mcpPermissionsUnknownRef.current = true;
-                      setSettingsSaveError(
-                        'External tool permissions need a fresh read. Refresh status in Connections before saving changes.',
-                      );
-                    }
-                    throw caught;
-                  }
-                  if (
-                    !connectorLifetime.isCurrent(connectorLifetime.token) ||
-                    !isCurrentAgentOperation(operation)
-                  )
-                    return;
-                  if (canonical.state.id !== agent.id) {
-                    mcpPermissionsUnknownRef.current = true;
-                    setSettingsSaveError(
-                      'External tool permissions need a fresh read. Refresh status in Connections before saving changes.',
-                    );
-                    throw new Error(
-                      'Permission read did not match this agent.',
-                    );
-                  }
-                  // Only permissions are reconciled. A simultaneous poll may have
-                  // newer name/model/system fields than the owner read above.
-                  acceptAgentPermissions(agent.id, canonical.state.config);
-                  setPolicyRevision((value) => value + 1);
-                  mcpPermissionsUnknownRef.current = false;
-                  setSettingsSaveError(null);
-                }}
-                onMcpPermissionsUncertain={() => {
-                  if (
-                    !connectorLifetime.isCurrent(connectorLifetime.token) ||
-                    currentAgentIdRef.current !== agent.id ||
-                    agentLifecycleGenerationRef.current !==
-                      onboardingLifecycleGeneration
-                  )
-                    return;
-                  mcpPermissionsUnknownRef.current = true;
-                  setSettingsSaveError(
-                    'External tool permissions need a fresh read. Refresh status in Connections before saving changes.',
-                  );
-                }}
-                telegramStatus={
-                  telegramConnector
-                    ? connectorStatusLabel(telegramConnector.status)
-                    : null
-                }
-                discordStatus={
-                  discordIntegrations.connectors.length === 0
-                    ? null
-                    : discordIntegrations.connectors.some(
-                          (item) => item.status === 'ready',
-                        )
-                      ? 'Connected'
-                      : discordStatusLabel(
-                          discordIntegrations.connectors[0].status,
-                        )
-                }
-                telegram={
-                  <TelegramSettings
-                    online={connection === 'online'}
-                    epoch={live.state.epoch}
-                    disabled={
-                      savingSettings ||
-                      resetting ||
-                      agent.workspaceRole === 'helper'
-                    }
-                    connector={telegramConnector}
-                    busy={integrations.connectorBusy}
-                    error={integrations.connectorError}
-                    connect={integrations.connectTelegram}
-                    replace={integrations.replaceTelegram}
-                    approve={integrations.approvePairing}
-                    restart={integrations.restartTelegram}
-                    disconnect={integrations.disconnectTelegram}
-                    refresh={integrations.refresh}
-                  />
-                }
-                discord={
-                  <DiscordSettings
-                    agentId={agent.id}
-                    online={connection === 'online'}
-                    epoch={live.state.epoch}
-                    disabled={
-                      savingSettings ||
-                      resetting ||
-                      agent.workspaceRole === 'helper'
-                    }
-                    {...discordIntegrations}
-                    openConversation={(connector, roomId) =>
-                      commands.openTarget({
-                        agentId: connector.agentId,
-                        sessionId: roomId ?? connector.roomId,
-                      })
-                    }
-                  />
-                }
-              />
-            ),
-            automations: (
-              <AutomationsPage
-                view={automations}
-                agentId={agent.id}
-                agentName={agent.name}
-                version={live.state.automationsVersion}
-                online={connection === 'online'}
-                telegramConnectorId={
-                  telegramConnector?.approvedChat ? telegramConnector.id : null
-                }
-                discordDestinations={
-                  discordIntegrations.available
-                    ? discordIntegrations.connectors
-                        .filter(
-                          (connector) =>
-                            discordCanReply(connector) &&
-                            connector.settings?.homeChannelId,
-                        )
-                        .map((connector) => ({
-                          connectorId: connector.id,
-                          label: `${connector.bot.displayName ?? connector.bot.username ?? 'Discord bot'} · #${connector.conversations?.find((conversation) => conversation.channelId === connector.settings?.homeChannelId)?.name ?? connector.settings!.homeChannelId}`,
-                        }))
-                    : []
-                }
-                focusId={automationFocus}
-                onFocusHandled={clearAutomationFocus}
-                onShowInChat={showAutomationInChat}
-                steps={
-                  <WorkspaceWorkflows
-                    agents={[agent]}
-                    online={connection === 'online'}
-                  />
-                }
-              />
-            ),
-            work: (
-              <WorkPage
-                agent={agent}
-                agents={agents}
-                online={connection === 'online'}
-                epoch={live.state.epoch}
-                disabled={connectionsLocked}
-                onOpenChat={(id) => {
-                  if (id !== agent.id) selectAgent(id);
-                  navigate({ kind: 'home' });
-                }}
-                onUseFile={async (file) => {
-                  await workspaceFiles.attach(file);
-                  navigate(conversationRoute);
-                }}
-              />
-            ),
-            models: (
-              <>
-                {settingsPage(['model'])}
-                <SkillsPage
-                  version={live.state.skillsVersion}
-                  epoch={live.state.epoch}
-                  online={connection === 'online'}
-                  onPendingCountChange={reportPendingSkillCount}
-                  onOpenSession={(proposer) =>
-                    commands.openTarget({
-                      agentId: proposer.agentId,
-                      sessionId: proposer.sessionId,
-                    })
-                  }
-                  learning={
-                    <LearningReviewPanel
-                      agentId={agent.id}
-                      api={learningApi}
-                      onOpenSkills={() =>
-                        // New skills lead this same section.
-                        document
-                          .getElementById('settings-skills')
-                          ?.scrollIntoView({ block: 'start' })
+                  ),
+                  memory: (
+                    <MemoryPage
+                      key={agent.id}
+                      target={
+                        memoryTarget?.agentId === agent.id
+                          ? memoryTarget
+                          : undefined
                       }
-                      disabled={settingsBusy || mcpBusy}
+                      agentId={agent.id}
+                      agentName={agent.name}
+                      online={connection === 'online'}
+                      epoch={live.state.epoch}
                     />
-                  }
-                />
-              </>
-            ),
-            system: (
-              <SystemPage
-                agent={agent}
-                agents={agents}
-                workspace={workspace}
-                online={connection === 'online'}
-                epoch={live.state.epoch}
-              />
-            ),
-          } : undefined}
+                  ),
+                  permissions: (
+                    <ApprovalsPage
+                      key={`${agent.id}:${agent.permissionMode ?? 'legacy'}`}
+                      policyRevision={policyRevision}
+                      agentId={agent.id}
+                      live={live.state}
+                      streamOpen={live.status === 'open'}
+                      sessions={sessions.sessions}
+                      onOpenSession={(approval) =>
+                        commands.openTarget({
+                          agentId: approval.agentId,
+                          sessionId: approval.sessionId,
+                        })
+                      }
+                      access={(policy) => settingsPage(['access'], policy)}
+                      more={
+                        <>
+                          <ChatReadiness
+                            agent={agent}
+                            session={
+                              conversationRoute.kind === 'home'
+                                ? mainChat.session
+                                : viewedSession
+                            }
+                            online={
+                              connection === 'online' &&
+                              live.status !== 'reconnecting'
+                            }
+                            epoch={live.state.epoch}
+                            runId={activeRun?.id}
+                            busy={settingsBusy || mcpBusy}
+                            navigate={navigate}
+                          />
+                          <SettingsMore title="Every tool" part="capabilities">
+                            <p className="sk-note">
+                              The full list, and what this version supports.
+                            </p>
+                            <WorkspaceCapabilities
+                              online={connection === 'online'}
+                            />
+                          </SettingsMore>
+                        </>
+                      }
+                    />
+                  ),
+                  connections: (
+                    <ConnectorsView
+                      agentId={agent.id}
+                      agentName={agent.name}
+                      online={connection === 'online'}
+                      epoch={live.state.epoch}
+                      disabled={connectionsLocked}
+                      mcpPermissionsUncertain={mcpPermissionsUnknownRef.current}
+                      mcpPermissionsBusy={mcpBusy}
+                      onMcpBusyChanged={(busy) => {
+                        if (
+                          !connectorLifetime.isCurrent(
+                            connectorLifetime.token,
+                          ) ||
+                          currentAgentIdRef.current !== agent.id ||
+                          agentLifecycleGenerationRef.current !==
+                            onboardingLifecycleGeneration
+                        )
+                          return;
+                        mcpBusyRef.current = busy;
+                        setMcpBusy(busy);
+                      }}
+                      onMcpGrantsChanged={async () => {
+                        if (
+                          !connectorLifetime.isCurrent(
+                            connectorLifetime.token,
+                          ) ||
+                          currentAgentIdRef.current !== agent.id ||
+                          agentLifecycleGenerationRef.current !==
+                            onboardingLifecycleGeneration
+                        )
+                          return;
+                        const operation = beginAgentOperation(agent.id);
+                        let canonical: DaemonSnapshot;
+                        try {
+                          canonical = (await daemon.getAgent(agent.id)).agent;
+                        } catch (caught) {
+                          if (
+                            connectorLifetime.isCurrent(
+                              connectorLifetime.token,
+                            ) &&
+                            isCurrentAgentOperation(operation)
+                          ) {
+                            mcpPermissionsUnknownRef.current = true;
+                            setSettingsSaveError(
+                              'External tool permissions need a fresh read. Refresh status in Connections before saving changes.',
+                            );
+                          }
+                          throw caught;
+                        }
+                        if (
+                          !connectorLifetime.isCurrent(
+                            connectorLifetime.token,
+                          ) ||
+                          !isCurrentAgentOperation(operation)
+                        )
+                          return;
+                        if (canonical.state.id !== agent.id) {
+                          mcpPermissionsUnknownRef.current = true;
+                          setSettingsSaveError(
+                            'External tool permissions need a fresh read. Refresh status in Connections before saving changes.',
+                          );
+                          throw new Error(
+                            'Permission read did not match this agent.',
+                          );
+                        }
+                        // Only permissions are reconciled. A simultaneous poll may have
+                        // newer name/model/system fields than the owner read above.
+                        acceptAgentPermissions(
+                          agent.id,
+                          canonical.state.config,
+                        );
+                        setPolicyRevision((value) => value + 1);
+                        mcpPermissionsUnknownRef.current = false;
+                        setSettingsSaveError(null);
+                      }}
+                      onMcpPermissionsUncertain={() => {
+                        if (
+                          !connectorLifetime.isCurrent(
+                            connectorLifetime.token,
+                          ) ||
+                          currentAgentIdRef.current !== agent.id ||
+                          agentLifecycleGenerationRef.current !==
+                            onboardingLifecycleGeneration
+                        )
+                          return;
+                        mcpPermissionsUnknownRef.current = true;
+                        setSettingsSaveError(
+                          'External tool permissions need a fresh read. Refresh status in Connections before saving changes.',
+                        );
+                      }}
+                      telegramStatus={
+                        telegramConnector
+                          ? connectorStatusLabel(telegramConnector.status)
+                          : null
+                      }
+                      discordStatus={
+                        discordIntegrations.connectors.length === 0
+                          ? null
+                          : discordIntegrations.connectors.some(
+                                (item) => item.status === 'ready',
+                              )
+                            ? 'Connected'
+                            : discordStatusLabel(
+                                discordIntegrations.connectors[0].status,
+                              )
+                      }
+                      telegram={
+                        <TelegramSettings
+                          online={connection === 'online'}
+                          epoch={live.state.epoch}
+                          disabled={
+                            savingSettings ||
+                            resetting ||
+                            agent.workspaceRole === 'helper'
+                          }
+                          connector={telegramConnector}
+                          busy={integrations.connectorBusy}
+                          error={integrations.connectorError}
+                          connect={integrations.connectTelegram}
+                          replace={integrations.replaceTelegram}
+                          approve={integrations.approvePairing}
+                          restart={integrations.restartTelegram}
+                          disconnect={integrations.disconnectTelegram}
+                          refresh={integrations.refresh}
+                        />
+                      }
+                      discord={
+                        <DiscordSettings
+                          agentId={agent.id}
+                          online={connection === 'online'}
+                          epoch={live.state.epoch}
+                          disabled={
+                            savingSettings ||
+                            resetting ||
+                            agent.workspaceRole === 'helper'
+                          }
+                          {...discordIntegrations}
+                          openConversation={(connector, roomId) =>
+                            commands.openTarget({
+                              agentId: connector.agentId,
+                              sessionId: roomId ?? connector.roomId,
+                            })
+                          }
+                        />
+                      }
+                    />
+                  ),
+                  automations: (
+                    <AutomationsPage
+                      view={automations}
+                      agentId={agent.id}
+                      agentName={agent.name}
+                      version={live.state.automationsVersion}
+                      online={connection === 'online'}
+                      destinations={automationDestinations(
+                        integrations.connectors,
+                        discordIntegrations.available
+                          ? discordIntegrations.connectors
+                          : [],
+                      )}
+                      focusId={automationFocus}
+                      onFocusHandled={clearAutomationFocus}
+                      onShowInChat={showAutomationInChat}
+                      steps={
+                        <WorkspaceWorkflows
+                          agents={[agent]}
+                          online={connection === 'online'}
+                        />
+                      }
+                    />
+                  ),
+                  work: (
+                    <WorkPage
+                      agent={agent}
+                      agents={agents}
+                      online={connection === 'online'}
+                      epoch={live.state.epoch}
+                      disabled={connectionsLocked}
+                      onOpenChat={(id) => {
+                        if (id !== agent.id) selectAgent(id);
+                        navigate({ kind: 'home' });
+                      }}
+                      onUseFile={async (file) => {
+                        await workspaceFiles.attach(file);
+                        navigate(conversationRoute);
+                      }}
+                    />
+                  ),
+                  models: (
+                    <>
+                      {settingsPage(['model'])}
+                      <SkillsPage
+                        version={live.state.skillsVersion}
+                        epoch={live.state.epoch}
+                        online={connection === 'online'}
+                        onPendingCountChange={reportPendingSkillCount}
+                        onOpenSession={(proposer) =>
+                          commands.openTarget({
+                            agentId: proposer.agentId,
+                            sessionId: proposer.sessionId,
+                          })
+                        }
+                        learning={
+                          <LearningReviewPanel
+                            agentId={agent.id}
+                            api={learningApi}
+                            onOpenSkills={() =>
+                              // New skills lead this same section.
+                              document
+                                .getElementById('settings-skills')
+                                ?.scrollIntoView({ block: 'start' })
+                            }
+                            disabled={settingsBusy || mcpBusy}
+                          />
+                        }
+                      />
+                    </>
+                  ),
+                  system: (
+                    <SystemPage
+                      agent={agent}
+                      agents={agents}
+                      workspace={workspace}
+                      online={connection === 'online'}
+                      epoch={live.state.epoch}
+                    />
+                  ),
+                }
+              : undefined
+          }
           settingsNow={settingsNow}
           onPickPrompt={(prompt) =>
             setDraft((current) =>

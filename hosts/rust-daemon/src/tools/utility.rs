@@ -25,10 +25,9 @@ pub(super) fn execute_get_current_time(
     })
 }
 
-/// The plan-first tool. The approval gate always asks the owner before it
-/// runs, so reaching here means the plan was approved.
+/// Plan requires an explicit start. A Do turn uses the active approval policy.
 pub(crate) const PLAN_TOOL: &str = "propose_plan";
-pub(crate) const PLAN_APPROVED: &str = "The owner approved this plan. Carry it out in order, and keep asking before any step marked asks_first.";
+pub(crate) const PLAN_APPROVED: &str = "The plan can start. Carry it out in order under the current permissions. This grants no additional access.";
 
 pub(super) fn execute_propose_plan(
     _context: ToolExecutionContext,

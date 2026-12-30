@@ -248,10 +248,22 @@ impl ConnectorManager {
                     continue;
                 }
             }
-            let offset = match self.state.read().await.connectors.get(&connector_id) {
-                Some(connector) if connector.is_active() => connector.next_update_id,
-                _ => return,
+            let (offset, paused) = {
+                let state = self.state.read().await;
+                match state.connectors.get(&connector_id) {
+                    Some(connector) if connector.is_active() => (
+                        connector.next_update_id,
+                        state.is_agent_paused(&connector.agent_id),
+                    ),
+                    _ => return,
+                }
             };
+            if paused {
+                if wait_or_stop(&mut cancel, &mut owner_close, Duration::from_secs(2)).await {
+                    return;
+                }
+                continue;
+            }
             let adapter = self.registry.telegram(&token);
             let batch = tokio::select! {
                 changed = cancel.changed() => {
@@ -442,6 +454,11 @@ impl ConnectorManager {
                         && record.delivery_state == OutboundDeliveryState::Failed
                 }) {
                     ConnectorRuntimeStatus::Error
+                } else if state.outbound.values().any(|record| {
+                    record.connector_id == connector_id
+                        && record.delivery_state == OutboundDeliveryState::Unconfirmed
+                }) {
+                    ConnectorRuntimeStatus::Degraded
                 } else {
                     connector_operational_status(connector)
                 }

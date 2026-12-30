@@ -563,6 +563,11 @@ fn registry_defines_every_registered_tool_schema() {
         ),
         ("mail_list_messages", &["provider"][..], &[][..]),
         (
+            "apply_account_change",
+            &["action", "change_id"][..],
+            &[][..],
+        ),
+        (
             "mail_create_draft",
             &["provider", "to", "subject", "body"][..],
             &["source_refs"][..],
@@ -732,6 +737,7 @@ fn registry_defines_every_registered_tool_schema() {
                 "goalCheck",
                 "timeZone",
                 "target",
+                "telegramChatId",
                 "activeHours",
                 "deliveryHours",
             ][..],
@@ -752,6 +758,7 @@ fn registry_defines_every_registered_tool_schema() {
                 "deliveryHours",
                 "clearDeliveryHours",
                 "target",
+                "telegramChatId",
                 "enabled",
             ][..],
         ),

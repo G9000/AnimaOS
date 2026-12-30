@@ -100,7 +100,7 @@ export function SmartCheck({ autonomy, saving, save }: AutonomyView) {
   const [guidance, setGuidance] = useState(savedGuidance);
   const guidanceId = useId();
   useResetOnChange([savedGuidance], () => setGuidance(savedGuidance));
-  if (!autonomy) return null;
+  if (!autonomy || autonomy.mode === 'unrestricted') return null;
   return (
     <SettingsSection
       title="Smart check"

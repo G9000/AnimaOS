@@ -1,3 +1,4 @@
+pub(crate) mod account_action;
 pub(crate) mod agent_team;
 pub(crate) mod automations;
 mod browser;
@@ -581,6 +582,14 @@ impl ToolExecutionContext {
         user_message: Message,
         tool_call: ToolCall,
     ) -> TaskResult<Content> {
+        // Block all native and nested entry points before reservations or tool-specific preparation.
+        if let Some(refused) = self
+            .approvals
+            .as_ref()
+            .and_then(|gate| gate.plan_refusal(&tool_call))
+        {
+            return refused;
+        }
         if let Some(refresh) = &self.tool_refresh {
             self.tool_catalog = refresh.catalog();
             self.tool_registry = self.tool_registry.with_mcp_descriptors(
@@ -734,6 +743,11 @@ impl ToolExecutionContext {
                 if let Err(error) = credential_paths::check_path(&root, input) {
                     return TaskResult::error(error, 0);
                 }
+            }
+        }
+        if tool_call.name == account_action::NAME {
+            if let Err(error) = account_action::preflight(&self, &agent, &tool_call) {
+                return TaskResult::error(error, 0);
             }
         }
         if tool_call.name == mcp_management::NAME {
@@ -945,7 +959,9 @@ impl ToolExecutionContext {
                 outcome
             } else if let Some(approval) = &mcp_process_approval {
                 gate.check_exact(&agent, &tool_call, approval).await
-            } else if skill_runtime::requires_exact_approval(&tool_call) {
+            } else if tool_call.name == account_action::NAME
+                || skill_runtime::requires_exact_approval(&tool_call)
+            {
                 gate.check_exact(&agent, &tool_call, &tool_call).await
             } else {
                 match &protected {
@@ -1705,7 +1721,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 utility::PLAN_TOOL,
-                "Show the owner your plan before a job with several steps that changes things outside this chat (sending messages, booking, editing files, spending money). Call it first and wait: nothing in the plan starts until the owner approves. Mark steps that will ask again with asks_first. Skip it for questions and single small actions.",
+                "Present a plan for review. In Plan mode use this before any change, even one small action. Wait for the owner's Start plan decision. If they request revisions, submit the revised steps for review. The usual permissions still apply after approval.",
                 object_parameters(vec![
                     required_parameter("title", non_blank_string_parameter("What the plan is for, in a few words")),
                     required_parameter(
@@ -1714,7 +1730,7 @@ impl ToolRegistry {
                             "The steps in order, at most 12",
                             object_parameter(vec![
                                 required_parameter("action", non_blank_string_parameter("One step, in plain words")),
-                                optional_parameter("asks_first", boolean_parameter("The step asks the owner again before it acts")),
+                                optional_parameter("asks_first", boolean_parameter("A further approval may be needed for this step under the current permissions")),
                             ]),
                             Some(1),
                         ),
@@ -1857,7 +1873,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "create_automation",
-                "Schedule a future prompt. For an owner-chat goal where later evidence changes the answer, save a waiting goal and pass goalCheck with its exact revision. Answer a settled lookup now. Respect the owner's initiative preference: in guided mode ask before scheduling unless already requested; otherwise you may infer one read-only check when a known time or event could change the owner's decision. Use a finite recurring/event check only when the owner requested monitoring. Describe the condition and evidence to report. Goal checks return to the originating chat with only granted public lookup tools or trigger evidence. Ordinary requested reminders may also target Telegram or Discord. Retain the returned automation ID and scheduled time. Scheduling or spoke does not prove sending or receipt. For an explicitly user-requested one-time reminder test, set verifyOnce=true to schedule exactly one status report after its due time. Do not invent successful delivery, poll indefinitely, or create a recurring monitor unless explicitly requested and supported. For local clock requests use a phrase such as 'today at 11:50pm'. Runs must be at least 5 minutes apart; at most 20 automations (the verification uses one slot too).",
+                "Schedule a future prompt. For an owner-chat goal where later evidence changes the answer, save a waiting goal and pass goalCheck with its exact revision. Answer a settled lookup now. Respect the owner's initiative preference: in guided mode ask before scheduling unless already requested; otherwise you may infer one read-only check when a known time or event could change the owner's decision. Use a finite recurring/event check only when the owner requested monitoring. Describe the condition and evidence to report. Goal checks return to the originating chat with only granted public lookup tools or trigger evidence. Ordinary reminders may target an approved private Telegram chat. The owner selects groups and Discord channels in Automations. Retain the returned automation ID and scheduled time. Scheduling or spoke does not prove sending or receipt. For an explicitly user-requested one-time reminder test, set verifyOnce=true to schedule exactly one status report after its due time. Do not invent successful delivery, poll indefinitely, or create a recurring monitor unless explicitly requested and supported. For local clock requests use a phrase such as 'today at 11:50pm'. Runs must be at least 5 minutes apart; at most 20 automations (the verification uses one slot too).",
                 object_parameters(vec![
                     required_parameter(
                         "prompt",
@@ -1896,10 +1912,11 @@ impl ToolRegistry {
                     optional_parameter(
                         "target",
                         string_enum_parameter(
-                            "Where the result is delivered: thread (the default) posts it in the owner's main chat; telegram posts it in the main chat and also sends a copy to the owner's Telegram private chat; discord posts it to the configured Discord home channel and leaves a one-line note in the main chat",
-                            &["thread", "telegram", "discord"],
+                            "thread posts in the owner’s main chat. telegram also copies the selected private chat. Only the owner can choose groups and Discord channels in Automations.",
+                            &["thread", "telegram"],
                         ),
                     ),
+                    optional_parameter("telegramChatId", non_blank_string_parameter("Exact approved private Telegram chat ID. Required when more than one chat is configured. Do not guess.")),
                     optional_parameter("deliveryHours", described_object_parameter("Window when reports are delivered, in timeZone; checks still run outside it and their reports wait for the window", vec![
                             required_parameter("start", non_blank_string_parameter("Deliver reports from HH:MM")),
                             required_parameter("end", non_blank_string_parameter("Deliver until HH:MM; earlier means overnight. The watch still runs outside this window.")),
@@ -1969,7 +1986,8 @@ impl ToolRegistry {
                             optional_parameter("days", array_parameter("Delivery weekdays, Sunday 0 through Saturday 6", bounded_integer_parameter("Weekday", 0, 6), Some(1))),
                         ])),
                 optional_parameter("clearDeliveryHours", boolean_parameter("Allow immediate delivery at any hour")),
-                optional_parameter("target", string_enum_parameter("Where the result is delivered: thread posts in the owner's main chat; telegram posts in the main chat and also sends a copy to the owner's Telegram private chat; discord posts to the configured Discord home channel (which must be configured) and leaves a one-line note in the main chat", &["thread", "telegram", "discord"])),
+                optional_parameter("telegramChatId", non_blank_string_parameter("Exact approved private Telegram chat ID to use with target telegram. Do not guess.")),
+                optional_parameter("target", string_enum_parameter("thread posts in the owner’s main chat. telegram also copies the selected private chat. Only the owner can choose groups and Discord channels in Automations.", &["thread", "telegram"])),
                 optional_parameter("enabled", boolean_parameter("Whether the automation is on")),
             ])), automations::update_automation,
         );
@@ -2380,7 +2398,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "calendar_create_event",
-                "Draft a new Google Calendar event. The event is NOT created until the owner approves it in Connectors → Google Calendar.",
+                "Draft a new Google Calendar event. Creating the draft does not change Google Calendar. Use apply_account_change only when available and the owner requested the change. Otherwise the owner approves in Connectors.",
                 object_parameters(vec![
                     required_parameter("title", non_blank_string_parameter("Event title")),
                     required_parameter(
@@ -2404,7 +2422,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "calendar_update_event",
-                "Draft changes to an existing Google Calendar event. Applied only after owner approval in Connectors → Google Calendar.",
+                "Draft changes to an existing Google Calendar event. A separate apply_account_change or owner approval in Connectors is required.",
                 object_parameters(vec![
                     required_parameter(
                         "event_id",
@@ -2434,7 +2452,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "calendar_delete_event",
-                "Draft deletion of a Google Calendar event. Applied only after owner approval in Connectors → Google Calendar.",
+                "Draft deletion of a Google Calendar event. A separate apply_account_change or owner approval in Connectors is required.",
                 object_parameters(vec![
                     required_parameter(
                         "event_id",
@@ -2450,6 +2468,7 @@ impl ToolRegistry {
             ),
             calendar::execute_calendar_delete_event,
         );
+        account_action::register(&mut registry);
         registry.register(
             tool_descriptor(
                 "mail_list_messages",
@@ -2461,7 +2480,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "mail_create_draft",
-                "Save a local email draft for owner review. This never sends email. The owner must review and approve sending in Connectors.",
+                "Save a local email draft for owner review. This never sends email. When available, apply_account_change is a separate step for an explicit send request. Otherwise the owner presses Send under Work → Email drafts.",
                 object_parameters(vec![
                     handoff::inputs(),
                     required_parameter("provider", non_empty_string_parameter("gmail, outlook or email")),

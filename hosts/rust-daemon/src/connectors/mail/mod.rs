@@ -13,7 +13,9 @@ use super::gcalendar::{
     store::{GoogleCredentialStore, GoogleOAuthTokens},
 };
 use super::oauth_apps::{OAuthAppService, OAuthProvider, ResolvedOAuthApp};
-use crate::{agent_runs::AgentRunCoordinator, app::SharedDaemonState, state::DaemonState};
+use crate::{
+    agent_runs::AgentRunCoordinator, app::SharedDaemonState, runs::RunLink, state::DaemonState,
+};
 use anima_service_adapters::email::EmailTransport;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use client::MailTransport;
@@ -113,6 +115,10 @@ impl DraftState {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MailDraft {
     pub(crate) id: String,
+    /// Only the creating run on the same account grant can send without owner review.
+    #[serde(skip)]
+    #[schema(ignore)]
+    origin: Option<(RunLink, String)>,
     // Keep retired approvals on disk. Their source checks can no longer be performed.
     #[serde(
         default,
@@ -134,12 +140,41 @@ pub(crate) struct MailDraft {
 enum Decision {
     Reject,
     Approve,
+    Unrestricted(RunLink),
     Automatic(String),
 }
 
 impl Decision {
+    fn authorize(
+        &self,
+        runs: &AgentRunCoordinator,
+        state: &DaemonState,
+        record: &MailRecord,
+        draft: &MailDraft,
+    ) -> Result<(), MailError> {
+        let Self::Unrestricted(run) = self else {
+            return Ok(());
+        };
+        if record.connector.status != "active"
+            || record.connector.agent_id != run.agent_id
+            || !draft.origin.as_ref().is_some_and(|(creator, generation)| {
+                creator == run && generation == &record.auth_generation
+            })
+            || runs.is_being_deleted(&run.agent_id)
+            || !crate::permissions::permits_autonomous_account_action(
+                state,
+                run,
+                "mail_create_draft",
+            )
+        {
+            return Err(MailError::Conflict);
+        }
+        Ok(())
+    }
+
     fn pending(
         &self,
+        runs: &AgentRunCoordinator,
         state: &DaemonState,
         record: &MailRecord,
         draft_id: &str,
@@ -154,7 +189,7 @@ impl Decision {
         {
             return Err(MailError::Conflict);
         }
-        Ok(())
+        self.authorize(runs, state, record, draft)
     }
 }
 
@@ -864,7 +899,7 @@ impl MailManager {
         p: Provider,
         input: DraftInput,
     ) -> Result<MailDraft, MailError> {
-        self.create_draft_checked(agent, id, p, input, |_| Ok(()))
+        self.create_draft_checked(agent, id, p, input, None, |_| Ok(()))
             .await
     }
 
@@ -875,6 +910,7 @@ impl MailManager {
         id: &str,
         p: Provider,
         input: DraftInput,
+        run: Option<&RunLink>,
         authorize: impl FnOnce(&DaemonState) -> Result<(), MailError>,
     ) -> Result<MailDraft, MailError> {
         if !input.valid() {
@@ -898,6 +934,7 @@ impl MailManager {
             let draft = MailDraft {
                 id: uuid::Uuid::new_v4().to_string(),
                 legacy_review: None,
+                origin: run.map(|run| (run.clone(), r.auth_generation.clone())),
                 connector_id: id.into(),
                 to: input.to,
                 subject: input.subject,
@@ -938,6 +975,35 @@ impl MailManager {
         self.decide(agent, id, p, draft_id, decision).await
     }
 
+    pub(crate) async fn send_unrestricted(
+        &self,
+        run: &RunLink,
+        change_id: &str,
+    ) -> Result<MailDraft, MailError> {
+        let shared = self.shared()?;
+        let (connector_id, provider) = {
+            let state = shared.read().await;
+            let draft = state
+                .mail_drafts
+                .get(change_id)
+                .ok_or(MailError::NotFound)?;
+            let record = state
+                .mail_records
+                .get(&draft.connector_id)
+                .filter(|r| !r.deleted && r.connector.agent_id == run.agent_id)
+                .ok_or(MailError::NotFound)?;
+            (draft.connector_id.clone(), record.connector.provider)
+        };
+        self.decide(
+            &run.agent_id,
+            &connector_id,
+            provider,
+            change_id,
+            Decision::Unrestricted(run.clone()),
+        )
+        .await
+    }
+
     async fn decide(
         &self,
         agent: &str,
@@ -974,7 +1040,7 @@ impl MailManager {
             return self
                 .edit(|s| {
                     let record = Self::record(s, agent, id, p)?;
-                    decision.pending(s, record, draft_id)?;
+                    decision.pending(&self.runs, s, record, draft_id)?;
                     let draft = s.mail_drafts.get_mut(draft_id).ok_or(MailError::NotFound)?;
                     draft.state = DraftState::Rejected;
                     draft.resolved_at_ms = Some(now_ms());
@@ -1002,17 +1068,20 @@ impl MailManager {
         {
             let s = shared.read().await;
             let record = Self::record(&s, agent, id, p)?;
-            decision.pending(&s, record, draft_id)?;
+            decision.pending(&self.runs, &s, record, draft_id)?;
         }
         let token = self.token(agent, id, p, &config).await?;
         let claimed = self
             .edit(|s| {
                 let record = Self::record(s, agent, id, p)?;
-                decision.pending(s, record, draft_id)?;
+                decision.pending(&self.runs, s, record, draft_id)?;
                 Self::mark_sending(s, draft_id)
             })
             .await?;
-        let result = match Self::dispatch_guard(&shared, agent, p, &claimed).await {
+        let result = match self
+            .dispatch_guard(&shared, agent, p, &claimed, &decision)
+            .await
+        {
             Ok(_guard) => self.transport.send(p, token.access_token(), &claimed).await,
             Err(e) => Err(e),
         };
@@ -1021,13 +1090,15 @@ impl MailManager {
 
     // Keep the lifecycle read lock through the single transport call.
     async fn dispatch_guard<'a>(
+        &self,
         shared: &'a SharedDaemonState,
         agent: &str,
         provider: Provider,
         claimed: &MailDraft,
+        decision: &Decision,
     ) -> Result<tokio::sync::RwLockReadGuard<'a, DaemonState>, MailError> {
         let guard = shared.read().await;
-        Self::record(&guard, agent, &claimed.connector_id, provider)?;
+        let record = Self::record(&guard, agent, &claimed.connector_id, provider)?;
         let current = guard
             .mail_drafts
             .get(&claimed.id)
@@ -1038,6 +1109,7 @@ impl MailManager {
         {
             return Err(MailError::Conflict);
         }
+        decision.authorize(&self.runs, &guard, record, current)?;
         Ok(guard)
     }
 
@@ -1129,6 +1201,10 @@ impl MailManager {
             Ok(())
         })
         .await?;
+        self.clear_local_credential(id, p).await
+    }
+
+    async fn clear_local_credential(&self, id: &str, p: Provider) -> Result<(), MailError> {
         self.pending.lock().await.retain(|_, v| v.id != id);
         if p == Provider::Email {
             self.email_credentials
@@ -1141,6 +1217,33 @@ impl MailManager {
                 .await
                 .map_err(|_| MailError::Credential)
         }
+    }
+
+    pub(crate) async fn disconnect_for_removal(&self, agent: &str) -> Result<(), MailError> {
+        let connectors: Vec<_> = self
+            .shared()?
+            .read()
+            .await
+            .mail_records
+            .values()
+            .filter(|row| row.connector.agent_id == agent)
+            .map(|row| {
+                (
+                    row.connector.id.clone(),
+                    row.connector.provider,
+                    row.deleted,
+                )
+            })
+            .collect();
+        for (id, provider, deleted) in connectors {
+            if deleted {
+                // A disconnect can commit before its vault cleanup is acknowledged.
+                self.clear_local_credential(&id, provider).await?;
+            } else {
+                self.disconnect(agent, &id, provider).await?;
+            }
+        }
+        Ok(())
     }
     pub(crate) fn start(&self) {
         let mut worker = self.worker.lock().expect("mail worker lock");
@@ -1188,13 +1291,15 @@ impl MailManager {
                     })
                     .await;
                 let records = match manager.shared() {
-                    Ok(s) => s
-                        .read()
-                        .await
-                        .mail_records
-                        .values()
-                        .cloned()
-                        .collect::<Vec<_>>(),
+                    Ok(s) => {
+                        let state = s.read().await;
+                        state
+                            .mail_records
+                            .values()
+                            .filter(|r| r.deleted || !state.is_agent_paused(&r.connector.agent_id))
+                            .cloned()
+                            .collect::<Vec<_>>()
+                    }
                     Err(_) => break,
                 };
                 for r in records {

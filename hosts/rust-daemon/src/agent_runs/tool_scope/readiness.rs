@@ -93,6 +93,23 @@ fn mail_setup(state: &DaemonState, agent: &str) -> Setup {
     setup
 }
 
+fn calendar_setup(state: &DaemonState, agent: &str) -> Setup {
+    let calendars = state
+        .calendar_connectors
+        .values()
+        .filter(|c| c.agent_id == agent && c.deleted_at_ms.is_none());
+    let active = state.has_calendar_manager()
+        && calendars
+            .clone()
+            .any(|c| c.is_active() && !c.reauth_required);
+    Setup::connector(
+        "Local calendar authorization",
+        active,
+        calendars.into_iter().any(|c| c.reauth_required),
+        "Connect or reauthorize a calendar for this agent.",
+    )
+}
+
 pub(crate) fn candidate_configured(state: &DaemonState, agent: &str, name: &str) -> bool {
     native_setup(state, agent, name, || {
         crate::routes::capabilities::runtime_observation(state).image_setup_problem()
@@ -112,19 +129,16 @@ fn native_setup(
         | "calendar_create_event"
         | "calendar_update_event"
         | "calendar_delete_event" => {
-            let calendars = state
-                .calendar_connectors
-                .values()
-                .filter(|c| c.agent_id == agent && c.deleted_at_ms.is_none());
-            let active = state.has_calendar_manager()
-                && calendars
-                    .clone()
-                    .any(|c| c.is_active() && !c.reauth_required);
+            calendar_setup(state, agent)
+        }
+        crate::tools::account_action::NAME => {
+            let mail = mail_setup(state, agent);
+            let calendar = calendar_setup(state, agent);
             Setup::connector(
-                "Local calendar authorization",
-                active,
-                calendars.into_iter().any(|c| c.reauth_required),
-                "Connect or reauthorize a calendar for this agent.",
+                "Current mail or calendar connection and change from this run",
+                mail.configured || calendar.configured,
+                mail.stale || calendar.stale,
+                "Connect or reauthorize a mail or calendar account for this agent.",
             )
         }
         "connected_search" => Setup {

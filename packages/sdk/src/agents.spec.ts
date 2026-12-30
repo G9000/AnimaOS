@@ -15,6 +15,35 @@ function transport(payload: unknown) {
 }
 
 describe('agent transport', () => {
+  it('previews, confirms and resumes agent lifecycle operations using the same encoded ID', async () => {
+    const item = { id: 'agent/a', name: 'Nova', pendingErasure: false };
+    const { agents, requests } = transport({ agents: [item] });
+    expect(await agents.listArchived()).toEqual([item]);
+    await agents.setArchived(item.id, true);
+    await agents.setArchived(item.id, false);
+    await agents.lifecycle(item.id);
+    const reviewed = { resetToken: 'reset-1', personalityRevision: 'rev-1' };
+    await agents.reset(item.id, reviewed);
+    await agents.remove(item.id);
+    expect(
+      requests.map(({ url, init }) => [url, init?.method ?? 'GET']),
+    ).toEqual([
+      ['/api/agents/archived', 'GET'],
+      ['/api/agents/agent%2Fa/archive', 'PUT'],
+      ['/api/agents/agent%2Fa/archive', 'PUT'],
+      ['/api/agents/agent%2Fa/lifecycle', 'GET'],
+      ['/api/agents/agent%2Fa/reset', 'POST'],
+      ['/api/agents/agent%2Fa', 'DELETE'],
+    ]);
+    expect(JSON.parse(requests[1].init?.body as string)).toEqual({
+      archived: true,
+    });
+    expect(JSON.parse(requests[2].init?.body as string)).toEqual({
+      archived: false,
+    });
+    expect(JSON.parse(requests[4].init?.body as string)).toEqual(reviewed);
+  });
+
   it('FP03 preserves identity and cancellation and accepts a cleared parent omitted on reload', async () => {
     const saved: AgentTasks = { revision: 'structured-r1', tasks: [
       { id: 'root', content: 'Root work', activeForm: 'Planning work', status: 'completed' },

@@ -2,8 +2,16 @@ import {
   automationMessageMeta,
   type Automation,
   type AutomationCardMeta,
+  type AutomationDelivery,
+  type AutomationMessageMeta,
+  type AutomationResend,
   type AutomationMessageLike,
 } from '@animaos/sdk';
+import {
+  destinationKey,
+  needsRecipient,
+  type AutomationDestination,
+} from './automation-destinations';
 
 /** What a card in the chat reads and does: the companion's automations and
  *  the owner's two answers to a due reminder. */
@@ -13,6 +21,10 @@ export interface AutomationCardActions {
   loaded: boolean;
   online: boolean;
   onEditAutomation?: (automation: Automation) => void;
+  onResend?: (
+    automation: Automation,
+    input: AutomationResend,
+  ) => Promise<boolean>;
   /** Resolve true when the daemon took it; reject with its message when it
    *  refused. */
   onDone: (automation: Automation) => Promise<boolean>;
@@ -71,47 +83,58 @@ export function reminderNeedsYou(automation: Automation): boolean {
   );
 }
 
-/** Where an automation's output goes, for the Settings chips. */
 export type DestinationChip =
-  | { kind: 'main' }
-  | { kind: 'origin' }
-  | { kind: 'telegram' }
-  | { kind: 'discord'; label: string }
-  | { kind: 'note' }
-  | { kind: 'connector' };
+  | { kind: 'main' | 'origin' | 'note' | 'connector' }
+  | { kind: 'telegram' | 'discord'; label: string };
 
-/** `Nova · #home` to `#home`: the channel is the part owners recognise. */
-export function discordChannelLabel(label: string): string {
-  const parts = label.split(' · ');
-  return parts[parts.length - 1] || label;
-}
-
-/**
- * Every run lands in the main chat; the destination adds a copy (Telegram) or
- * moves the text to Discord and leaves a note. A target the owner cannot
- * resolve (an unknown connector) is shown as a connected channel.
- */
 export function destinationChips(
   automation: Pick<Automation, 'target' | 'goalCheck'>,
-  context: {
-    telegramConnectorId: string | null;
-    discordDestinations: readonly { connectorId: string; label: string }[];
-  },
+  destinations: readonly AutomationDestination[],
 ): DestinationChip[] {
   const { target } = automation;
   if (automation.goalCheck) return [{ kind: 'origin' }];
   if (target.type === 'workspace') return [{ kind: 'main' }];
-  if (target.connectorId === context.telegramConnectorId)
-    return [{ kind: 'main' }, { kind: 'telegram' }];
-  const discord = context.discordDestinations.find(
-    (item) => item.connectorId === target.connectorId,
+  const item = destinations.find(
+    (d) => destinationKey(d.target) === destinationKey(target),
   );
-  if (discord)
-    return [
-      { kind: 'discord', label: discordChannelLabel(discord.label) },
-      { kind: 'note' },
-    ];
-  return [{ kind: 'main' }, { kind: 'connector' }];
+  if (!item) return [{ kind: 'connector' }];
+  if (item.target.recipient.kind === 'discordChannel')
+    return [{ kind: 'discord', label: item.label }, { kind: 'note' }];
+  return [{ kind: 'main' }, { kind: 'telegram', label: item.label }];
+}
+
+export function deliveryFor(
+  automation: Automation | undefined,
+  meta: AutomationMessageMeta,
+): AutomationDelivery | undefined {
+  if (!meta.occurrenceId || automation?.id !== meta.automationId)
+    return undefined;
+  return automation.deliveries?.find(
+    (event) =>
+      event.occurrenceId === meta.occurrenceId &&
+      event.channel === meta.delivery,
+  );
+}
+
+export function deliveryStatus(event?: AutomationDelivery): string {
+  switch (event?.result) {
+    case 'queued':
+      return 'Queued';
+    case 'sending':
+      return 'Sending';
+    case 'failed':
+      return 'Failed';
+    case 'sent':
+      if (
+        event.outboundId &&
+        event.attemptedAtMs != null &&
+        event.completedAtMs != null &&
+        event.providerMessageIds?.length &&
+        event.providerMessageIds.every((id) => id.trim())
+      )
+        return 'Sent';
+  }
+  return 'Unconfirmed';
 }
 
 export interface AutomationGroups {
@@ -145,7 +168,8 @@ export function groupAutomations(
     done: [],
   };
   for (const automation of automations) {
-    if (isInterrupted(automation)) groups.needsReview.push(automation);
+    if (isInterrupted(automation) || needsRecipient(automation))
+      groups.needsReview.push(automation);
     else if (automation.trigger.type !== 'once')
       groups.repeating.push(automation);
     else if (automation.doneAtMs != null || automation.lastFiredAtMs != null)
@@ -173,7 +197,11 @@ export function findAutomationMessage(
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const meta = automationMessageMeta(messages[index]);
     if (!meta) continue;
-    if (target.runId ? meta.runId === target.runId : meta.automationId === target.automationId)
+    if (
+      target.runId
+        ? meta.runId === target.runId
+        : meta.automationId === target.automationId
+    )
       return messages[index].id;
   }
   return null;

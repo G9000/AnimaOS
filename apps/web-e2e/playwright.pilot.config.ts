@@ -9,7 +9,7 @@ export default defineConfig({
   testIgnore: '**/autonomy/**',
   testMatch: repeat
     ? ['repeat.acceptance.ts']
-    : ['installed.acceptance.ts', 'guards.acceptance.ts'],
+    : ['installed.acceptance.ts', 'guards.acceptance.ts', 'browser-access.acceptance.ts'],
   outputDir: './test-output/installed-pilot',
   timeout: 180_000,
   workers: 1,

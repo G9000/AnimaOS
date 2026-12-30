@@ -44,6 +44,12 @@ Every message to an agent becomes a **run** in a durable ledger (`runs/ledger.rs
 
 A run's tool results are mirrored as **action receipts** (`actionReceipts` on run reads): intent is saved before a handler dispatches and the outcome before the result is returned, so after a crash a `started` receipt means "outcome unknown". Previews are capped at 2,048 bytes. Nothing is replayed automatically.
 
+### Plan and Do
+
+A web chat accepts `plan: true` as part of the input identity. The ledger stores that choice even if the queued text or position changes. A different choice under the same idempotency key conflicts. Older rows default to Do. A recovered run inherits Plan with its review gate closed.
+
+A Plan request shares a run-local review state between tool discovery and dispatch. The host permits inspection and research, then requires one explicit owner decision on a complete `propose_plan` before changes. The check runs before reusable approvals and Unrestricted. A denial with feedback requests revision, and a denial without feedback cancels. Starting the plan leaves each tool subject to ordinary policy.
+
 ### Isolation
 
 Concurrent rooms of one agent run on isolated copies of the runtime and merge back what each run added (`RuntimeRunDelta`, see [AgentRuntime](/architecture/rust-core/anima-core/agent-runtime/#concurrent-rooms)); a rejected or unsaveable result is rolled back with `run.failed` (`commit_rejected`, `commit_failed` or `agent_deleted`).
@@ -51,6 +57,8 @@ Concurrent rooms of one agent run on isolated copies of the runtime and merge ba
 ## Steer and Stop
 
 **Steer.** `POST .../runs` with `"mode": "steer"` while the session has a running run adds the message to that run's `SteeringInbox`. The run reads it before its next model call (`run.steered`). A steer the run never reads becomes a queued message after the run ends, or an `interrupted` run (`queue_full_before_start`) if 8 are already waiting. After a restart each unread steer comes back as `interrupted` (`restart_before_start`). A retried key answers `200` with the run it joined.
+
+**Move an existing queued message.** `POST /api/agents/{id}/sessions/{sid}/queue/{run_id}/steer` takes `{ "targetRunId": "..." }`. The queue drainer and this route share the control-plane transaction. The daemon saves the waiting source as `cancelled` with a `steeredInto` receipt and the target's pending steer together before publishing. It preserves the original key and the latest edited text. Retry by source ID to read the same receipt. A claimed or finished source returns its existing state without a receipt. A stale target leaves a waiting source untouched and returns `409`. Plan requests cannot move or receive a steer.
 
 **Stop.** `POST /api/agents/{id}/runs/{run_id}/stop` answers `202`. A queued run is cancelled immediately. A running run records `stop.requestedAtMs` _before_ the cancel signal is sent, then ends `cancelled` at its next checkpoint: before the next model call, while streaming (the request is dropped), or before the next tool batch. Tools already running finish except `bash`, whose direct child is killed; background processes keep running. Streamed text stays as a message marked `stopped`, never-run tool calls get `Cancelled before running (stopped by owner)`, helpers and delegations started by the run are stopped too, and unread steers become `interrupted` runs (`stopped_before_start`). A job attempt stopped this way moves the job to `needs_review`; a stopped schedule fire records `stopped` and the schedule stays enabled.
 
@@ -114,11 +122,11 @@ Each outcome (`silent`, `spoke`, `failed`, `stopped`) goes into the fire history
 - A repeating automation posts a notice in the main chat for the first failure in a row, for a failed manual run and when an interruption turns it off. Later failures in the same streak only appear in the fire history.
 - These messages carry `failed: true` in their metadata and are saved together with the outcome. Without a main chat, only the history records the failure.
 
-Removing or pausing a connector, or clearing a Discord home, moves its upcoming one-time reminders to the main chat and turns its other automations off. One message in the main chat lists both. The changes are saved with the removal.
+A connector target binds its connector, bot, chat ID and chat type. Owners must confirm sharing with a group or channel. Removing or pausing a connector, clearing the Discord home, or changing the audience pauses affected automations including one-time reminders. Save a fresh owner selection before resuming. A restored connector-only target requires the same review.
 
 A failed Telegram send does not stop later automations. Their messages wait in the connector's queue, which holds 100. Messages send oldest first, but one that was refused three times lets newer ones pass. A connector without a working token still fails its automations with `schedule_target_unavailable`.
 
-An enabled automation can also lose its connector later, for example when a reminder is snoozed after its bot was removed. A snoozed reminder moves to the main chat. At startup, one-time reminders in that state move to the main chat and repeating ones turn off with `schedule_target_unavailable`, so they cannot stop the daemon from starting.
+The outbox saves `sending` before dispatch. Restart-interrupted attempts and incomplete acknowledgements remain unconfirmed. External `sent` requires the provider message IDs for the whole report. Match these events to the card's `occurrenceId` instead of inferring delivery from a successful run. The owner-only `POST /api/agents/{agent_id}/schedules/{schedule_id}/resend` checks the original recipient, occurrence, outbound ID, attempt time and explicit acceptance of duplicate risk. It requeues the saved output without executing the model or tools again.
 
 The daemon allows 20 automations per agent, prompts up to 32 KiB and 8 simultaneous scheduled runs. For agent-created recurring schedules it checks that the next 10 fire times are at least 5 minutes apart.
 

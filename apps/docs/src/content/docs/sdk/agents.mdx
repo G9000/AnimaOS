@@ -49,7 +49,8 @@ const config = agent({
 | `system`                            | `string`                   | no       | System prompt                                                                                                                                                |
 | `bio`, `lore`, `style`              | `string`                   | no       | Character fields                                                                                                                                             |
 | `knowledge`, `topics`, `adjectives` | `string[]`                 | no       | Character fields                                                                                                                                             |
-| `permissionMode`                    | `PermissionMode`           | no       | [Select permissions](/sdk/approvals/#agent-permissions) with `read_only`, `operate`, `full_access` or `custom`                                               |
+| `permissionMode`                    | `PermissionMode`           | no       | [Select permissions](/sdk/approvals/#agent-permissions) with `read_only`, `operate`, `full_access`, `unrestricted` or `custom`                                               |
+| `confirmUnrestricted`               | `boolean`                  | conditional | Required as `true` when the owner chooses Unrestricted. Never infer consent from a tools list. |
 | `permissionPolicy`                  | `ApprovalPolicy`           | no       | Custom decisions for write, execution, network and delegation                                                                                                |
 | `tools`                             | `AgentToolInput[]`         | no       | Explicit tool names or descriptors for Custom and legacy requests (see [Tools](/sdk/agents/tools/))                                                          |
 | `plugins`                           | `DaemonPluginDescriptor[]` | no       | Plugin descriptors (`name`, `description`)                                                                                                                   |
@@ -202,7 +203,7 @@ const updated = await client.agents.update('AGENT_ID', {
 await client.agents.remove('AGENT_ID');
 ```
 
-`AgentUpdateInput` accepts `name`, `model`, `provider`, `system`, `permissionMode`, `permissionPolicy`, `tools` and `fallbacks`. At least one field is required. An empty `provider` or `system` string restores the default, and `fallbacks: []` clears the fallback list. The daemon tries up to three distinct fallbacks in order when the primary fails before replying. `remove()` and mode changes return `409` while an agent has an active run.
+`AgentUpdateInput` accepts `name`, `model`, `provider`, `system`, `permissionMode`, `confirmUnrestricted`, `permissionPolicy`, `tools` and `fallbacks`. At least one field is required. An empty `provider` or `system` string restores the default, and `fallbacks: []` clears the fallback list. The daemon tries up to three distinct fallbacks in order when the primary fails before replying. `remove()` and mode changes return `409` while an agent has an active run.
 
 ## Peer Messages
 

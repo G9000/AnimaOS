@@ -24,12 +24,10 @@ Debian package with `dpkg-deb -f ./<package>.deb Depends` before installation.
 The local Ubuntu 24.04 packages require glibc 2.39 or newer. An AppImage also
 uses the host's glibc.
 
-These installers are under development. The Windows installer is exercised locally;
-Linux and macOS build jobs are defined, with native installation acceptance still
-required on those systems. The current artifacts are unsigned. Public Windows
-distribution still needs trusted Authenticode signing, and public macOS
-distribution needs Developer ID signing and notarization. An unsigned macOS app
-may be blocked by Gatekeeper.
+Local review packages are unsigned. The Windows update service requires a
+signed installer and an enabled release channel. Public macOS distribution
+requires Developer ID signing and notarization. Linux and macOS installation
+still need verification on those platforms.
 
 ## First launch
 
@@ -46,6 +44,12 @@ restart the computer, turn on **Start at login**: in the console, in the tray me
 (Windows and macOS), or with `anima autostart on`. It is off until you turn it on,
 all three change the same setting, and changing it does not interrupt running work.
 
+After you open Anima once, you can bookmark the console in that browser profile.
+Anima remembers it for 30 days and renews access during use. If you clear site
+data, change profiles or return after it expires, open Anima from the tray.
+Other tabs at the same address reconnect automatically. To sign out of those
+tabs, choose **Settings → System → Forget this browser**.
+
 Opening Anima again reuses the same runtime and saved configuration. If startup
 fails, a desktop error dialog explains the failure; your workspace is preserved.
 Settings, credentials, logs, and runtime data remain local to your account. Treat
@@ -53,14 +57,41 @@ the private host folder and your chosen workspace as personal data when backing 
 
 ## Updates and removal
 
+### Windows x64
+
+Install a signed Anima setup wizard once to receive updates from that channel.
+An existing unsigned installation or local review build needs this initial
+manual upgrade. Preview builds have `-preview.N` in their version and follow
+successful builds of `main`. Stable builds receive only approved stable
+releases. To switch channels, install a newer signed package for that channel.
+
+Anima checks at startup and every 15 minutes. When a newer installer passes
+the download, publisher and version checks, choose **Restart to update** or
+**Remind me later**. The reminder hides that version for 24 hours in the
+current browser. A newer version can still appear. The tray and Settings
+remain available. Active tasks finish before Anima restarts. You can cancel
+while it waits. Reload the console when you're ready to pick up the new UI.
+
+To control updates from the installed program, run `anima check-update`,
+`anima status`, then `anima update` when the version you want is ready.
+Use `anima config set updates.check false` for manual checks only. On Windows
+use the installed `anima.exe` if a developer command also has the name `anima`.
+
+If a replacement fails to start, the helper attempts to restore the previous
+package and its matching local data files. If power is lost during setup or
+recovery, follow the recovery message before opening those files. See
+[Windows recovery](../../tools/release/README.md#windows-recovery).
+Alternate profiles and external database configurations require a manual upgrade.
+
+### Manual upgrades and removal
+
 Finish active work and quit Anima before installing a newer package of the same
 format. The Windows installer refuses to continue while Anima is running, including
 silent installs. It retains an enabled login startup preference during upgrades.
 Windows version downgrades are refused.
 
-Native installations use package upgrades. The portable binary's `anima update`
-command cannot replace an installer-managed executable. Native installation does
-not provide automatic rollback.
+The portable archive updater is separate. Manual installation has no automatic
+rollback. Back up your profile and workspace before a manual upgrade.
 
 On Windows, remove Anima through **Installed apps**. On Debian-based Linux, use
 your package manager. For an AppImage or macOS app, remove the application file.

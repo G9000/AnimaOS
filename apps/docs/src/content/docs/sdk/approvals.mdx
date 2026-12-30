@@ -20,9 +20,16 @@ Set `permissionMode` when you create an agent, update one, or bootstrap the firs
 | `read_only`   | Inspect workspace files, search and read web pages. Editing, command execution and delegation are unavailable.                                                                                                                     |
 | `operate`     | Edit files. Ask before executing commands, using browser controls or delegating work unless an approved rule covers the action. This is the default in the console and standalone CLI.                                             |
 | `full_access` | Run programs with the OS account's file and network access and use available integrations without routine prompts. The owner must select this mode explicitly.                                                                     |
+| `unrestricted` | Give this agent standing permission to run eligible actions, including commands that are hard to undo and paid image calls. Requires the separate owner acknowledgement below. |
 | `custom`      | Supply a `tools` array and optionally a four-class `permissionPolicy`. An update without a policy keeps the existing class decisions. A new Custom agent asks about changes, execution and delegation and allows network requests. |
 
-On a standard loopback installation, choosing Operate, Full access or Custom makes granted programs available without a host setting. An operator can block host execution with `ANIMAOS_ALLOW_HOST_EXECUTION=0`. Platform limits, blocked command patterns, checks for irreversible actions and connection requirements still apply. Existing agents and older API requests without a mode keep their prior behavior. A tools-only edit to a named preset switches it to Custom.
+<Aside type="caution">
+  **Use Unrestricted at your own risk.** A program can change or delete files outside the workspace. An agent can send data or spend money while you are away. Obtain explicit consent for this agent before sending both `permissionMode: 'unrestricted'` and `confirmUnrestricted: true` in one owner request. Omit the flag in other modes. Switching to another mode ends the standing grant. Existing agents and imported workspaces never opt in automatically.
+</Aside>
+
+In Do, Unrestricted records an eligible exact action with `resolution.resolvedBy` set to `unrestricted`. No owner click is recorded. Plan still pauses before changes. Owner command blocks, operator restrictions, connector access, window selection and delivery destinations remain in force. Direct owner chats can also [send mail or apply calendar changes](/sdk/connectors/) made in that run.
+
+On a standard loopback installation, choosing Operate, Full access, Unrestricted or Custom makes granted programs available without a host setting. An operator can block host execution with `ANIMAOS_ALLOW_HOST_EXECUTION=0`. Full access still asks about sensitive actions. Existing agents and older API requests without a mode keep their prior behavior. A tools-only edit to a named preset switches it to Custom.
 
 ```typescript
 const { state } = await client.agents.create({

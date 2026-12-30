@@ -173,6 +173,7 @@ pub(crate) enum SessionRunMode {
 /// A message to accept into a session.
 #[derive(Clone, Debug)]
 pub(crate) struct AcceptRun {
+    pub(crate) plan: bool,
     pub(crate) outcome: Option<anima_core::outcomes::OutcomeDefinition>,
     pub(crate) agent_id: String,
     pub(crate) session_id: String,
@@ -228,7 +229,7 @@ type StartFn = Box<
 /// Starts an accepted run given its id and resolves once the run is over;
 /// `Err` says why it did not run.
 pub(crate) struct QueuedRunStart {
-    spoken: bool,
+    pub(super) spoken: bool,
     pub(super) reserved_ticket: Option<super::RunTicket>,
     /// The room of a start whose admission (`acquire_accepted_ticket`) can
     /// take the room from its session queue (final fix wave S2-B): the queue
@@ -288,6 +289,7 @@ fn replayed(
         return steer_replay(state, request, now_ms);
     };
     if original.session_id != request.session_id
+        || original.plan != request.plan
         || original.input.text != request.text
         || original.input.attachment_ids != request.attachment_ids
         || original.input.skill != request.skill
@@ -331,6 +333,7 @@ fn steer_replay(
                 .map(super::attachments::input_from_content)
         });
     let same = request.outcome.is_none()
+        && !request.plan
         && run.session_id == request.session_id
         && original.is_some_and(|input| {
             input.text == request.text
@@ -378,17 +381,18 @@ fn recorded_steer_content<'a>(
 
 /// The session's running run a steer can join (spec §4.7): one whose stop
 /// is not saved and whose inbox is still open, so its end hands the steer on.
-fn joinable_run<'a>(
+pub(super) fn joinable_run<'a>(
     state: &'a DaemonState,
-    request: &AcceptRun,
+    agent_id: &str,
+    session_id: &str,
 ) -> Result<Option<&'a RunRecord>, ApiError> {
     let target = state
         .runs
         .active_records()
         .into_iter()
         .filter(|record| {
-            record.agent_id == request.agent_id
-                && record.session_id == request.session_id
+            record.agent_id == agent_id
+                && record.session_id == session_id
                 && record.status.is_in_flight()
                 && record.stop.is_none()
                 // The owner's first words answer the greeting; they are a turn of their own.
@@ -408,7 +412,8 @@ fn joinable_run<'a>(
             "This task has success criteria. Queue a new message instead of steering it.",
         ));
     }
-    Ok(target)
+    // Steering cannot borrow the active turn's mode or its Start plan decision.
+    Ok(target.filter(|record| !record.plan))
 }
 
 /// Messages of `agent_id` waiting for their turn, for the queue cap (spec
@@ -691,6 +696,11 @@ impl AgentRunCoordinator {
             if is_helper_config(runtime.config()) {
                 return Err(ApiError::conflict(HELPER_MUST_RUN_THROUGH_COMPANION));
             }
+            if guard.is_agent_paused(&request.agent_id) {
+                return Err(ApiError::conflict(
+                    "Restore this agent or finish its reset before sending a message",
+                ));
+            }
             if self.is_being_deleted(&request.agent_id) {
                 return Err(ApiError::conflict(super::AGENT_BEING_DELETED));
             }
@@ -737,6 +747,11 @@ impl AgentRunCoordinator {
                     ));
                 }
             }
+            if request.plan && session.kind != SessionKind::Chat {
+                return Err(ApiError::bad_request_static(
+                    "Plan mode requires an owner chat",
+                ));
+            }
             if !capabilities.send {
                 return Err(ApiError::conflict(SESSION_CANNOT_SEND));
             }
@@ -750,7 +765,9 @@ impl AgentRunCoordinator {
                 return Err(ApiError::bad_request_static(SESSION_CANNOT_STEER));
             }
             if request.mode == SessionRunMode::Steer {
-                if let Some(joining) = joinable_run(&guard, &request)? {
+                if let Some(joining) = joinable_run(&guard, &request.agent_id, &request.session_id)?
+                    .filter(|_| !request.plan)
+                {
                     let run_id = joining.id.clone();
                     if joining.has_read_only_input() {
                         return Err(ApiError::conflict(
@@ -806,6 +823,7 @@ impl AgentRunCoordinator {
                 },
                 self.acceptance_clock.next(),
             );
+            record.plan = request.plan;
             record.input.skill = request.skill.clone();
             record.input.attachment_ids = request.attachment_ids.clone();
             // This is the exact current scope reviewed at acceptance, including
@@ -1195,7 +1213,9 @@ impl AgentRunCoordinator {
         let answer = replayed(&guard, request, now_millis()).transpose();
         if answer.is_none() && request.mode == SessionRunMode::Steer {
             // Refuse a protected target before the route applies session preferences.
-            return joinable_run(&guard, request).err().map(Err);
+            return joinable_run(&guard, &request.agent_id, &request.session_id)
+                .err()
+                .map(Err);
         }
         answer
     }

@@ -443,6 +443,7 @@ impl AgentRunCoordinator {
         let mut matches = guard
             .agents
             .values()
+            .filter(|agent| !guard.is_agent_paused(agent.id()))
             .map(|agent| agent.state_ref())
             .filter(|agent| {
                 id.map_or_else(
@@ -2540,6 +2541,16 @@ impl AgentRunCoordinator {
             &run_origin,
             &standing_admission.guidance(),
         );
+        if started.plan {
+            instructions.push_str("\n\n");
+            instructions.push_str(guidance::PLAN);
+        } else if owner_chat
+            && crate::permissions::PermissionMode::of(&original_config)
+                == Some(crate::permissions::PermissionMode::Unrestricted)
+        {
+            instructions.push_str("\n\n");
+            instructions.push_str(guidance::UNRESTRICTED);
+        }
         if owner_chat && spoken {
             instructions.push_str("\n\n");
             instructions.push_str(guidance::TALK);
@@ -2737,21 +2748,24 @@ impl AgentRunCoordinator {
                 .runs
                 .get(&run_id)
                 .is_some_and(|run| run.recovery_of.is_some());
-        let mut tool_catalog = (discovery_enabled || route_owner_request).then(|| {
-            crate::tools::catalog::RunToolCatalog::new(
-                &self.state,
-                crate::runs::RunLink {
-                    run_id: run_id.clone(),
-                    session_id: session_id.clone(),
-                    agent_id: agent_id.clone(),
-                },
-                live_run.control().cancel,
-                &original_config,
-                runtime.state_ref(),
-                mcp_for_run.clone(),
-            )
-            .with_origins(delegated_parent.clone(), peer_sources.clone())
-        });
+        let plan_review = crate::approvals::plan::PlanReview::new(started.plan);
+        let mut tool_catalog =
+            (discovery_enabled || route_owner_request || started.plan).then(|| {
+                crate::tools::catalog::RunToolCatalog::new(
+                    &self.state,
+                    crate::runs::RunLink {
+                        run_id: run_id.clone(),
+                        session_id: session_id.clone(),
+                        agent_id: agent_id.clone(),
+                    },
+                    live_run.control().cancel,
+                    &original_config,
+                    runtime.state_ref(),
+                    mcp_for_run.clone(),
+                )
+                .with_origins(delegated_parent.clone(), peer_sources.clone())
+                .with_plan_review(plan_review.clone())
+            });
         if let Some(catalog) = tool_catalog.as_mut().filter(|_| route_owner_request) {
             catalog.prepare_owner(&*self.state.read().await, &content.text);
             if navigation.is_some_and(|ids| ids.start_route_id.is_some()) {
@@ -2820,6 +2834,7 @@ impl AgentRunCoordinator {
                 },
                 source,
                 live_run.control().cancel,
+                plan_review.clone(),
             )));
         tool_context.goal_check_run = goal_check_run;
         if owner_chat && !opening && !goal_check_run && !is_reminder_verification {
@@ -2988,7 +3003,10 @@ impl AgentRunCoordinator {
         if opening {
             welcome::keep_greeting(&mut delta, result.status == anima_core::TaskStatus::Success);
         }
-        let capture_allowed = !workspace_primary_memory
+        // An unstarted Plan keeps its transcript without writing memory or triggering work.
+        let review_only = plan_review.waiting();
+        let capture_allowed = !review_only
+            && !workspace_primary_memory
             && !delta.messages.iter().any(|message| {
                 message.role == anima_core::MessageRole::User
                     && crate::learning::withhold_memory(&message.content.text)
@@ -3176,7 +3194,7 @@ impl AgentRunCoordinator {
                 .find(|message| message.role == anima_core::MessageRole::User);
             let turn_change = finished
                 .as_ref()
-                .filter(|_| !workspace_primary_memory)
+                .filter(|_| !review_only && !workspace_primary_memory)
                 .filter(|run| {
                     crate::learning::counts_as_owner_turn(
                         run,
@@ -3194,7 +3212,7 @@ impl AgentRunCoordinator {
                     }
                 });
             let previous_automation_events = guard.automation_events.clone();
-            if let Some(record) = &finished {
+            if let Some(record) = finished.as_ref().filter(|_| !review_only) {
                 if let Err(error) = crate::schedules::event::enqueue_native(&mut guard, record) {
                     tracing::warn!(run_id = %record.id, ?error, "Task outcome could not enter the automation event queue");
                 }
@@ -3464,6 +3482,11 @@ fn validate_run_request(
     room: &RunRoom,
     caller: Option<&crate::runs::RunLink>,
 ) -> Result<(), ApiError> {
+    if state.is_agent_paused(agent_id) {
+        return Err(ApiError::conflict(
+            "Restore this agent or finish its reset before starting work",
+        ));
+    }
     if let Some(target) = agent_config(state, agent_id) {
         // A peer keeps its own configuration. Check it against the sending
         // turn's ceiling both before admission and when starting the run.
@@ -3810,6 +3833,8 @@ mod learning_tests;
 mod live_tests;
 #[cfg(test)]
 mod memory_provider_tests;
+#[cfg(test)]
+mod plan_tests;
 #[cfg(test)]
 mod provider_request_tests;
 #[cfg(test)]

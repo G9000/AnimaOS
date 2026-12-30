@@ -372,7 +372,7 @@ test('voice settings keep their controls and the sample within reach at every wi
   await page.goto('/#/you/voice');
   const more = await openRow(page, 'More voice options');
   const engine = more.getByRole('combobox', { name: 'Turn speech into text' });
-  await engine.selectOption('local');
+  await expect(engine).toHaveValue('local');
   const sample = more.getByRole('region', { name: 'Local voice preview' });
   const view = page.locator('.settings-view');
   for (const width of [1280, 768, 390, 320]) {

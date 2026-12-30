@@ -7,7 +7,7 @@
 
 export const CONSOLE_LOGIN_PARAM = 'anima-login';
 export const CONSOLE_SESSION_HEADER = 'x-anima-console-session';
-const STORAGE_KEY = 'anima.consoleSession';
+export const CONSOLE_SESSION_STORAGE_KEY = 'anima.consoleSession';
 
 interface ConsoleStorage { getItem(key: string): string | null; setItem(key: string, value: string): void }
 interface ConsoleWindow {
@@ -47,7 +47,7 @@ export function consoleSessionToken(
   win: Pick<ConsoleWindow, 'localStorage'> = browserWindow(),
 ): string | null {
   try {
-    return storage(win)?.getItem(STORAGE_KEY) || null;
+    return storage(win)?.getItem(CONSOLE_SESSION_STORAGE_KEY) || null;
   } catch {
     return null;
   }
@@ -104,7 +104,7 @@ export async function claimConsoleSession(
     if (typeof token !== 'string' || token === '') {
       return { kind: 'refused', warning: LAUNCH_CODE_FAILED_WARNING };
     }
-    storage(win)?.setItem(STORAGE_KEY, token);
+    storage(win)?.setItem(CONSOLE_SESSION_STORAGE_KEY, token);
     return { kind: 'opened' };
   } catch {
     return { kind: 'refused', warning: LAUNCH_CODE_FAILED_WARNING };

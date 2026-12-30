@@ -2,10 +2,18 @@ param(
   [switch] $SelfTest,
   [switch] $DisposableVm,
   [switch] $BuildPreviousFixture,
+  [switch] $VerifySignedBuild,
   [string] $PreviousInstaller,
   [string] $CandidateInstaller
 )
 $ErrorActionPreference = 'Stop'
+
+function Get-PreviousFixtureVersion([string] $Version) {
+  if ($Version -cmatch '^(\d+\.\d+\.\d+)-preview\.([1-9]\d*)$') {
+    return "$($Matches[1])-preview.$([long]$Matches[2] - 1)"
+  }
+  return '0.0.0-0'
+}
 
 # A step returns the observed state after the installer exits. This part also
 # runs against in-memory results, without touching Windows or starting programs.
@@ -40,6 +48,9 @@ function Invoke-SetupSequence([string] $FromVersion, [string] $ToVersion, [scrip
 }
 
 if ($SelfTest) {
+  if ((Get-PreviousFixtureVersion '0.1.1-preview.10') -ne '0.1.1-preview.9' -or
+      (Get-PreviousFixtureVersion '0.1.1-preview.1') -ne '0.1.1-preview.0' -or
+      (Get-PreviousFixtureVersion '0.1.0') -ne '0.0.0-0') { throw 'Incorrect previous fixture version' }
   $records = @{
     install   = @(0, '0.1.0', $false, 'old')
     busy      = @(3, '0.1.0', $true, 'old')
@@ -80,6 +91,9 @@ if (-not $IsWindows -or -not [Environment]::Is64BitProcess -or $PSVersionTable.P
 if ($BuildPreviousFixture -and ($PreviousInstaller -or $CandidateInstaller)) {
   throw 'Use either -BuildPreviousFixture or two supplied installers.'
 }
+if ($VerifySignedBuild -and (-not $BuildPreviousFixture -or -not $env:ANIMA_WINDOWS_VERSION)) {
+  throw 'Signed acceptance needs -BuildPreviousFixture and ANIMA_WINDOWS_VERSION.'
+}
 if (-not $BuildPreviousFixture -and (-not $PreviousInstaller -or -not $CandidateInstaller)) {
   throw 'Supply -PreviousInstaller and -CandidateInstaller, or -BuildPreviousFixture for CI.'
 }
@@ -117,7 +131,17 @@ if ($BuildPreviousFixture) {
   $candidates = @(Get-ChildItem -LiteralPath $config.outDir -Filter '*-setup.exe' -File)
   if ($candidates.Count -ne 1) { throw 'Expected one built Windows installer' }
   $CandidateInstaller = $candidates[0].FullName
-  $config.version = '0.0.0-0'
+  if ($VerifySignedBuild) {
+    $version = $env:ANIMA_WINDOWS_VERSION
+    $staged = Join-Path $root "target/windows-updates/$version"
+    $expected = [IO.Path]::GetFullPath((Join-Path $staged "assets/anima_${version}_x64-setup.exe"))
+    if ($config.version -cne $version -or $CandidateInstaller -ne $expected -or
+        $candidates[0].VersionInfo.ProductVersion -cne $version) {
+      throw 'The installer does not match the approved Windows update.'
+    }
+    $expectedHash = (Get-FileHash -LiteralPath (Join-Path $staged 'app/anima.exe') -Algorithm SHA256).Hash
+  }
+  $config.version = Get-PreviousFixtureVersion $config.version
   $config.binariesDir = $fixture
   $config.outDir = Join-Path $fixture 'previous-package'
   $configPath = Join-Path $fixture 'previous.json'
@@ -190,10 +214,17 @@ Invoke-SetupSequence $oldVersion $newVersion {
       $shell.CreateShortcut($desktop).TargetPath -eq $exe -and $shell.CreateShortcut($links[0]).TargetPath -eq $exe -and
       (Test-Path -LiteralPath $uninstaller) -and $entry.InstallLocation -eq ('"' + $destination + '"') -and
       $entry.UninstallString -eq ('"' + $uninstaller + '"')
+    if ($VerifySignedBuild -and $action -in @('upgrade','reinstall','downgrade') -and $hash -ne $expectedHash) {
+      throw "The signed application changed at $action"
+    }
     if ($process.ExitCode -eq 0 -and ($action -eq 'upgrade' -or ($action -eq 'install' -and -not $BuildPreviousFixture))) {
       $info = & $exe build-info | ConvertFrom-Json
       if ($LASTEXITCODE -ne 0 -or -not $info.nativeInstall -or -not $info.bundledUi -or $info.version -ne $entry.DisplayVersion) {
         throw "Unexpected native build-info at $action"
+      }
+      if ($VerifySignedBuild) {
+        & $exe verify-installer $new.FullName | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw 'Installed application rejected its signed setup package' }
       }
     }
   }

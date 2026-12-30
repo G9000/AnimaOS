@@ -200,7 +200,11 @@ async fn failed_gated_delivery_rolls_back_before_agent_publisher_enters() {
         delivering.await.unwrap().unwrap_err(),
         super::ConnectorManagerError::Persistence
     );
-    assert_eq!(transport.sent.lock().unwrap().len(), 1);
+    assert_eq!(
+        transport.sent.lock().unwrap().len(),
+        0,
+        "a failed pre-send save must prevent transport"
+    );
     updating.await.unwrap();
 
     let state_guard = state.read().await;
@@ -234,7 +238,7 @@ async fn failed_gated_delivery_rolls_back_before_agent_publisher_enters() {
         .deliver_pending_once(connector.id.clone())
         .await
         .unwrap());
-    assert_eq!(transport.sent.lock().unwrap().len(), 2);
+    assert_eq!(transport.sent.lock().unwrap().len(), 1);
     let retried = state.read().await.outbound[&outbound_id].clone();
     assert_eq!(
         retried.delivery_state,

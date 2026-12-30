@@ -32,8 +32,7 @@ interface DraftSummary {
   uncertain: boolean;
 }
 
-/** Emails the agent wrote. Each one waits here until the owner sends it or
- *  throws it away; nothing leaves on its own from this page. */
+/** Local email drafts that still need review or have a recorded outcome. */
 export function EmailDrafts({
   agentId,
   agentName,
@@ -97,7 +96,7 @@ export function EmailDrafts({
           {(!online || (!loading && !summaries.some((a) => a.visible))) && (
             <SettingsEmpty>
               {online
-                ? `No drafts. An email ${agentName} writes waits here until you send it.`
+                ? `No drafts. Ask ${agentName} to save a draft here for review.`
                 : 'Reconnect to see drafts.'}
             </SettingsEmpty>
           )}

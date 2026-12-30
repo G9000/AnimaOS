@@ -350,7 +350,9 @@ pub(crate) async fn handle_update_agent(
         }
         if matches!(
             mode,
-            Some(PermissionMode::Operate | PermissionMode::FullAccess)
+            Some(
+                PermissionMode::Operate | PermissionMode::FullAccess | PermissionMode::Unrestricted
+            )
         ) {
             if let Some(tools) = &mut patch.tools {
                 tools.extend(

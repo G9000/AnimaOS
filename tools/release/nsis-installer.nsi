@@ -52,6 +52,8 @@ OutFile "${OUTFILE}"
 
 VIProductVersion "${VERSIONWITHBUILD}"
 VIAddVersionKey "ProductName" "${PRODUCTNAME}"
+VIAddVersionKey "InternalName" "dev.animaos.anima.windows-x64.setup"
+VIAddVersionKey "OriginalFilename" "anima_${VERSION}_x64-setup.exe"
 VIAddVersionKey "FileDescription" "${SHORTDESCRIPTION}"
 VIAddVersionKey "LegalCopyright" "${COPYRIGHT}"
 VIAddVersionKey "FileVersion" "${VERSION}"

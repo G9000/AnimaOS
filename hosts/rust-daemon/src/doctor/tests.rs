@@ -31,6 +31,7 @@ fn doctor_repairs_are_narrow_and_have_durable_bounded_images() {
             _ => {
                 r.target = ScheduleTarget::Connector {
                     connector_id: "c".into(),
+                    recipient: None,
                 }
             }
         }

@@ -225,7 +225,11 @@ const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
     ['tone', 'Personality', 'tone quiet balanced driven custom'],
     ['personality', 'Personal instructions', 'SOUL.md prompt'],
     ['context', 'Shared context', 'M.O.T.H.E.R garden'],
-    ['delete', 'Manage agent', 'start over reset delete'],
+    [
+      'delete',
+      'Manage agent',
+      'start over reset delete archive restore resume cleanup',
+    ],
     ['engine', 'Voice engine', 'Ming Kokoro browser read aloud'],
     ['read-aloud', 'Read replies aloud', 'reading playback'],
     [

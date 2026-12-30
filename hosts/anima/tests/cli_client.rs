@@ -556,6 +556,41 @@ fn logs_follow_prints_new_lines() {
 // --- updates (no network: periodic checks are off, and `update` only runs
 // while the committed release key is the placeholder) --------------------------
 
+#[cfg(windows_installer)]
+#[test]
+fn manual_windows_check_explains_why_an_alternate_profile_cannot_update() {
+    let mut home = Home::new();
+    home.start_supervisor();
+    let output = home.anima(&["check-update"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let status = home.wait_for("the manual check", |s| s["update"]["lastError"].is_string());
+    assert_eq!(status["state"]["kind"], "running");
+    assert_eq!(status["update"]["available"], Value::Null);
+    assert_eq!(status["update"]["stage"], Value::Null);
+    assert!(text(&home.anima(&["status"]).stdout).contains("custom data locations"));
+    assert!(!home.root().join("run/windows-setup.exe").exists());
+}
+
+#[cfg(windows_installer)]
+#[test]
+fn interrupted_windows_recovery_blocks_startup_without_changing_stores() {
+    let home = Home::new();
+    let snapshot = home.root().join("run/windows-update-backup/update-data");
+    std::fs::create_dir_all(&snapshot).unwrap();
+    std::fs::write(snapshot.join("restoring"), "").unwrap();
+    std::fs::write(snapshot.join("history.sqlite"), b"my chats").unwrap();
+    for args in [&["supervise", "--no-tray"][..], &["run"][..]] {
+        let output = home.anima(args);
+        assert!(!output.status.success());
+        assert!(text(&output.stderr).contains("recover-windows-update"));
+        assert_eq!(
+            std::fs::read(snapshot.join("history.sqlite")).unwrap(),
+            b"my chats"
+        );
+        assert!(refuses_connections(home.server_port));
+    }
+}
+
 #[test]
 fn unavailable_update_keeps_the_server_running() {
     if !cfg!(feature = "native-install")

@@ -1,7 +1,6 @@
 //! Google Calendar connector: OAuth connect, calendar tools for agent runs,
-//! and confirmation-gated writes. No polling loop — calendar data is fetched
-//! on demand when an agent calls a calendar tool, and proactive behavior is
-//! expressed through ordinary scheduled prompts.
+//! and single-use changes authorized by the owner or a live Unrestricted run.
+//! Calendar reads are on demand. Scheduled prompts drive proactive behavior.
 
 pub(crate) mod client;
 mod search;
@@ -48,7 +47,7 @@ pub(crate) fn restore_followup_origins(records: &mut [crate::runs::RunRecord]) {
 use crate::app::SharedDaemonState;
 use crate::connectors::account_tools;
 use crate::connectors::oauth_apps::{OAuthAppService, OAuthProvider, ResolvedOAuthApp};
-use crate::runs::RunSource;
+use crate::runs::{RunLink, RunSource};
 use crate::state::{DaemonState, UpdateAgentError};
 
 use self::client::{GoogleCalendarEvent, GoogleCalendarTransport, GoogleTransportError};
@@ -158,6 +157,9 @@ impl CalendarWriteState {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CalendarPendingWriteRecord {
     pub(crate) id: String,
+    /// Restart or reconnect leaves this change available for manual review only.
+    #[serde(skip)]
+    origin: Option<(RunLink, String)>,
     pub(crate) connector_id: String,
     pub(crate) agent_id: String,
     pub(crate) operation: CalendarWriteOperation,
@@ -691,12 +693,24 @@ impl CalendarManager {
             .map_err(map_transport_error)
     }
 
-    /// Creates a pending write from a tool call. Never touches Google.
+    #[cfg(test)]
     pub(crate) async fn submit_write(
         &self,
         agent_id: &str,
         operation: CalendarWriteOperation,
+        draft: CalendarEventDraft,
+    ) -> Result<CalendarPendingWriteRecord, CalendarError> {
+        self.submit_write_for_run(agent_id, operation, draft, None)
+            .await
+    }
+
+    /// Creates a pending write from a tool call. Never touches Google.
+    pub(crate) async fn submit_write_for_run(
+        &self,
+        agent_id: &str,
+        operation: CalendarWriteOperation,
         mut draft: CalendarEventDraft,
+        run: Option<&RunLink>,
     ) -> Result<CalendarPendingWriteRecord, CalendarError> {
         let connector = self
             .connector_for_agent(agent_id)
@@ -714,6 +728,7 @@ impl CalendarManager {
         let sequence = WRITE_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let record = CalendarPendingWriteRecord {
             id: format!("calendar-write-{now}-{sequence}"),
+            origin: run.map(|run| (run.clone(), connector.authorization_generation.clone())),
             connector_id: connector.id.clone(),
             agent_id: agent_id.to_string(),
             operation,
@@ -780,6 +795,36 @@ impl CalendarManager {
         connector_id: &str,
         write_id: &str,
     ) -> Result<CalendarPendingWriteRecord, CalendarError> {
+        self.dispatch_write(agent_id, connector_id, write_id, None)
+            .await
+    }
+
+    pub(crate) async fn apply_unrestricted(
+        &self,
+        run: &RunLink,
+        change_id: &str,
+    ) -> Result<CalendarPendingWriteRecord, CalendarError> {
+        let state = self.shared_state()?;
+        let connector_id = state
+            .read()
+            .await
+            .calendar_writes
+            .get(change_id)
+            .filter(|write| write.agent_id == run.agent_id)
+            .ok_or(CalendarError::ConnectorNotFound)?
+            .connector_id
+            .clone();
+        self.dispatch_write(&run.agent_id, &connector_id, change_id, Some(run.clone()))
+            .await
+    }
+
+    async fn dispatch_write(
+        &self,
+        agent_id: &str,
+        connector_id: &str,
+        write_id: &str,
+        run: Option<RunLink>,
+    ) -> Result<CalendarPendingWriteRecord, CalendarError> {
         // The daemon owns an approved change. A closed browser or an expired
         // request must not lose its outcome and leave it open to a second approval.
         let manager = self.clone();
@@ -788,7 +833,7 @@ impl CalendarManager {
         let write_id = write_id.to_string();
         tokio::spawn(async move {
             manager
-                .apply_write(&agent_id, &connector_id, &write_id)
+                .apply_write(&agent_id, &connector_id, &write_id, run.as_ref())
                 .await
         })
         .await
@@ -800,26 +845,47 @@ impl CalendarManager {
         agent_id: &str,
         connector_id: &str,
         write_id: &str,
+        run: Option<&RunLink>,
     ) -> Result<CalendarPendingWriteRecord, CalendarError> {
         self.expire_stale_writes().await?;
-        let (connector, write) = self.claim_write(agent_id, connector_id, write_id).await?;
+        let state = self.shared_state()?;
+        let (connector, write) = self
+            .claim_write(agent_id, connector_id, write_id, run)
+            .await?;
+        let mut pending_error = CalendarError::ReauthRequired;
 
         let (next_state, error) = match self.fresh_access_token(&connector).await {
             // Keep the write actionable after the owner reconnects.
             Err(CalendarError::ReauthRequired) => (CalendarWriteState::Pending, None),
             Err(_) => (CalendarWriteState::Failed, Some(NOT_APPLIED)),
-            Ok(access_token) => match self.send_write(&access_token, &write).await {
-                Ok(()) => (CalendarWriteState::Applied, None),
-                Err(GoogleTransportError::Unauthorized) => (CalendarWriteState::Pending, None),
-                // A lost answer or server error can hide a change Google made.
-                Err(GoogleTransportError::Unavailable) => {
-                    (CalendarWriteState::Failed, Some(UNCONFIRMED))
+            Ok(access_token) => {
+                // Grant or account changes during token refresh must win before dispatch.
+                let guard = match run {
+                    Some(_) => Some(state.read().await),
+                    None => None,
+                };
+                if run.zip(guard.as_deref()).is_some_and(|(run, guard)| {
+                    guard.calendar_writes.get(write_id) != Some(&write)
+                        || !self.permits_write(guard, run, &write)
+                }) {
+                    pending_error = CalendarError::Conflict;
+                    (CalendarWriteState::Pending, None)
+                } else {
+                    match self.send_write(&access_token, &write).await {
+                        Ok(()) => (CalendarWriteState::Applied, None),
+                        Err(GoogleTransportError::Unauthorized) => {
+                            (CalendarWriteState::Pending, None)
+                        }
+                        // A lost answer or server error can hide a change Google made.
+                        Err(GoogleTransportError::Unavailable) => {
+                            (CalendarWriteState::Failed, Some(UNCONFIRMED))
+                        }
+                        Err(_) => (CalendarWriteState::Failed, Some(NOT_APPLIED)),
+                    }
                 }
-                Err(_) => (CalendarWriteState::Failed, Some(NOT_APPLIED)),
-            },
+            }
         };
 
-        let state = self.shared_state()?;
         let _transaction = self.agent_runs.control_plane_transaction().await;
         let (updated, persist) = {
             let mut guard = state.write().await;
@@ -840,19 +906,49 @@ impl CalendarManager {
             .map_err(|_| CalendarError::Persistence)?;
 
         match next_state {
-            CalendarWriteState::Pending => return Err(CalendarError::ReauthRequired),
-            CalendarWriteState::Applied => self.notify_agent_write_applied(&updated),
+            CalendarWriteState::Pending => return Err(pending_error),
+            CalendarWriteState::Applied if run.is_none() => {
+                self.notify_agent_write_applied(&updated)
+            }
             _ => {}
         }
         Ok(updated)
     }
 
-    /// Takes a write the owner approved, durably, before anything reaches Google.
+    fn permits_write(
+        &self,
+        state: &DaemonState,
+        run: &RunLink,
+        write: &CalendarPendingWriteRecord,
+    ) -> bool {
+        let tool = match write.operation {
+            CalendarWriteOperation::Create => "calendar_create_event",
+            CalendarWriteOperation::Update => "calendar_update_event",
+            CalendarWriteOperation::Delete => "calendar_delete_event",
+        };
+        let Some((creator, generation)) = &write.origin else {
+            return false;
+        };
+        let Some(connector) = state.calendar_connectors.get(&write.connector_id) else {
+            return false;
+        };
+        creator == run
+            && write.agent_id == run.agent_id
+            && connector.agent_id == run.agent_id
+            && connector.is_active()
+            && !connector.reauth_required
+            && &connector.authorization_generation == generation
+            && !self.agent_runs.is_being_deleted(&run.agent_id)
+            && crate::permissions::permits_autonomous_account_action(state, run, tool)
+    }
+
+    /// Durably claims a single authorized change before anything reaches Google.
     async fn claim_write(
         &self,
         agent_id: &str,
         connector_id: &str,
         write_id: &str,
+        run: Option<&RunLink>,
     ) -> Result<(GoogleCalendarConnectorRecord, CalendarPendingWriteRecord), CalendarError> {
         let state = self.shared_state()?;
         let _transaction = self.agent_runs.control_plane_transaction().await;
@@ -868,7 +964,7 @@ impl CalendarManager {
                 .ok_or(CalendarError::ConnectorNotFound)?;
             let write = guard
                 .calendar_writes
-                .get_mut(write_id)
+                .get(write_id)
                 .filter(|write| write.agent_id == agent_id && write.connector_id == connector_id)
                 .ok_or(CalendarError::ConnectorNotFound)?;
             if !write.awaits_owner() {
@@ -877,6 +973,13 @@ impl CalendarManager {
             if !connector.is_active() || connector.reauth_required {
                 return Err(CalendarError::ReauthRequired);
             }
+            if run.is_some_and(|run| !self.permits_write(&guard, run, write)) {
+                return Err(CalendarError::Conflict);
+            }
+            let write = guard
+                .calendar_writes
+                .get_mut(write_id)
+                .ok_or(CalendarError::ConnectorNotFound)?;
             write.sending_since_ms = Some(now_ms());
             (
                 (connector, write.clone()),

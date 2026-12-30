@@ -94,6 +94,9 @@ impl McpManager {
             .owner
             .ensure_owned()
             .map_err(|_| "profile_ownership_lost")?;
+        if state.is_agent_paused(&admission.agent_id) {
+            return Err("publication_authority_changed");
+        }
         Self::owner(state, &admission.agent_id).map_err(|_| "publication_authority_changed")?;
         self.same_publication(state)
             .map_err(|_| "publication_authority_changed")?;

@@ -418,3 +418,26 @@ async fn a_panicking_call_is_caught_and_the_worker_keeps_sending() {
         .await;
     assert_eq!(fake.turns.lock().unwrap().len(), 1);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn lifecycle_erasure_never_sends_a_remote_delete_or_the_erased_text() {
+    let fake = Arc::new(FakeProvider::new("fake"));
+    let _active = inject(fake.clone());
+    let mut manager = MemoryManager::new();
+    let selected = manager.add(new_memory("never send private text")).unwrap();
+    {
+        let mut erase = MemoryMutation::new(&mut manager);
+        erase.erase_private_memories(&selected.agent_id, &[selected.id]);
+        erase.persist_local_erasure(None).await.unwrap();
+    }
+    {
+        let mut next = MemoryMutation::new(&mut manager);
+        next.add(new_memory("normal write")).unwrap();
+        next.persist(None).await.unwrap();
+    }
+    fake.wait_until(|fake| !fake.writes.lock().unwrap().is_empty())
+        .await;
+    let writes = fake.writes.lock().unwrap();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].content, "normal write");
+}

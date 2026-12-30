@@ -140,7 +140,7 @@ describe('toastText', () => {
 
   it('words a Discord note, opening the thread only when there is one', () => {
     const text = toastText(makeToast('3', note));
-    expect(text.title).toBe('Weekly review sent to Discord');
+    expect(text.title).toBe('Weekly review · Discord');
     expect(text.detail).toMatch(/^#home · /);
     expect(text.action).toBe('Show');
     expect(

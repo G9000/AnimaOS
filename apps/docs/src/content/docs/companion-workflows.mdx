@@ -3,6 +3,30 @@ title: Companion workflows
 description: Recover work, ask questions, learn procedures, and automate native tools
 ---
 
+## Choose what a companion can do
+
+Start with **Operate** if you want Anima to edit files and ask before running commands. When you open a project folder on another device, review the agents and tools under **Permissions on this device**. The suggested choice is **Ask before acting**. **Read only** keeps the listed inspection tools. **Allow automatically** lets new agents use their listed tools for routine actions. Existing agents keep their local permissions. A folder cannot grant Unrestricted access.
+
+### Work without approval prompts
+
+Choose the companion, open **Settings → Permissions → Permission mode** and select **Unrestricted**. Read the warning, tick **I understand the risks and allow autonomous actions** and save. You can also choose it during setup. To turn it off, choose **Operate** or another mode and save. The change applies to future actions and cannot undo a command or recall a message.
+
+**Use Unrestricted at your own risk.** The companion can run programs, change or delete files outside the project, share data and incur charges without asking again. Its helpers and automations can also act within their grants. In a direct chat, the companion can send an email or change a connected calendar. If you only want a draft, say so. A request for a draft ends with a draft.
+
+For desktop access on Windows, you still pick the window to share for that turn. Unrestricted approves eligible actions within that window automatically.
+
+Use **Do** to let Anima act immediately. Choose **Plan** for a request you want to review first. Unrestricted still respects blocked commands, system permissions, account access, workflow checkpoints and your chosen automation recipients.
+
+## Archive, reset or delete a companion
+
+Finish or stop active work, then open **Settings → You and your companion → Manage agent**. The confirmation shows the chats and private memories involved.
+
+- **Archive** hides the companion and pauses its work. Choose **Restore** under **Archived agents** to bring it back.
+- **Reset** clears this companion’s private memory, restores Balanced personal instructions and starts a fresh main chat. Old chats, helpers, shared memories and permissions stay in place. If interrupted, use **Resume reset** to finish the same reset.
+- **Delete** permanently removes the companion, its helpers and their local private data. Project files, personal instruction files, shared memories and usage totals remain. If cleanup stops, use **Resume cleanup** under **Archived agents**.
+
+These actions cannot change earlier exports, backups or copies already sent to another service. See [agent lifecycle](/sdk/agents/lifecycle/) for details.
+
 ## Resume a saved workflow
 
 In **Permissions**, turn on **Allow workflows in chat** and save. This explicitly grants `create_workflow` and `list_workflows` to the selected companion without enabling extra task tools. Then ask in ordinary web chat:
@@ -46,6 +70,22 @@ Reuse the original creation key and exact decision payload after an uncertain re
 
 Persistent storage is required. Limits are 50 retained workflows, 16 steps each, 32 KiB total definition text, 8 KiB per prompt or answer, and 64 KiB per saved task output. The existing 200-job history and eight active-job limits still apply. A pending task waits for a slot; exhausted retained job history pauses for review. These are sequential model-backed tasks, rather than a zero-model-call native tool script, and creating a workflow does not schedule recurring work.
 
+## Choose Plan or Do in chat
+
+Choose **Plan first** in the message menu, or switch **Do** to **Plan** in Advanced input. Anima can inspect permitted information and answer a question directly. Even a single edit must wait for you to review a plan. This applies in Unrestricted mode too.
+
+- **Start plan** lets this request proceed under your current permissions. Individual steps can still need approval.
+- **Revise** sends your comments and keeps changes on hold until you start a revised plan.
+- **Cancel** stops the request without starting the proposed changes.
+
+**Do** lets Anima work under your current permissions from the start. Each message keeps its own choice, including after a queue edit, reload or restart. Switching back to Do only affects later messages. A new attempt to continue an interrupted Plan needs review again before changes. If you never start a plan, the exchange stays in chat. It does not become a saved task memory, enter automatic learning or trigger a task-completed or task-failed automation.
+
+## Steer a queued message
+
+With **Show work** enabled, choose **Steer** on a waiting text message to move it into the current reply. Anima uses the latest saved wording. If the message already started, the chat shows its progress or result. If the current reply finished first, the message keeps its place in the queue.
+
+Plan requests stay separate in both directions. Messages with files, a skill or success criteria also keep their own turn. Use **Cancel** on a waiting message to withdraw it. If cancellation wins just as you choose **Steer**, review the saved message and choose **Send again** only if you still want it queued. Your current draft stays in place.
+
 ## Continue interrupted work
 
 An interrupted or failed owner task offers **Review interrupted work** below its recorded actions. Inspect those actions, especially any unknown outcome, acknowledge the review, then choose **Continue remaining work**. Anima starts a linked attempt in the same chat using current permissions and the original attachments and skill selection. It checks saved progress before acting; the original run and its action evidence stay available.
@@ -81,6 +121,14 @@ Send `/learn <workflow or source>` in a chat. Include every source and constrain
 ```
 
 Bare `/learn` uses the current conversation. This starts an ordinary task with the agent's current file, web and skill permissions. It gathers the sources and uses `propose_skill`; Strict and Custom leave a draft for review, while Free can activate it through the existing skill controls and keep an undo entry. The chat and Skills page show the actual result. Skills currently use one bounded `SKILL.md`; a multi-file book or document ingestion engine is not included.
+
+## Choose where automation reports go
+
+Open **Automations** and create or edit a report. **Main chat only** keeps it local. To share it, choose the exact Telegram chat or Discord home channel. Check the name, audience and ID. For a group or channel, confirm that everyone there may receive each report. This choice applies even in Unrestricted mode.
+
+If the recipient changes or disappears, delivery pauses. Choose a destination again before turning the automation back on. Anima never picks a replacement room. Changing the recipient cancels any reports still waiting for delivery hours.
+
+Check the card in chat or the automation's history for each send. **Queued** and **Sending** mean work is in progress. **Sent** means the service acknowledged the message. It does not say who read it. If you see **Unconfirmed**, check the destination first. **Review delivery** lets you resend a saved report when the original attempt is still available. Choose **Send again anyway** only if you accept that another copy might arrive. This action reuses the saved message and leaves the original run and tool calls alone.
 
 ## React to an event
 

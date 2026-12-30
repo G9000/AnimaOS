@@ -269,6 +269,17 @@ describe('RunActivity', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Steer' }));
     expect(onSteerQueued).toHaveBeenCalledWith(run);
 
+    view.rerender(
+      <RunActivity
+        agentName="Nova"
+        renderMessage={renderMessage}
+        live={emptyLiveRun({ ...run, plan: true })}
+        actions={{ onSteerQueued }}
+      />,
+    );
+    expect(screen.getByText('Queued · Plan')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Steer' })).toBeNull();
+
     // Steering carries text only: a message with files waits its turn.
     view.rerender(
       <RunActivity
@@ -1076,7 +1087,7 @@ describe('Plan shown in Free autonomy', () => {
     const card = screen.getByRole('region', { name: 'Plan: Lisbon trip' });
     expect(within(card).getByText('Plan · Lisbon trip')).toBeVisible();
     expect(within(card).getByText('Compare flights')).toBeVisible();
-    expect(within(card).getByText('Asks first')).toBeVisible();
+    expect(within(card).getByText('May ask again')).toBeVisible();
     expect(within(card).getByText('Working on it')).toBeVisible();
     expect(
       within(card).queryByRole('button', { name: 'Start plan' }),

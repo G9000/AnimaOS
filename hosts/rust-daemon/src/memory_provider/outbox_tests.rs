@@ -23,6 +23,24 @@ fn store(dir: &tempfile::TempDir) -> PublicationStore {
 }
 
 #[test]
+fn agent_erasure_removes_local_unpublished_copies_only_for_the_selected_cohort() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(&dir);
+    let input = admission();
+    let id = input.publication_id.clone();
+    store.admit(input, 1).unwrap();
+    store
+        .erase_local("agent", Some(&["other".to_string()]))
+        .unwrap();
+    assert!(store.get(&id).unwrap().is_some());
+    store
+        .erase_local("agent", Some(&["local-1".to_string()]))
+        .unwrap();
+    assert!(store.get(&id).unwrap().is_none());
+    assert!(store.due(100, 10).unwrap().is_empty());
+}
+
+#[test]
 fn admitted_snapshot_survives_reopen_and_duplicate_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let first = admission();

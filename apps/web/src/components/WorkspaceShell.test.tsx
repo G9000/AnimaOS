@@ -6,11 +6,11 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState, type ComponentProps } from 'react';
+import { StrictMode, useState, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toolNamesForProfile } from '../lib/agent-access';
-import { daemon } from '../lib/daemon-api';
+import { daemon, systemApi } from '../lib/daemon-api';
 import type { HashPage, HashRoute } from '../lib/hash-route';
 import type { AgentDetail } from '../lib/types';
 import { sessionFixture } from '../test/sessions';
@@ -104,10 +104,55 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   localStorage.clear();
 });
 
 describe('WorkspaceShell', () => {
+  it('offers a verified update without taking focus or disturbing a chat draft', async () => {
+    vi.stubEnv('DEV', false);
+    const status = vi.spyOn(systemApi, 'status').mockResolvedValue({
+      version: '0.3.0',
+      state: { kind: 'running' },
+      serverUrl: 'http://127.0.0.1:8080',
+      workspace: null,
+      workspaceProblem: null,
+      dataDir: 'data',
+      autostart: false,
+      connectors: 0,
+      pending: null,
+      update: { channel: 'stable', available: '0.4.0', lastError: null },
+    });
+    const action = vi.spyOn(systemApi, 'action');
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <Shell
+          conversation={<textarea aria-label="Draft" defaultValue="Unsent" />}
+        />
+      </StrictMode>,
+    );
+    const draft = screen.getByRole('textbox', { name: 'Draft' });
+    draft.focus();
+    expect(
+      await screen.findByRole('button', { name: 'Restart to update' }),
+    ).toBeVisible();
+    expect(draft).toHaveFocus();
+    expect(status).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Remind me later' }));
+    expect(draft).toHaveValue('Unsent');
+    expect(action).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Anima v0.4.0 is ready/)).toBeNull();
+  });
+
+  it('does not start an update poll in the development console', async () => {
+    vi.stubEnv('DEV', true);
+    const status = vi.spyOn(systemApi, 'status');
+    render(<Shell />);
+    await Promise.resolve();
+    expect(status).not.toHaveBeenCalled();
+  });
+
   it('lands on the conversation naming the agent and what it is doing', () => {
     render(<Shell />);
     expect(screen.getByText('Workspace canvas')).toBeVisible();

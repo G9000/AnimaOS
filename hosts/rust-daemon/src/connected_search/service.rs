@@ -155,6 +155,7 @@ impl SearchService {
                     s.connected_search
                         .sources
                         .values()
+                        .filter(|source| !s.is_agent_paused(&source.agent_id))
                         .map(|s| s.agent_id.clone())
                         .collect::<HashSet<_>>()
                 };

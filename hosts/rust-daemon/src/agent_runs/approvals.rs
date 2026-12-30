@@ -101,6 +101,7 @@ impl AgentRunCoordinator {
             .map_err(|_| APPROVAL_LOST)?;
         journal.check_owner(&guard, true)?;
         if self.is_being_deleted(&run.agent_id)
+            || guard.is_agent_paused(&run.agent_id)
             || RunScope::current(&guard, run) != Some(scope)
             || !guard.runs.get(&run.run_id).is_some_and(|record| {
                 record.action_receipts.iter().any(|receipt| {
@@ -262,6 +263,71 @@ impl AgentRunCoordinator {
     /// this once it is done waiting.
     pub(crate) fn forget_approval_waiter(&self, id: &str) {
         self.approval_waiters.forget(id);
+    }
+
+    /// Bind an exact action to the live grant without entering the human approval queue.
+    pub(crate) async fn record_unrestricted_action(
+        &self,
+        run: &RunLink,
+        original: &ToolCall,
+        review: &ToolCall,
+    ) -> Result<ApprovalRequest, TaskResult<Content>> {
+        use crate::approvals::{
+            autonomy::AutonomyMode, ApprovalDecisionKind, ApprovalResolution, ApprovalStatus,
+            PendingApprovalStart, ResolvedBy, APPROVAL_UNAVAILABLE, DENIED_BY_POLICY,
+        };
+        use crate::permissions::PermissionMode;
+        let _transaction = self.control_plane_transaction().await;
+        let mut guard = self.state.write().await;
+        let Some(agent) = guard.get_agent(&run.agent_id) else {
+            return Err(TaskResult::error(APPROVAL_UNAVAILABLE, 0));
+        };
+        if !guard.runs.get(&run.run_id).is_some_and(|r| {
+            r.agent_id == run.agent_id
+                && r.session_id == run.session_id
+                && r.status.is_in_flight()
+                && r.stop.is_none()
+        }) || original.id != review.id
+            || original.name != review.name
+            || super::is_helper_config(&agent.state.config)
+            || PermissionMode::of(&agent.state.config) != Some(PermissionMode::Unrestricted)
+            || guard.autonomy_of(&run.agent_id).mode != AutonomyMode::Unrestricted
+            || guard.approval_verdict(&agent.state, &run.session_id, original) != Verdict::Allow
+        {
+            return Err(TaskResult::error(DENIED_BY_POLICY, 0));
+        }
+        let now = now_millis();
+        let mut record = ApprovalRequest::pending(
+            PendingApprovalStart {
+                agent_id: &run.agent_id,
+                session_id: &run.session_id,
+                run_id: &run.run_id,
+                call: review,
+                timeout_ms: 0,
+                reason: None,
+            },
+            now,
+        );
+        record.resolve(
+            ApprovalStatus::Allowed,
+            ApprovalResolution {
+                decision: Some(ApprovalDecisionKind::AllowOnce),
+                note: None,
+                matcher: None,
+                rule_id: None,
+                resolved_by: ResolvedBy::Unrestricted,
+                resolved_at_ms: now,
+            },
+        );
+        record.end_review();
+        guard.approvals.insert(record.clone());
+        if let Err(error) = guard.control_plane_persist_request().save().await {
+            guard.approvals.remove(&record.id);
+            warn!(approval_id = %record.id, %error, "could not save the autonomous action");
+            return Err(TaskResult::error(APPROVAL_NOT_SAVED, 0));
+        }
+        guard.publish_approval(&record);
+        Ok(record)
     }
 
     /// Saves a request for `ask`, then announces it: `run.awaiting_approval`

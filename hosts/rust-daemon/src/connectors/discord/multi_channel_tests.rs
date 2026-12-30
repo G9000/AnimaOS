@@ -254,7 +254,7 @@ async fn wrong_channel_messages_are_rejected_and_disabling_one_connection_leaves
 }
 
 #[tokio::test]
-async fn removing_a_channel_moves_its_reminders_and_turns_the_rest_off() {
+async fn removing_a_channel_pauses_its_reminders_and_repeating_schedules() {
     use crate::schedules::{test_automation, ScheduleTarget, ScheduleTrigger};
     let (manager, _, first) = setup().await;
     {
@@ -263,6 +263,7 @@ async fn removing_a_channel_moves_its_reminders_and_turns_the_rest_off() {
             let mut record = test_automation(&first.agent_id, id);
             record.target = ScheduleTarget::Connector {
                 connector_id: first.id.clone(),
+                recipient: None,
             };
             if once {
                 record.trigger = ScheduleTrigger::Once { at_ms: 1 };
@@ -276,11 +277,11 @@ async fn removing_a_channel_moves_its_reminders_and_turns_the_rest_off() {
         .unwrap();
     {
         let state = manager.state.read().await;
-        assert!(state.schedules["reminder"].enabled);
-        assert_eq!(
+        assert!(!state.schedules["reminder"].enabled);
+        assert!(matches!(
             state.schedules["reminder"].target,
-            ScheduleTarget::Workspace
-        );
+            ScheduleTarget::Connector { .. }
+        ));
         assert!(!state.schedules["repeating"].enabled);
     }
     manager.shutdown().await;

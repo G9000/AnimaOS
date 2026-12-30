@@ -533,6 +533,26 @@ async fn status_unsupervised_reports_version() {
 }
 
 #[tokio::test]
+async fn approved_update_version_reaches_the_supervisor() {
+    let (url, seen) = fake_supervisor().await;
+    let app = supervised(&url);
+    let console = open_console(&app).await;
+    let (status, _) = send_body(
+        &app,
+        "POST",
+        "/api/system/actions/update",
+        &console.headers(),
+        json_body(r#"{"expectedVersion":"0.2.0-preview.1"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let seen = seen.lock().unwrap();
+    let body: Value = serde_json::from_str(&seen.last().unwrap().3).unwrap();
+    assert_eq!(body["expectedVersion"], "0.2.0-preview.1");
+    assert_eq!(body["force"], false);
+}
+
+#[tokio::test]
 async fn action_proxied_with_force() {
     let (url, seen) = fake_supervisor().await;
     let app = supervised(&url);
@@ -832,6 +852,92 @@ async fn autostart_says_why_it_cannot_change() {
 }
 
 #[tokio::test]
+async fn a_private_read_renews_only_a_verified_browser_cookie() {
+    let app = app();
+    let session = crate::console_session::remembered_session_due_for_renewal(ADMIN_TOKEN);
+    let cookie = format!("anima_console_8787={}", session.cookie);
+    let read = |cookie: &str, token: &str| {
+        app.clone().oneshot(
+            Request::get("/api/capabilities")
+                .header("host", "127.0.0.1:8787")
+                .header("sec-fetch-site", "same-origin")
+                .header("referer", format!("{OWNER_ORIGIN}/"))
+                .header("cookie", cookie)
+                .header("x-anima-console-session", token)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let denied = read(&cookie, "unpaired").await.unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert!(!denied.headers().contains_key("set-cookie"));
+    let renewed = read(&cookie, &session.token).await.unwrap();
+    assert_eq!(renewed.status(), StatusCode::OK);
+    assert_eq!(renewed.headers()["cache-control"], "no-store");
+    let header = renewed.headers()["set-cookie"].to_str().unwrap();
+    assert!(header.ends_with("; HttpOnly; SameSite=Strict; Max-Age=2592000"));
+    let next = header.split(';').next().unwrap();
+    assert_ne!(next, cookie);
+    let fresh = read(next, &session.token).await.unwrap();
+    assert_eq!(fresh.status(), StatusCode::OK);
+    assert!(!fresh.headers().contains_key("set-cookie"));
+}
+
+#[tokio::test]
+async fn remembering_a_browser_requires_a_launch_code_and_forgetting_requires_the_pair() {
+    let app = app();
+    let auth = [("origin", OWNER_ORIGIN), ("x-anima-remember-browser", "1")];
+    let denied = trade_code(&app, "invalid", &auth).await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert!(denied.headers().get("set-cookie").is_none());
+    let code = crate::console_session::launch_code(ADMIN_TOKEN);
+    let response = trade_code(&app, &code, &auth).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = response.headers()["set-cookie"].to_str().unwrap();
+    assert!(cookie.starts_with("anima_console_8787=r."));
+    assert!(cookie.ends_with("; Path=/api; HttpOnly; SameSite=Strict; Max-Age=2592000"));
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let pair = Console {
+        cookie,
+        token: body["token"].as_str().unwrap().to_owned(),
+    };
+    assert_eq!(
+        trade_code(&app, &code, &auth).await.status(),
+        StatusCode::CONFLICT
+    );
+    let path = "/api/system/session";
+    for headers in [
+        &auth[..],
+        &pair.headers()[..2],
+        &[pair.headers()[0], pair.headers()[2]],
+    ] {
+        assert_eq!(
+            send(&app, "DELETE", path, headers).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let mut request = Request::builder()
+        .method("DELETE")
+        .uri(path)
+        .header("host", "127.0.0.1:8787");
+    for (name, value) in pair.headers() {
+        request = request.header(name, value);
+    }
+    let response = app
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(
+        response.headers()["set-cookie"],
+        "anima_console_8787=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0"
+    );
+}
+
+#[tokio::test]
 async fn only_a_launch_code_opens_a_console_session() {
     let app = app();
     let origin = [("origin", OWNER_ORIGIN)];
@@ -843,6 +949,7 @@ async fn only_a_launch_code_opens_a_console_session() {
     for auth in [
         &[][..],
         &[("origin", "https://foreign.example.invalid")][..],
+        &[("origin", OWNER_ORIGIN), ("sec-fetch-site", "cross-site")][..],
         &[("origin", OWNER_ORIGIN), ("x-forwarded-for", "10.0.0.1")][..],
         &[("authorization", "Bearer supervisor-admin")][..],
     ] {

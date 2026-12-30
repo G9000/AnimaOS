@@ -659,39 +659,41 @@ impl AutomationService {
             .ok_or(ScheduleError::NotFound)
     }
 
-    /// The agent's Telegram chat as a target: its active connector with an
-    /// approved chat (the first by id when there are several).
-    pub(crate) async fn telegram_target(&self, agent_id: &str) -> Option<ScheduleTarget> {
+    pub(crate) async fn telegram_target(
+        &self,
+        agent_id: &str,
+        chat_id: Option<&str>,
+    ) -> Option<ScheduleTarget> {
         let state = self.state.read().await;
-        state
-            .connectors
-            .values()
-            .filter(|connector| {
-                connector.agent_id == agent_id
-                    && connector.is_active()
-                    && connector.approved_chat.is_some()
-            })
-            .min_by(|left, right| left.id.cmp(&right.id))
-            .map(|connector| ScheduleTarget::Connector {
-                connector_id: connector.id.clone(),
-            })
+        let mut matches = state.connectors.values().filter(|c| {
+            c.agent_id == agent_id
+                && c.is_active()
+                && c.approved_chat
+                    .as_ref()
+                    .is_some_and(|a| chat_id.is_none_or(|id| id == a.id))
+        });
+        let connector = matches.next()?;
+        let recipient = super::ScheduleRecipient::telegram(connector)?;
+        if matches.next().is_some() || recipient.kind != super::RecipientKind::Private {
+            return None;
+        }
+        Some(ScheduleTarget::Connector {
+            connector_id: connector.id.clone(),
+            recipient: Some(recipient),
+        })
     }
 
-    /// Only an explicitly configured Discord home is a proactive destination.
-    pub(crate) async fn discord_target(&self, agent_id: &str) -> Option<ScheduleTarget> {
-        let state = self.state.read().await;
-        state
-            .discord_connectors
-            .values()
-            .filter(|connector| {
-                connector.agent_id == agent_id
-                    && connector.is_active()
-                    && connector.home_destination().is_some()
-            })
-            .min_by(|left, right| left.id.cmp(&right.id))
-            .map(|connector| ScheduleTarget::Connector {
-                connector_id: connector.id.clone(),
-            })
+    pub(crate) async fn resend(
+        &self,
+        agent_id: String,
+        schedule_id: String,
+        request: super::ResendRequest,
+    ) -> Result<ScheduledPromptRecord, ScheduleError> {
+        self.locked(move |service| async move {
+            let mut state = service.state.write().await;
+            super::resend::requeue(&mut state, &agent_id, &schedule_id, request).await
+        })
+        .await
     }
 
     /// The automation's latest fires, newest first: the control plane's
@@ -935,7 +937,12 @@ impl AutomationService {
                     return Ok((existing, false));
                 }
             }
-            validate_target(&state, &record.agent_id, &record.target, record.enabled)?;
+            validate_target(&state, &record.agent_id, &record.target)?;
+            if authority.is_some() && record.target.recipient().is_some_and(|r| r.allow_group) {
+                return Err(ScheduleError::Invalid(
+                    "Choose shared destinations in Automations",
+                ));
+            }
             let owned = state
                 .schedules
                 .values()
@@ -1112,7 +1119,7 @@ impl AutomationService {
                     updated.enabled = enabled;
                 }
                 let retimed = patch.trigger.is_some()
-                    || patch.active_hours.is_some()
+                    || patch.active_hours.as_ref().is_some_and(|hours| hours != &updated.active_hours)
                     || (!was_enabled && updated.enabled);
                 if let Some(trigger) = patch.trigger {
                     updated.trigger = normalized_trigger(trigger);
@@ -1137,11 +1144,34 @@ impl AutomationService {
                 if from_agent && retimed {
                     check_agent_gap(&updated.trigger, updated.active_hours.as_ref(), now_ms)?;
                 }
+                if previous.needs_recipient_review() && (updated.enabled || retargeted) &&
+                    (!retargeted || from_agent) {
+                    return Err(ScheduleError::TargetUnavailable);
+                }
                 if retimed {
                     updated.next_due_at_ms =
                         next_due(&updated.trigger, updated.active_hours.as_ref(), now_ms)?;
                 }
-                validate_target(&state, &agent_id, &updated.target, updated.enabled)?;
+                if updated.enabled || retargeted {
+                    validate_target(&state, &agent_id, &updated.target)?;
+                }
+                if retargeted && from_agent && updated.target.recipient().is_some_and(|r| r.allow_group) {
+                    return Err(ScheduleError::Invalid("Choose shared destinations in Automations"));
+                }
+                if updated.target != previous.target || (retargeted && previous.needs_recipient_review()) {
+                    if super::is_running(&previous) {
+                        return Err(ScheduleError::Conflict("Wait for this run to finish before changing its recipient"));
+                    }
+                    updated.cancel_pending_reports(now_ms);
+                    if previous.needs_recipient_review() {
+                        if updated.last_fired.is_none() {
+                            updated.last_safe_outcome = None;
+                        } else if let Some(outcome) = &mut updated.last_safe_outcome {
+                            // Preserve settlement of the earlier run after the owner rebinds it.
+                            outcome.error_code = Some("schedule_target_unavailable".into());
+                        }
+                    }
+                }
                 updated.updated_at_ms = now_ms
                     .max(updated.created_at_ms)
                     .max(previous.updated_at_ms);
@@ -1378,12 +1408,11 @@ impl AutomationService {
                 }
                 let mut updated = previous.clone();
                 change(&mut updated)?;
-                // Its connector may have been removed since it fired. The main
-                // chat is always there, so the reminder still comes.
-                if updated.enabled
-                    && validate_target(&state, &agent_id, &updated.target, true).is_err()
-                {
-                    updated.target = ScheduleTarget::Workspace;
+                if updated.enabled && previous.needs_recipient_review() {
+                    return Err(ScheduleError::TargetUnavailable);
+                }
+                if updated.enabled {
+                    validate_target(&state, &agent_id, &updated.target)?;
                 }
                 updated.updated_at_ms = now_ms
                     .max(updated.created_at_ms)

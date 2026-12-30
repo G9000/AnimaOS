@@ -39,7 +39,8 @@ describe('onboarding HTTP contracts', () => {
       (await client.workspace.pickFolder({ purpose: 'project_knowledge' }))
         .rootPath,
     ).toBeNull();
-    await client.workspace.resume(workspace.rootPath);
+    const review = { access: 'ask', reviewRevision: 'review-1' } as const;
+    await client.workspace.resume(workspace.rootPath, review);
     expect(
       calls.map(({ url, init }) => [
         url,
@@ -62,7 +63,11 @@ describe('onboarding HTTP contracts', () => {
         'POST',
         undefined,
       ],
-      ['/api/workspace/resume', 'POST', { rootPath: workspace.rootPath }],
+      [
+        '/api/workspace/resume',
+        'POST',
+        { rootPath: workspace.rootPath, ...review },
+      ],
     ]);
   });
 
@@ -74,8 +79,11 @@ describe('onboarding HTTP contracts', () => {
           { status: 409 },
         ),
     });
-    await expect(client.workspace.resume('C:\\Lab')).rejects.toBeInstanceOf(
-      DaemonHttpError,
-    );
+    await expect(
+      client.workspace.resume('C:\\Lab', {
+        access: 'read_only',
+        reviewRevision: 'review-1',
+      }),
+    ).rejects.toBeInstanceOf(DaemonHttpError);
   });
 });

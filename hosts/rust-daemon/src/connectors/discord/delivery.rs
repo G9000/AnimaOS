@@ -27,7 +27,8 @@ impl DiscordManager {
     ) -> Result<bool, DiscordManagerError> {
         let record = {
             let state = self.state.read().await;
-            if !self.authority_current(&c.id, epoch)
+            if state.is_agent_paused(&c.agent_id)
+                || !self.authority_current(&c.id, epoch)
                 || !state.discord_connectors.get(&c.id).is_some_and(|current| {
                     current.is_active() && current.credential_generation == c.credential_generation
                 })
@@ -55,13 +56,9 @@ impl DiscordManager {
             let Some(current) = state.discord_connectors.get(&c.id) else {
                 return Ok(false);
             };
-            let Some(destination) = current
+            current
                 .destination_for_room(&record.room_id)
                 .filter(|v| current.can_send_to_channel(&v.channel))
-            else {
-                return Ok(false);
-            };
-            destination
         };
         if matches!(
             record.delivery_state,
@@ -74,21 +71,58 @@ impl DiscordManager {
             return Ok(false);
         };
         let ch = &record.chunks[index];
-        if ch.state == DiscordDeliveryState::Failed && ch.retry_at_ms.is_none() {
-            return Ok(false);
-        }
-        if ch.retry_at_ms.is_some_and(|at| at > now_ms()) {
-            return Ok(false);
-        }
         let Some(claim) = self.claim(&c.id, epoch) else {
             return Ok(false);
         };
-        let attempted_at_ms = now_ms();
-        let (sending, persist) = {
+        let mut attempted_at_ms = now_ms();
+        let (sending, destination) = {
             let _txn = self.transaction.lock().await;
             let mut state = self.state.write().await;
             if !self.authority_current(&c.id, claim.epoch)
                 || state.discord_outbound.get(&record.id) != Some(&record)
+            {
+                return Ok(false);
+            }
+            if state.is_agent_paused(&record.agent_id) {
+                return Ok(false);
+            }
+            let evidence = state.delivery_for(&record.id);
+            if let Some((_, event)) = evidence {
+                attempted_at_ms =
+                    attempted_at_ms.max(event.attempted_at_ms.unwrap_or(0).saturating_add(1));
+            }
+            if let Some(id) = &record.schedule_id {
+                let authorized = evidence.is_some_and(|(schedule, event)| {
+                    &schedule.id == id && schedule.agent_id == record.agent_id &&
+                    !schedule.needs_recipient_review() &&
+                    matches!(&schedule.target, crate::schedules::ScheduleTarget::Connector { connector_id, .. } if *connector_id == record.connector_id) &&
+                    schedule.target.matches_recipient(&state, &record.agent_id) &&
+                    event.recipient.as_ref() == schedule.target.recipient() &&
+                    event.recipient.as_ref().zip(destination.as_ref()).is_some_and(|(r, d)| r.chat_id == d.channel.id)
+                });
+                if !authorized {
+                    // A stale scheduled report must neither follow a new home
+                    // nor block unrelated messages at the front of this queue.
+                    let mut suppressed = record.clone();
+                    request_outbound_stop(&mut suppressed);
+                    state.discord_outbound.insert(record.id.clone(), suppressed);
+                    let undo = state.cancel_queued_delivery(&record.id, attempted_at_ms);
+                    if state.control_plane_persist_request().save().await.is_err() {
+                        state
+                            .discord_outbound
+                            .insert(record.id.clone(), record.clone());
+                        state.undo_reminder_delivery(undo);
+                        return Err(DiscordManagerError::Persistence);
+                    }
+                    state.publish_delivery(&record.id);
+                    return Ok(true);
+                }
+            }
+            let Some(destination) = destination else {
+                return Ok(false);
+            };
+            if (ch.state == DiscordDeliveryState::Failed && ch.retry_at_ms.is_none())
+                || ch.retry_at_ms.is_some_and(|at| at > now_ms())
             {
                 return Ok(false);
             }
@@ -104,7 +138,7 @@ impl DiscordManager {
                 &record.id,
                 attempted_at_ms,
                 None,
-                crate::schedules::delivery::DeliveryResult::Unknown,
+                crate::schedules::delivery::DeliveryResult::Sending,
                 Vec::new(),
             );
             let persist = state.control_plane_persist_request();
@@ -119,9 +153,9 @@ impl DiscordManager {
                 state.undo_reminder_delivery(delivery_undo);
                 return Err(DiscordManagerError::Persistence);
             }
-            (sending, ())
+            self.state.read().await.publish_delivery(&record.id);
+            (sending, destination)
         };
-        let _ = persist;
         // Effect fence is checked after durable Sending and immediately before dispatch.
         let result = if self.authority_current(&c.id, claim.epoch) {
             let adapter = self.registry.discord(token, &destination.channel.id);
@@ -210,6 +244,7 @@ impl DiscordManager {
                 .insert(settled.id.clone(), settled.clone());
             let result = match settled.delivery_state {
                 DiscordDeliveryState::Delivered => crate::schedules::delivery::DeliveryResult::Sent,
+                DiscordDeliveryState::Pending => crate::schedules::delivery::DeliveryResult::Queued,
                 DiscordDeliveryState::Failed
                     if !settled
                         .chunks
@@ -242,6 +277,7 @@ impl DiscordManager {
             // Sending on disk is crash-safe evidence: never return it to Pending after an effect.
             let mut state = self.state.write().await;
             state.undo_reminder_delivery(delivery_undo);
+            state.interrupt_delivery(&record.id);
             if state.discord_outbound.get(&record.id) == Some(&settled) {
                 let mut uncertain = settled.clone();
                 uncertain.chunks[index].state = DiscordDeliveryState::Unknown;
@@ -255,6 +291,7 @@ impl DiscordManager {
             self.set_status(&c.id,DiscordRuntimeStatus::Degraded,Some("The send receipt could not be saved; inspect Discord before suppressing uncertain output.")).await;
             return Err(DiscordManagerError::Persistence);
         }
+        self.state.read().await.publish_delivery(&record.id);
         match settled.delivery_state {DiscordDeliveryState::Unknown=>self.set_status(&c.id,DiscordRuntimeStatus::Degraded,Some("Delivery is uncertain. Inspect Discord, then explicitly suppress this output; it will never be retried automatically.")).await,DiscordDeliveryState::Failed=>self.set_status(&c.id,DiscordRuntimeStatus::Degraded,Some("Discord safely rejected this output; check bot permissions or the saved rate-limit deadline before retrying.")).await,_=>{}}
         Ok(true)
     }

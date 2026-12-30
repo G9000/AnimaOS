@@ -397,6 +397,7 @@ mod tests {
             assistant_message_id: message_id.into(),
             text: "old".into(),
             created_at_ms: 1_000,
+            attempted_at_ms: None,
             delivered_at_ms: None,
             attempts: 1,
             delivery_state,

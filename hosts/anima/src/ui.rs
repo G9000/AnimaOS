@@ -36,13 +36,14 @@ fn classify(path: &str) -> Fallback {
 }
 
 /// The console router, or `None` when this build doesn't bundle the web console.
-pub fn ui_router() -> Option<Router> {
+pub fn ui_router(supervised_port: Option<u16>) -> Option<Router> {
     #[cfg(feature = "bundled-ui")]
     {
-        Some(bundled::router())
+        Some(bundled::router(supervised_port))
     }
     #[cfg(not(feature = "bundled-ui"))]
     {
+        let _ = supervised_port;
         None
     }
 }
@@ -50,8 +51,9 @@ pub fn ui_router() -> Option<Router> {
 #[cfg(feature = "bundled-ui")]
 mod bundled {
     use axum::body::Body;
-    use axum::http::{header, HeaderValue, StatusCode, Uri};
-    use axum::response::{IntoResponse, Response};
+    use axum::extract::{Request, State};
+    use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
+    use axum::response::{IntoResponse, Redirect, Response};
     use axum::Router;
     use rust_embed::RustEmbed;
 
@@ -61,20 +63,36 @@ mod bundled {
     #[folder = "../../apps/web/dist"]
     struct Assets;
 
-    pub(super) fn router() -> Router {
-        Router::new().fallback(serve)
+    pub(super) fn router(supervised_port: Option<u16>) -> Router {
+        Router::new().fallback(serve).with_state(supervised_port)
     }
 
-    async fn serve(uri: Uri) -> Response {
-        let mut response = respond(uri).await;
+    async fn serve(State(port): State<Option<u16>>, request: Request) -> Response {
+        let mut response = respond(port, request);
         deny_framing(response.headers_mut());
         response
     }
 
-    async fn respond(uri: Uri) -> Response {
+    fn respond(port: Option<u16>, request: Request) -> Response {
+        let uri: &Uri = request.uri();
         let path = uri.path();
         if classify(path) == Fallback::NotFound {
             return StatusCode::NOT_FOUND.into_response();
+        }
+        // Bookmarks should use the same browser storage as the tray's console.
+        if request.method() == Method::GET && path == "/" && uri.query().is_none() {
+            if let Some(port) = port {
+                let host = request
+                    .headers()
+                    .get(header::HOST)
+                    .and_then(|v| v.to_str().ok());
+                if host.is_some_and(|h| {
+                    h.eq_ignore_ascii_case(&format!("localhost:{port}"))
+                        || (port == 80 && h.eq_ignore_ascii_case("localhost"))
+                }) {
+                    return Redirect::to(&format!("http://127.0.0.1:{port}/")).into_response();
+                }
+            }
         }
         let wanted = path.trim_start_matches('/');
         if !wanted.is_empty() {
@@ -111,7 +129,7 @@ mod bundled {
         use tower::ServiceExt;
 
         async fn get(path: &str) -> Response {
-            router()
+            router(Some(8080))
                 .oneshot(Request::get(path).body(Body::empty()).unwrap())
                 .await
                 .unwrap()
@@ -122,6 +140,40 @@ mod bundled {
                 .await
                 .unwrap();
             String::from_utf8_lossy(&bytes).into_owned()
+        }
+
+        #[tokio::test]
+        async fn only_plain_localhost_bookmarks_use_the_supervisors_console_origin() {
+            for (port, host, path, redirected) in [
+                (Some(9090), "localhost:9090", "/", true),
+                (
+                    Some(9090),
+                    "localhost:9090",
+                    "/?anima-login=one-time",
+                    false,
+                ),
+                (Some(9090), "localhost:9090", "/api/unknown", false),
+                (Some(9090), "localhost:9091", "/", false),
+                (Some(9090), "127.0.0.1:9090", "/", false),
+                (None, "localhost:9090", "/", false),
+            ] {
+                let request = Request::get(path)
+                    .header(header::HOST, host)
+                    .body(Body::empty())
+                    .unwrap();
+                let response = router(port).oneshot(request).await.unwrap();
+                assert_eq!(
+                    response.status().is_redirection(),
+                    redirected,
+                    "{host}{path}"
+                );
+                if redirected {
+                    assert_eq!(
+                        response.headers()[header::LOCATION],
+                        "http://127.0.0.1:9090/"
+                    );
+                }
+            }
         }
 
         #[tokio::test]
@@ -170,7 +222,7 @@ mod tests {
     #[cfg(not(feature = "bundled-ui"))]
     #[test]
     fn ui_router_none_without_feature() {
-        assert!(ui_router().is_none());
+        assert!(ui_router(Some(8080)).is_none());
     }
 
     #[test]

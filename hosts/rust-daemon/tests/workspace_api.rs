@@ -602,7 +602,7 @@ async fn resume_adopts_every_agent_as_an_equal_and_adds_the_steward() {
         &app,
         "POST",
         "/api/workspace/resume",
-        &serde_json::json!({ "rootPath": root.path() }).to_string(),
+        &reviewed_import(&app, root.path(), "ask").await.to_string(),
     )
     .await;
     let body: serde_json::Value = serde_json::from_str(&body).expect("body is json");
@@ -646,8 +646,6 @@ async fn resume_adopts_every_agent_as_an_equal_and_adds_the_steward() {
 #[tokio::test]
 async fn resume_rejects_unknown_tool_without_side_effects() {
     let root = support::use_temp_workspace_root("resume-badtool");
-    // Scout carries the unknown tool, so Anima is created first and the
-    // mid-batch failure must roll it back.
     let yaml = RESUME_WORKSPACE_YAML.replace(
         "  - name: Scout\n    bio: A scout.\n    system: You are Scout.\n",
         "  - name: Scout\n    bio: A scout.\n    system: You are Scout.\n    tools: [not_a_real_tool]\n",
@@ -655,12 +653,15 @@ async fn resume_rejects_unknown_tool_without_side_effects() {
     assert!(yaml.contains("not_a_real_tool"), "fixture edit applied");
     std::fs::write(root.path().join("anima.yaml"), yaml).expect("yaml writes");
     let app = test_app();
+    let (status, preview) = send_empty_request(&app, "GET", &inspect_uri(root.path())).await;
+    assert_eq!(status, 400, "{preview}");
+    assert!(preview.contains("Scout") && preview.contains("not_a_real_tool"));
 
     let (status, body) = send_json_request(
         &app,
         "POST",
         "/api/workspace/resume",
-        &serde_json::json!({ "rootPath": root.path() }).to_string(),
+        &reviewed_import(&app, root.path(), "ask").await.to_string(),
     )
     .await;
     assert_eq!(status, 400, "{body}");
@@ -669,8 +670,6 @@ async fn resume_rejects_unknown_tool_without_side_effects() {
         "error names the failing agent: {body}"
     );
 
-    // Anima was created before Scout failed, so an empty roster proves the
-    // in-guard batch rollback ran.
     let (_, agents) = send_json_request(&app, "GET", "/api/agents", "").await;
     let agents: serde_json::Value = serde_json::from_str(&agents).unwrap();
     assert_eq!(
@@ -691,7 +690,7 @@ async fn resume_without_yaml_returns_400() {
         &app,
         "POST",
         "/api/workspace/resume",
-        &serde_json::json!({ "rootPath": root.path() }).to_string(),
+        &reviewed_import(&app, root.path(), "ask").await.to_string(),
     )
     .await;
     assert_eq!(status, 400, "{body}");
@@ -769,12 +768,25 @@ agents:
     system: You are Scout.
 "#;
 
+async fn reviewed_import(
+    app: &axum::Router,
+    root: &std::path::Path,
+    access: &str,
+) -> serde_json::Value {
+    let (_, body) = send_empty_request(app, "GET", &inspect_uri(root)).await;
+    let preview: serde_json::Value =
+        serde_json::from_str(&body).expect("workspace preview response");
+    serde_json::json!({
+        "rootPath": root, "access": access, "reviewRevision": preview["reviewRevision"].as_str().unwrap_or("")
+    })
+}
+
 async fn resume_workspace(app: &axum::Router, root: &std::path::Path) -> (StatusCode, String) {
     send_json_request(
         app,
         "POST",
         "/api/workspace/resume",
-        &serde_json::json!({ "rootPath": root }).to_string(),
+        &reviewed_import(app, root, "ask").await.to_string(),
     )
     .await
 }
@@ -941,7 +953,13 @@ async fn resume_same_root_restores_missing_agents_only() {
 #[tokio::test]
 async fn resume_fresh_adopt_skips_persisted_agent_name_collisions() {
     let root = support::use_temp_workspace_root("resume-adopt-collision");
-    std::fs::write(root.path().join("anima.yaml"), RESUME_RESTORE_YAML).expect("yaml writes");
+    let yaml = RESUME_RESTORE_YAML
+        .replace(
+            "name: Anima\n",
+            "name: ANIMA\n    provider: missing-provider\n",
+        )
+        .replace("tools: [read_file]", "tools: [unavailable_on_this_device]");
+    std::fs::write(root.path().join("anima.yaml"), yaml).expect("yaml writes");
     let app = test_app();
 
     // A standalone agent that happens to share a listed agent's name.
@@ -968,10 +986,11 @@ async fn resume_fresh_adopt_skips_persisted_agent_name_collisions() {
     );
     assert_eq!(
         body["skipped"],
-        serde_json::json!(["Anima"]),
+        serde_json::json!(["ANIMA"]),
         "the name collision is reported as skipped: {body}"
     );
     assert_eq!(body["agents"][1]["state"]["name"], "Scout", "{body}");
+    assert_eq!(body["steward"]["state"]["config"]["provider"], "moonshot");
 
     let (_, agents) = send_empty_request(&app, "GET", "/api/agents").await;
     let live = roster(&agents);
@@ -1064,6 +1083,9 @@ async fn resume_rejects_yaml_internal_duplicate_names() {
     std::fs::write(root.path().join("anima.yaml"), yaml).expect("yaml writes");
     let app = test_app();
 
+    let (status, preview) = send_empty_request(&app, "GET", &inspect_uri(root.path())).await;
+    assert_eq!(status, 400, "{preview}");
+    assert!(preview.contains("duplicate agent name 'Anima'"));
     let (status, body) = resume_workspace(&app, root.path()).await;
     assert_eq!(status, 400, "{body}");
     assert!(
@@ -1797,4 +1819,163 @@ async fn concurrent_bootstraps_create_one_workspace() {
     assert_eq!(statuses, [201, 409], "{first:?} {second:?}");
     let (_, agents) = send_empty_request(&app, "GET", "/api/agents").await;
     assert_eq!(names(&agents), vec!["Anima", "Steward"], "{agents}");
+}
+
+#[tokio::test]
+async fn import_requires_local_review_and_rejects_stale_or_elevated_requests() {
+    let root = support::use_temp_workspace_root("grant-review");
+    let app = test_app();
+    let path = root.path().join("anima.yaml");
+    let yaml = RESUME_RESTORE_YAML.replace("tools: [read_file]", "tools: [read_file, bash]");
+    std::fs::write(&path, &yaml).unwrap();
+    let mut stale = reviewed_import(&app, root.path(), "allow").await;
+    assert!(!stale["reviewRevision"].as_str().unwrap().is_empty());
+    for invalid in [
+        serde_json::json!({"rootPath": root.path()}),
+        serde_json::json!({"rootPath": root.path(), "access":"unrestricted", "reviewRevision":stale["reviewRevision"]}),
+        serde_json::json!({"rootPath": root.path(), "access":"allow", "reviewRevision":stale["reviewRevision"], "confirmUnrestricted": true}),
+    ] {
+        let (status, body) =
+            send_json_request(&app, "POST", "/api/workspace/resume", &invalid.to_string()).await;
+        assert_eq!(status, 400, "{body}");
+    }
+    std::fs::write(
+        &path,
+        yaml.replace("read_file, bash", "read_file, bash, write_file"),
+    )
+    .unwrap();
+    let (status, body) =
+        send_json_request(&app, "POST", "/api/workspace/resume", &stale.to_string()).await;
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("review permissions"), "{body}");
+    let (_, roster_before) = send_empty_request(&app, "GET", "/api/agents").await;
+    assert!(roster(&roster_before).is_empty());
+
+    stale = reviewed_import(&app, root.path(), "read_only").await;
+    let (status, body) =
+        send_json_request(&app, "POST", "/api/workspace/resume", &stale.to_string()).await;
+    assert_eq!(status, 201, "{body}");
+    let result: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let config = &result["agents"][0]["state"]["config"];
+    assert_eq!(config["permissionMode"], "read_only");
+    assert_eq!(config["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(config["tools"][0]["name"], "read_file");
+}
+
+#[tokio::test]
+async fn workspace_import_never_inherits_an_unrestricted_grant_or_infers_it_from_names() {
+    let root = support::use_temp_workspace_root("grant-presets");
+    for mode in [
+        "read_only",
+        "operate",
+        "full_access",
+        "unrestricted",
+        "custom",
+    ] {
+        let path = root.path().join(mode);
+        let mut input = bootstrap_body(&path);
+        input["agent"]["permissionMode"] = serde_json::json!(mode);
+        if mode == "custom" {
+            input["agent"]["tools"] = serde_json::json!(["read_file", "bash", "write_file"]);
+            input["agent"]["permissionPolicy"] = serde_json::json!({
+                "exec":"deny", "write":"allow", "network":"deny", "delegate":"ask"
+            });
+        } else {
+            input["agent"].as_object_mut().unwrap().remove("tools");
+        }
+        let source = test_app();
+        if mode == "unrestricted" {
+            let (status, body) = send_json_request(
+                &source,
+                "POST",
+                "/api/workspace/bootstrap",
+                &input.to_string(),
+            )
+            .await;
+            assert_eq!(status, 400, "{body}");
+            assert!(!path.exists());
+            input["agent"]["confirmUnrestricted"] = serde_json::json!(true);
+        }
+        let (status, body) = send_json_request(
+            &source,
+            "POST",
+            "/api/workspace/bootstrap",
+            &input.to_string(),
+        )
+        .await;
+        assert_eq!(status, 201, "{mode} {body}");
+        let yaml = std::fs::read_to_string(path.join("anima.yaml")).unwrap();
+        for forbidden in [
+            "permissionMode",
+            "confirmUnrestricted",
+            "permissionPolicy",
+            "_animaOwner",
+            "unrestricted",
+        ] {
+            assert!(!yaml.contains(forbidden), "{forbidden} should stay local");
+        }
+        let target = test_app();
+        let (status, preview) = send_empty_request(&target, "GET", &inspect_uri(&path)).await;
+        assert_eq!(status, 200);
+        let preview: serde_json::Value = serde_json::from_str(&preview).unwrap();
+        assert_eq!(preview["agents"][0]["readOnly"], mode == "read_only");
+        assert!(!preview["agents"][0]["tools"].as_array().unwrap().is_empty());
+        let (status, body) = resume_workspace(&target, &path).await;
+        assert_eq!(status, 201, "{mode} {body}");
+        let adopted: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let state = &adopted["agents"][0]["state"];
+        let id = state["id"].as_str().unwrap();
+        let (_, policy) =
+            send_empty_request(&target, "GET", &format!("/api/agents/{id}/approval-policy")).await;
+        let policy: serde_json::Value = serde_json::from_str(&policy).unwrap();
+        let expected = if mode == "read_only" {
+            "read_only"
+        } else {
+            "custom"
+        };
+        assert_eq!(state["config"]["permissionMode"], expected);
+        assert_eq!(
+            policy["policy"]["exec"],
+            if matches!(mode, "read_only" | "custom") {
+                "deny"
+            } else {
+                "ask"
+            }
+        );
+        assert_eq!(
+            policy["policy"]["delegate"],
+            if mode == "read_only" { "deny" } else { "ask" }
+        );
+        assert_eq!(
+            policy["policy"]["network"],
+            if mode == "custom" { "deny" } else { "ask" },
+            "Ask before acting also covers inspection tools that can contact a website"
+        );
+        assert_eq!(
+            std::fs::read_to_string(path.join("anima.yaml")).unwrap(),
+            yaml
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_manifest_can_only_tighten_a_local_choice_and_never_provide_consent() {
+    let root = support::use_temp_workspace_root("grant-legacy-manifest");
+    let yaml = RESUME_RESTORE_YAML.replace("tools: [read_file]", "tools: [read_file, bash]\n    deniedActions: [exec]\n    permissionMode: unrestricted\n    confirmUnrestricted: true");
+    std::fs::write(root.path().join("anima.yaml"), yaml).unwrap();
+    let app = test_app();
+    let input = reviewed_import(&app, root.path(), "allow").await;
+    let (status, body) =
+        send_json_request(&app, "POST", "/api/workspace/resume", &input.to_string()).await;
+    assert_eq!(status, 201, "{body}");
+    let adopted: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let id = adopted["agents"][0]["state"]["id"].as_str().unwrap();
+    assert_eq!(
+        adopted["agents"][1]["state"]["config"]["permissionMode"],
+        "read_only"
+    );
+    let (_, body) = send_empty_request(&app, "GET", &format!("/api/agents/{id}/autonomy")).await;
+    let autonomy: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(autonomy["mode"], "custom");
+    assert_eq!(autonomy["policy"]["exec"], "deny");
 }

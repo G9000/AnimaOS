@@ -1,36 +1,31 @@
 import { useId, useState, type ReactNode } from 'react';
-import {
-  MAX_APPROVAL_NOTE_CHARS,
-  type Approval,
-  type ApprovalDecision,
-} from '@animaos/sdk';
+import { MAX_APPROVAL_NOTE_CHARS, type Approval } from '@animaos/sdk';
 
-import { revealHiddenCharacters, type ApprovalDecide } from '../../lib/approvals';
+import {
+  revealHiddenCharacters,
+  type ApprovalDecide,
+} from '../../lib/approvals';
 import type { Plan } from '../../lib/plan';
 
-type Sent = 'start' | 'change' | 'skip' | 'always';
+type Sent = 'start' | 'change' | 'cancel';
+const CHANGE_PREFIX = 'Change the plan: ';
 
 const SENT: Record<Sent, string> = {
-  start: 'Plan started. It will still ask before the steps marked “asks first”.',
+  start: 'Plan started. Your current permissions still apply.',
   change: 'Sent your changes. Expect a revised plan.',
-  skip: 'Not now. Nothing in the plan was started.',
-  always: 'Plans start on their own from now on. Change this in Permissions.',
+  cancel: 'Plan cancelled. No steps were started.',
 };
 
-/** The agent's plan for a bigger job, waiting for the owner: its steps, the
- *  ones that will ask again, and Start, Change or Not now. Changing it is a
- *  denial with the owner's note, which the agent reads and revises from. */
+/** A revision denies this proposal with feedback. A cancellation has no note. */
 export function PlanCard({
   approval,
   plan,
   onDecide,
-  canPersist,
   context,
 }: {
   approval: Approval;
-  plan: Plan;
+  plan: Plan | null;
   onDecide?: ApprovalDecide;
-  canPersist: boolean;
   context?: ReactNode;
 }) {
   const [changing, setChanging] = useState(false);
@@ -40,49 +35,38 @@ export function PlanCard({
   const [error, setError] = useState<string | null>(null);
   const noteId = useId();
 
-  const send = async (
-    outcome: Sent,
-    decision: ApprovalDecision,
-    noteText?: string,
-  ) => {
+  const send = async (outcome: Sent) => {
     if (!onDecide || busy) return;
     setBusy(true);
     setError(null);
     const failure = await onDecide(approval, {
-      decision,
-      ...(noteText ? { note: noteText } : {}),
-      ...(decision === 'allow_always'
-        ? { matcher: { kind: 'any', value: '' } }
-        : {}),
+      decision: outcome === 'start' ? 'allow_once' : 'deny',
+      ...(outcome === 'change' ? { note: CHANGE_PREFIX + note.trim() } : {}),
     });
     setBusy(false);
     if (failure) setError(failure);
     else setSent(outcome);
   };
 
-  // The model wrote the plan: text nodes only, hidden characters shown.
-  const text = (value: string) => revealHiddenCharacters(value);
-
   return (
-    <section className="plan-card" aria-label={`Plan: ${plan.title}`}>
-      <header className="plan-card-head">
-        <strong>Plan · {text(plan.title)}</strong>
-        <span>
-          {plan.steps.length} {plan.steps.length === 1 ? 'step' : 'steps'}
-        </span>
-        {context}
-      </header>
-      <ol className="plan-card-steps">
-        {plan.steps.map((step, index) => (
-          <li key={index}>
-            <span className="plan-card-number">{index + 1}</span>
-            <span className="plan-card-action">{text(step.action)}</span>
-            {step.asksFirst && <span className="plan-card-asks">Asks first</span>}
-          </li>
-        ))}
-      </ol>
-      {plan.estimate && (
-        <p className="plan-card-estimate">{text(plan.estimate)}</p>
+    <section
+      className="plan-card"
+      aria-label={
+        plan ? `Plan: ${revealHiddenCharacters(plan.title)}` : 'Incomplete plan'
+      }
+      data-agent-hidden
+    >
+      {plan ? (
+        <>
+          <PlanDetails plan={plan} context={context} />
+          <p className="plan-card-estimate">
+            After you start, your current permissions apply to each step.
+          </p>
+        </>
+      ) : (
+        <p role="alert">
+          The plan is incomplete. Ask for a revision or cancel.
+        </p>
       )}
       {sent ? (
         <p className="plan-card-sent" role="status">
@@ -94,7 +78,7 @@ export function PlanCard({
           <textarea
             id={noteId}
             rows={2}
-            maxLength={MAX_APPROVAL_NOTE_CHARS}
+            maxLength={MAX_APPROVAL_NOTE_CHARS - CHANGE_PREFIX.length}
             value={note}
             placeholder="Text Mimi on Telegram instead of email"
             onChange={(event) => setNote(event.target.value)}
@@ -104,13 +88,15 @@ export function PlanCard({
               type="button"
               className="plan-card-primary"
               disabled={!onDecide || busy || note.trim() === ''}
-              onClick={() =>
-                void send('change', 'deny', `Change the plan: ${note.trim()}`)
-              }
+              onClick={() => void send('change')}
             >
               Send changes
             </button>
-            <button type="button" disabled={busy} onClick={() => setChanging(false)}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setChanging(false)}
+            >
               Back
             </button>
           </div>
@@ -120,8 +106,8 @@ export function PlanCard({
           <button
             type="button"
             className="plan-card-primary"
-            disabled={!onDecide || busy}
-            onClick={() => void send('start', 'allow_once')}
+            disabled={!onDecide || busy || !plan}
+            onClick={() => void send('start')}
           >
             Start plan
           </button>
@@ -130,25 +116,15 @@ export function PlanCard({
             disabled={!onDecide || busy}
             onClick={() => setChanging(true)}
           >
-            Change it
+            Revise
           </button>
           <button
             type="button"
             disabled={!onDecide || busy}
-            onClick={() => void send('skip', 'deny', 'Not now.')}
+            onClick={() => void send('cancel')}
           >
-            Not now
+            Cancel
           </button>
-          {canPersist && (
-            <button
-              type="button"
-              className="plan-card-quiet"
-              disabled={!onDecide || busy}
-              onClick={() => void send('always', 'allow_always')}
-            >
-              Don’t ask for plans
-            </button>
-          )}
         </div>
       )}
       {error && (
@@ -160,8 +136,7 @@ export function PlanCard({
   );
 }
 
-/** A plan the agent showed and started on its own (Free autonomy): the
- *  same card without approval buttons, and Stop while the run works. */
+/** A plan that already started, with Stop while the run works. */
 export function PlanNoteCard({
   plan,
   working,
@@ -173,30 +148,12 @@ export function PlanNoteCard({
   /** Stops that run; offered only while it works. */
   onStop?: () => void;
 }) {
-  const text = (value: string) => revealHiddenCharacters(value);
   return (
     <section
       className="plan-card plan-card-note"
-      aria-label={`Plan: ${plan.title}`}
+      aria-label={`Plan: ${revealHiddenCharacters(plan.title)}`}
     >
-      <header className="plan-card-head">
-        <strong>Plan · {text(plan.title)}</strong>
-        <span>
-          {plan.steps.length} {plan.steps.length === 1 ? 'step' : 'steps'}
-        </span>
-      </header>
-      <ol className="plan-card-steps">
-        {plan.steps.map((step, index) => (
-          <li key={index}>
-            <span className="plan-card-number">{index + 1}</span>
-            <span className="plan-card-action">{text(step.action)}</span>
-            {step.asksFirst && <span className="plan-card-asks">Asks first</span>}
-          </li>
-        ))}
-      </ol>
-      {plan.estimate && (
-        <p className="plan-card-estimate">{text(plan.estimate)}</p>
-      )}
+      <PlanDetails plan={plan} />
       {working && (
         <div className="plan-card-status">
           <span className="plan-card-dot" aria-hidden="true" />
@@ -209,5 +166,37 @@ export function PlanNoteCard({
         </div>
       )}
     </section>
+  );
+}
+
+function PlanDetails({ plan, context }: { plan: Plan; context?: ReactNode }) {
+  return (
+    <>
+      <header className="plan-card-head">
+        <strong>Plan · {revealHiddenCharacters(plan.title)}</strong>
+        <span>
+          {plan.steps.length} {plan.steps.length === 1 ? 'step' : 'steps'}
+        </span>
+        {context}
+      </header>
+      <ol className="plan-card-steps">
+        {plan.steps.map((step, index) => (
+          <li key={`${step.action}:${index}`}>
+            <span className="plan-card-number">{index + 1}</span>
+            <span className="plan-card-action">
+              {revealHiddenCharacters(step.action)}
+            </span>
+            {step.asksFirst && (
+              <span className="plan-card-asks">May ask again</span>
+            )}
+          </li>
+        ))}
+      </ol>
+      {plan.estimate && (
+        <p className="plan-card-estimate">
+          {revealHiddenCharacters(plan.estimate)}
+        </p>
+      )}
+    </>
   );
 }

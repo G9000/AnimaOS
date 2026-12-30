@@ -4,6 +4,9 @@ import { openRow } from './fixtures/journeys';
 import { createState, session } from './fixtures/state';
 
 const origin = 'http://127.0.0.1:18753';
+const capabilities =
+  /\/api\/(?:agents\/[^/]+\/sessions\/[^/]+\/voice|voice\/local\/capabilities)$/;
+
 test.use({
   launchOptions: {
     args: [
@@ -31,7 +34,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('installs Whisper from the microphone warning and uses it without a reload', async ({
+test('defaults to Whisper and links to installation without offering browser speech', async ({
   page,
 }) => {
   test.setTimeout(60_000);
@@ -82,18 +85,16 @@ test('installs Whisper from the microphone warning and uses it without a reload'
       },
     });
   });
-  await page.route(
-    /\/api\/(?:agents\/[^/]+\/sessions\/[^/]+\/voice|voice\/local\/capabilities)$/,
-    (route) =>
-      route.fulfill({
-        json: {
-          version: 1,
-          provider: 'local',
-          model: 'whisper-base',
-          available: ready,
-          reason: ready ? 'available' : 'disabled',
-        },
-      }),
+  await page.route(capabilities, (route) =>
+    route.fulfill({
+      json: {
+        version: 1,
+        provider: 'local',
+        model: 'whisper-base',
+        available: ready,
+        reason: ready ? 'available' : 'disabled',
+      },
+    }),
   );
   await page.route('**/api/voice/local/preview/*/check', async (route) => {
     expect(ready).toBe(true);
@@ -103,12 +104,12 @@ test('installs Whisper from the microphone warning and uses it without a reload'
   await page.goto(origin);
   const input = page.locator('[data-workspace-composer]');
   await input.fill('Keep this draft');
-  const mic = page.getByRole('button', { name: 'Dictate message' });
-  await expect(mic).toBeVisible();
-  await mic.click();
-  const warning = page.getByRole('alert').filter({ hasText: 'Whisper' });
-  await expect(warning).toContainText('online speech service');
-  await warning.getByRole('link', { name: 'Voice settings' }).click();
+  const setup = page.getByRole('link', {
+    name: /Download Whisper for offline dictation/,
+  });
+  await expect(setup).toHaveAttribute('href', '#/you/microphone');
+  await expect(page.getByText('Use browser in this tab')).toHaveCount(0);
+  await setup.click();
   const install = page.getByRole('button', {
     name: 'Download Whisper · 83 MB',
   });
@@ -130,6 +131,9 @@ test('installs Whisper from the microphone warning and uses it without a reload'
   finishDownload();
   await expect(section.getByText(/Installed · Works offline/)).toBeVisible();
   await openRow(page, 'More voice options');
+  await expect(
+    section.getByRole('combobox', { name: 'Turn speech into text' }),
+  ).toHaveValue('local');
   await section.getByRole('button', { name: 'Check local model' }).click();
   await expect(section.getByText('Local Whisper is ready.')).toBeVisible();
   expect(checks).toBe(1);
@@ -140,6 +144,8 @@ test('installs Whisper from the microphone warning and uses it without a reload'
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goBack();
   await expect(input).toHaveValue('Keep this draft');
+  const mic = page.getByRole('button', { name: 'Dictate message' });
+  await expect(mic).toHaveAttribute('title', /Local Whisper/);
   await mic.click();
   await expect(page.getByText('Listening locally')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-mic-opened', 'true');
@@ -152,6 +158,42 @@ test('installs Whisper from the microphone warning and uses it without a reload'
   await expect(input).toHaveValue('Keep this draft');
   expect(installs).toBe(1);
   expect(state.messages[main.id]).toEqual([]);
+  fixture.assertClean();
+});
+
+test('keeps an explicit automatic choice and asks before using browser speech', async ({
+  page,
+}) => {
+  const fixture = await installConsoleFixture(page, undefined, {
+    chatSuite: {},
+    origin,
+  });
+  await page.route(capabilities, (route) =>
+    route.fulfill({
+      json: {
+        version: 1,
+        provider: 'local',
+        model: 'whisper-base',
+        available: false,
+        reason: 'disabled',
+      },
+    }),
+  );
+  await page.goto(origin + '/#/you/microphone');
+  const more = await openRow(page, 'More voice options');
+  const engine = more.getByRole('combobox', { name: 'Turn speech into text' });
+  await engine.selectOption('auto');
+  await page.goto(origin);
+  await page.locator('[data-workspace-composer]').fill('Keep this draft');
+  await page.getByRole('button', { name: 'Dictate message' }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'Whisper' });
+  await expect(warning).toContainText('online speech service');
+  await expect(
+    warning.getByRole('button', { name: 'Use browser in this tab' }),
+  ).toBeVisible();
+  await warning.getByRole('link', { name: 'Voice settings' }).click();
+  await openRow(page, 'More voice options');
+  await expect(engine).toHaveValue('auto');
   fixture.assertClean();
 });
 
@@ -240,18 +282,16 @@ test('records PCM, cancels, retries in memory and inserts at the cursor without 
   });
 
   const uploads: { url: string; wav: Buffer }[] = [];
-  await page.route(
-    /\/api\/(?:agents\/[^/]+\/sessions\/[^/]+\/voice|voice\/local\/capabilities)$/,
-    (route) =>
-      route.fulfill({
-        json: {
-          version: 1,
-          provider: 'local',
-          model: 'faster-whisper',
-          available: true,
-          reason: 'available',
-        },
-      }),
+  await page.route(capabilities, (route) =>
+    route.fulfill({
+      json: {
+        version: 1,
+        provider: 'local',
+        model: 'faster-whisper',
+        available: true,
+        reason: 'available',
+      },
+    }),
   );
   await page.route(/\/voice\/(?:dictation|local\/preview)\//, async (route) => {
     const request = route.request();

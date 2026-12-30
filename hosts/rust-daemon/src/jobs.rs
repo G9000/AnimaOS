@@ -644,6 +644,7 @@ impl JobService {
                     .values()
                     .filter(|job| {
                         job.status == AgentJobStatus::Queued
+                            && !state.is_agent_paused(&job.agent_id)
                             && goals::dispatch_allowed(&state, job)
                             && workflows::dispatch_allowed(&state, job)
                     })
@@ -694,7 +695,8 @@ impl JobService {
                             return Err(JobError::Unavailable(JOB_PRODUCER_SHUTTING_DOWN.into()));
                         }
                         let candidate = state.jobs.get(&id).ok_or(JobError::NotFound)?;
-                        if !goals::dispatch_allowed(state, candidate)
+                        if state.is_agent_paused(&candidate.agent_id)
+                            || !goals::dispatch_allowed(state, candidate)
                             || !workflows::dispatch_allowed(state, candidate)
                         {
                             return Err(JobError::Conflict("Goal is paused or unavailable".into()));

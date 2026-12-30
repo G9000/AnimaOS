@@ -227,7 +227,10 @@ mod native {
         let model = menu_model(status);
         let kind = icon_for(&status.state, status.update.available.is_some());
         let builder = TrayIconBuilder::new()
-            .with_menu(Box::new(build_menu(&model)))
+            .with_menu(Box::new(build_menu(
+                &model,
+                status.update.available.as_deref(),
+            )))
             .with_tooltip(tooltip(&model));
         #[cfg(target_os = "macos")]
         let builder = builder.with_icon_templated(tray_icon(kind)?);
@@ -241,7 +244,10 @@ mod native {
         fn update(&mut self, status: &SupervisorStatus) {
             let model = menu_model(status);
             if model != self.model {
-                self.tray.set_menu(Some(Box::new(build_menu(&model))));
+                self.tray.set_menu(Some(Box::new(build_menu(
+                    &model,
+                    status.update.available.as_deref(),
+                ))));
                 let _ = self.tray.set_tooltip(Some(tooltip(&model)));
                 self.model = model;
             }
@@ -271,7 +277,7 @@ mod native {
         }
     }
 
-    fn build_menu(model: &[MenuItemModel]) -> Menu {
+    fn build_menu(model: &[MenuItemModel], available: Option<&str>) -> Menu {
         let menu = Menu::new();
         for item in model {
             // Appending fails only for an item already in the menu.
@@ -286,34 +292,39 @@ mod native {
                     None,
                 ))
             } else {
-                menu.append(&MenuItem::with_id(item.id, &item.label, item.enabled, None))
+                let id = match (item.id, available) {
+                    ("update", Some(version)) => format!("update:{version}"),
+                    _ => item.id.to_owned(),
+                };
+                menu.append(&MenuItem::with_id(id, &item.label, item.enabled, None))
             };
         }
         menu
     }
 
     fn on_click(id: &str, link: &Link) {
+        if let Some(version) = id.strip_prefix("update:") {
+            return link.request(Action::Update, Some(version.to_string()));
+        }
         let action = match id {
             "open" => return open_console(link),
             "autostart" => return toggle_autostart(link),
             "start" => Action::Start,
             "stop" => Action::Stop,
             "restart" => Action::Restart,
-            "update" => Action::Update,
             "check" => Action::CheckUpdate,
             "cancel" => Action::Cancel,
             "quit" => Action::Quit,
             _ => return,
         };
-        link.request(action);
+        link.request(action, None);
     }
 
     fn open_console(link: &Link) {
-        let url = link.console_url();
         let task_link = link.clone();
         link.runtime().spawn_blocking(move || {
             let link = task_link;
-            if let Err(error) = open::that(&url) {
+            if let Err(error) = crate::commands::open::open_browser(&link.console_url()) {
                 // Not the URL: its launch code is a secret.
                 link.note(&format!("Could not open the console: {error}"));
             }

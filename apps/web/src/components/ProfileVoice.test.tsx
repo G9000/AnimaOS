@@ -71,6 +71,9 @@ describe('ProfileVoice', () => {
     );
     expect(row('More voice options').open).toBe(false);
     expect(
+      row('More voice options').querySelector('summary'),
+    ).toHaveTextContent('Only this computer');
+    expect(
       screen.getByRole('combobox', { name: 'Spoken language' }),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
@@ -100,10 +103,23 @@ describe('ProfileVoice', () => {
     expect(screen.queryByLabelText('Spoken language')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Record sample' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
-    // Any microphone turns it back on, with what was set before.
     await user.selectOptions(mic, 'System default');
-    expect(readVoiceSettings().dictationEngine).toBe('auto');
+    expect(readVoiceSettings().dictationEngine).toBe('local');
     expect(screen.getByLabelText('Spoken language')).toHaveValue('ms');
+  });
+
+  it('uses local Whisper when no valid dictation choice is saved', () => {
+    localStorage.removeItem('anima.voiceSettings');
+    expect(readVoiceSettings().dictationEngine).toBe('local');
+    for (const raw of ['{', 'null', '{"dictationEngine":"unknown"}']) {
+      localStorage.setItem('anima.voiceSettings', raw);
+      expect(readVoiceSettings().dictationEngine).toBe('local');
+    }
+    localStorage.setItem('anima.voiceSettings', '{"playbackEngine":"kokoro"}');
+    expect(readVoiceSettings()).toMatchObject({
+      dictationEngine: 'local',
+      playbackEngine: 'kokoro',
+    });
   });
 
   it('keeps language, terminology and input on this device without starting a recording', async () => {
@@ -119,10 +135,10 @@ describe('ProfileVoice', () => {
       },
     });
     const { unmount } = render(<ProfileVoice agentName="Nova" />);
-    expect(screen.getByLabelText('Turn speech into text')).toHaveValue('auto');
+    expect(screen.getByLabelText('Turn speech into text')).toHaveValue('local');
     await user.selectOptions(
       screen.getByLabelText('Turn speech into text'),
-      'local',
+      'auto',
     );
     await user.selectOptions(screen.getByLabelText('Spoken language'), 'ms');
     expect(
@@ -145,7 +161,7 @@ describe('ProfileVoice', () => {
       microphoneId: 'desk',
       autoClean: true,
       dictionary: 'tea three code = T3 Code',
-      dictationEngine: 'local',
+      dictationEngine: 'auto',
     });
     unmount();
     render(<ProfileVoice agentName="Nova" />);
@@ -153,6 +169,7 @@ describe('ProfileVoice', () => {
       await screen.findByRole('option', { name: 'Desk microphone' }),
     ).toBeVisible();
     expect(screen.getByLabelText('Spoken language')).toHaveValue('ms');
+    expect(screen.getByLabelText('Turn speech into text')).toHaveValue('auto');
   });
 
   it('retains an explicitly chosen browser and skips invalid saved speech settings', () => {

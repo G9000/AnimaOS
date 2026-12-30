@@ -20,6 +20,14 @@ use clap::Parser;
 use cli::{Cli, Command, NodeAction};
 use supervisor::Action;
 
+#[cfg(windows_installer)]
+pub const APP_VERSION: &str = match option_env!("ANIMA_WINDOWS_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+#[cfg(not(windows_installer))]
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 fn main() -> ExitCode {
     if let Some(result) = anima_daemon::dispatch_worker() {
         return report(result);
@@ -31,10 +39,16 @@ fn main() -> ExitCode {
         }) => report(anima_daemon::node_serve(&config)),
         Some(Command::BuildInfo) => {
             let info = serde_json::json!({
-                "version": env!("CARGO_PKG_VERSION"),
+                "version": APP_VERSION,
                 "bundledUi": cfg!(feature = "bundled-ui"),
                 "nativeInstall": cfg!(feature = "native-install"),
             });
+            #[cfg(windows_installer)]
+            let info = {
+                let mut info = info;
+                info["updateChannel"] = serde_json::json!(update::windows::channel(APP_VERSION));
+                info
+            };
             // Portable preflight reads this exact marker without running the archived program.
             #[cfg(all(feature = "bundled-ui", not(feature = "native-install")))]
             let info = {
@@ -50,6 +64,16 @@ fn main() -> ExitCode {
             println!("{info}");
             ExitCode::SUCCESS
         }
+        #[cfg(windows_installer)]
+        Some(Command::VerifyInstaller { path }) => report(update::windows::verify_installer(&path)),
+        #[cfg(windows_installer)]
+        Some(Command::ApplyWindowsUpdate {
+            version,
+            digest,
+            parent,
+        }) => report(update::windows::apply_update(version, digest, parent)),
+        #[cfg(windows_installer)]
+        Some(Command::RecoverWindowsUpdate) => report(update::windows::recover_update()),
         Some(Command::Run) => report(commands::run::run()),
         Some(Command::Supervise {
             background,
@@ -71,6 +95,7 @@ fn main() -> ExitCode {
         Some(Command::Restart { now }) => report_action(Action::Restart, now),
         Some(Command::Quit { now }) => report_action(Action::Quit, now),
         Some(Command::Update { now }) => report_action(Action::Update, now),
+        Some(Command::CheckUpdate) => report_action(Action::CheckUpdate, false),
         Some(Command::Logs { follow }) => report_code(commands::logs::logs(follow)),
         Some(Command::Config { action }) => report_code(commands::config_cmd::config(action)),
         Some(Command::Autostart { on_off }) => report_code(commands::autostart::autostart(on_off)),

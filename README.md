@@ -56,7 +56,14 @@ own words.
 
 ## Development quick start
 
-Install Bun and the Rust toolchain, then run from the repository root:
+Install Bun and Rust. Building the built-in Whisper engine also needs a C++
+compiler, CMake and libclang. On Windows, install the Visual Studio C++ Build
+Tools with **C++ CMake tools for Windows** and LLVM. If LLVM is unavailable,
+you can provision libclang for this checkout with
+`uv pip install --no-deps --target .cache/whisper-build libclang==18.1.1`.
+The packaged app needs none of those build tools.
+
+Run these commands from the repository root.
 
 ```bash
 bun install --frozen-lockfile

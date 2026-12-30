@@ -94,10 +94,11 @@ impl ConnectorManager {
                 let state = manager.state.read().await;
                 (state.mcp_manager.clone(), state.mcp_registry.connections.values().any(|row| row.agent_id == agent_id))
             };
-            let oauth_cleanup = match mcp {
-                Some(mcp) => mcp.prepare_agent_oauth_deletion(&agent_id).await.map_err(|_| ConnectorManagerError::Persistence),
-                None if has_mcp_rows => Err(ConnectorManagerError::Persistence),
-                None => Ok(()),
+            let oauth_cleanup = match (has_mcp_rows, mcp) {
+                // Helpers have no MCP credentials and cannot pass the connection-owner check.
+                (false, _) => Ok(()),
+                (true, Some(mcp)) => mcp.prepare_agent_oauth_deletion(&agent_id).await.map_err(|_| ConnectorManagerError::Persistence),
+                (true, None) => Err(ConnectorManagerError::Persistence),
             };
             if let Err(error) = oauth_cleanup {
                 drop(_transaction);
@@ -147,7 +148,7 @@ impl ConnectorManager {
                     for schedule in state.schedules.values_mut() {
                         if matches!(
                             &schedule.target,
-                            ScheduleTarget::Connector { connector_id } if connector_id == &connector.id
+                            ScheduleTarget::Connector { connector_id, .. } if connector_id == &connector.id
                         ) {
                             schedule.enabled = false;
                             schedule.updated_at_ms = now;
@@ -248,6 +249,7 @@ impl ConnectorManager {
                 let mut state = manager.state.write().await;
                 project_removal.publish(&mut state).map_err(|_| ConnectorManagerError::Persistence)?;
                 state.finalize_removed_agent_mcp(&agent_id);
+                state.erase_removed_agent_records(&agent_id);
                 for (_, cancelled) in &cancelled_queued {
                     if let Some(control) = state.live.runs().control(&cancelled.id) {
                         control.cancel.cancel();

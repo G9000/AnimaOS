@@ -1,5 +1,6 @@
 mod agent_avatar;
 mod agent_files;
+mod agent_lifecycle;
 pub(crate) mod agents;
 mod approvals;
 mod attachments;
@@ -209,6 +210,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         get_agent_entry,
         update_agent_entry,
         delete_agent_entry,
+        agent_lifecycle::archived, agent_lifecycle::preview, agent_lifecycle::archive, agent_lifecycle::reset,
         run_agent_entry,
         get_agent_avatar_entry,
         get_agent_tasks_entry,
@@ -280,6 +282,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         schedules::run_schedule,
         schedules::complete_schedule,
         schedules::snooze_schedule,
+        schedules::resend_schedule,
         schedules::schedule_history,
         schedules::schedule_status,
         schedules::preview_schedule,
@@ -295,7 +298,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         conversation_shares::list, conversation_shares::create, conversation_shares::revoke,
         conversation_shares::get, conversation_shares::messages,
         chat_controls::revise_session,
-        queue_controls::update_queued_run,
+        queue_controls::update_queued_run, queue_controls::steer_queued_run,
         events::agent_events,
         runs::start_session_run, runs::list_session_runs, runs::get_run, runs::stop_run,
         learning_reviews::request_review, learning_reviews::list_reviews,
@@ -335,6 +338,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         provider_keys::wake_key,
         system::begin_drain, system::drain_status, system::cancel_drain, system::shutdown,
         system::status, system::action, system::set_autostart, system::open_console_session,
+        system::forget_console_session,
         status::get_status,
         attachments::upload, attachments::serve, attachments::page,
         voice::capabilities, voice::transcribe, voice::dictate, voice::cancel,
@@ -1187,6 +1191,10 @@ fn router_with_services_with_policies_and_integrations(
             axum::routing::patch(queue_controls::update_queued_run),
         )
         .route(
+            "/api/agents/{agent_id}/sessions/{session_id}/queue/{run_id}/steer",
+            axum::routing::post(queue_controls::steer_queued_run),
+        )
+        .route(
             "/api/agents/{agent_id}/sessions/{session_id}/runs",
             get(runs::list_session_runs).post(runs::start_session_run),
         )
@@ -1387,7 +1395,7 @@ fn router_with_services_with_policies_and_integrations(
         .route("/api/system/shutdown", axum::routing::post(system::shutdown))
         .route(
             "/api/system/session",
-            axum::routing::post(system::open_console_session),
+            axum::routing::post(system::open_console_session).delete(system::forget_console_session),
         )
         .route("/api/system", get(system::status))
         .route(
@@ -1474,6 +1482,10 @@ fn router_with_services_with_policies_and_integrations(
                 .patch(update_agent_entry)
                 .delete(delete_agent_entry),
         )
+        .route("/api/agents/archived", get(agent_lifecycle::archived))
+        .route("/api/agents/{agent_id}/lifecycle", get(agent_lifecycle::preview))
+        .route("/api/agents/{agent_id}/archive", axum::routing::put(agent_lifecycle::archive))
+        .route("/api/agents/{agent_id}/reset", axum::routing::post(agent_lifecycle::reset))
         .route(
             "/api/agents/{agent_id}/tasks",
             get(get_agent_tasks_entry).put(put_agent_tasks_entry),
@@ -1550,6 +1562,10 @@ fn router_with_services_with_policies_and_integrations(
         .route(
             "/api/agents/{agent_id}/schedules/{schedule_id}/snooze",
             axum::routing::post(schedules::snooze_schedule),
+        )
+        .route(
+            "/api/agents/{agent_id}/schedules/{schedule_id}/resend",
+            axum::routing::post(schedules::resend_schedule),
         )
         .route(
             "/api/agents/{agent_id}/schedules/{schedule_id}/history",
@@ -2441,7 +2457,8 @@ async fn get_agent_entry(
         (status = 200, description = "Agent deleted; its messages still waiting to start are cancelled (agent_deleted)", body = DeleteResponse),
         (status = 403, description = "Local owner authorization required", body = ErrorBody),
         (status = 404, description = "Not found", body = ErrorBody),
-        (status = 409, description = "The agent has a run in progress, or is the workspace steward", body = ErrorBody)
+        (status = 409, description = "The agent has a run in progress, or is the workspace steward", body = ErrorBody),
+        (status = 503, description = "Cleanup incomplete. Inspect archived agents and retry pending erasure.", body = ErrorBody)
     )
 )]
 async fn delete_agent_entry(
@@ -2463,53 +2480,16 @@ async fn delete_agent_entry(
             },
         );
     }
-    let _deleting = state.agent_runs.begin_agent_deletion(&agent_id);
-    if state
-        .daemon
-        .read()
-        .await
-        .agents
-        .get(&agent_id)
-        .is_some_and(|agent| crate::steward::is_steward_config(agent.config()))
-    {
-        return jobs::no_store(
-            ApiError::conflict("The workspace steward cannot be deleted").into_response(),
-        );
-    }
-    if state
-        .daemon
-        .read()
-        .await
-        .community_bundles
-        .iter()
-        .any(|bundle| bundle.agent_id == agent_id)
-    {
-        return jobs::no_store(
-            ApiError::conflict("Remove owned community bundles before deleting this agent")
-                .into_response(),
-        );
-    }
-    if state.daemon.read().await.in_flight_runs(&agent_id) > 0 {
-        return delete_agent_error(ConnectorManagerError::AgentBusy);
-    }
-    let native = state
-        .daemon
-        .read()
-        .await
-        .discord_connectors
-        .values()
-        .filter(|c| c.agent_id == agent_id && c.deleted_at_ms.is_none())
-        .map(|c| c.id.clone())
-        .collect::<Vec<_>>();
-    for id in native {
-        if let Err(e) = state.discord.delete(agent_id.clone(), id).await {
-            return discord::manager_error(e);
-        }
-    }
-    match state.connector_manager.delete_agent(agent_id).await {
-        Ok(()) => json_response(StatusCode::OK, &DeleteResponse { deleted: true }),
-        Err(error) => delete_agent_error(error),
-    }
+    jobs::no_store(
+        tokio::spawn(agent_lifecycle::erase(state, agent_id))
+            .await
+            .unwrap_or_else(|_| {
+                ApiError::service_unavailable(
+                    "Agent removal was interrupted. Review the roster and pending cleanup.",
+                )
+                .into_response()
+            }),
+    )
 }
 
 fn delete_agent_error(error: ConnectorManagerError) -> AxumResponse {
@@ -3226,8 +3206,7 @@ async fn inspect_workspace_entry(
     State(state): State<AppState>,
     Query(query): Query<WorkspaceInspectQuery>,
 ) -> AxumResponse {
-    let pool = state.daemon.read().await.provider_keys.clone();
-    match workspace::handle_inspect_workspace(&query.root_path, &pool).await {
+    match workspace::handle_inspect_workspace(&query.root_path, &state.daemon).await {
         Ok(response) => json_response(StatusCode::OK, &response),
         Err(error) => error.into_response(),
     }
@@ -3364,7 +3343,7 @@ async fn workspace_file_download_entry(
     responses(
         (status = 201, description = "Workspace adopted; existing agents kept, missing agents created atomically", body = WorkspaceResumeResponse),
         (status = 400, description = "Missing folder/anima.yaml or invalid workspace file", body = ErrorBody),
-        (status = 409, description = "Workspace already configured for a different root, or every agent from anima.yaml already exists", body = ErrorBody),
+        (status = 409, description = "Review changed, different root, or every agent already exists", body = ErrorBody),
         (status = 503, description = "Resume could not be persisted; all state was rolled back", body = ErrorBody)
     )
 )]
@@ -3406,6 +3385,7 @@ async fn handle_memory_search(uri: Uri, state: &SharedDaemonState) -> AxumRespon
 #[cfg(test)]
 mod tests {
     mod agent_files;
+    mod agent_lifecycle;
     mod approvals;
     mod attachments;
     mod automations;
@@ -3616,7 +3596,7 @@ mod tests {
         async fn send_message(
             &self,
             _token: &TelegramBotToken,
-            _chat_id: &str,
+            chat_id: &str,
             _text: &str,
         ) -> Result<Vec<TelegramSentMessage>, TelegramTransportError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
@@ -3624,7 +3604,7 @@ mod tests {
             Ok(vec![TelegramSentMessage {
                 message_id: "counting-message".into(),
                 chat: TelegramChatMetadata {
-                    id: "1".into(),
+                    id: chat_id.into(),
                     kind: TelegramChatKind::Private,
                     title: None,
                     username: None,

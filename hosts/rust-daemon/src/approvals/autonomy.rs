@@ -1,9 +1,5 @@
-//! How much an agent asks (spec 2026-10-19 "autonomy"): **Free** works on its
-//! own and tells the owner what it did; **Strict** asks
-//! before it changes or runs anything; **Custom** is whatever the owner set
-//! class by class. In every mode a floor stays: destructive commands are
-//! blocked, the owner's own deny patterns are blocked, and commands that are
-//! hard to undo still ask unless an owner rule covers them.
+//! Only an explicit local grant can select Unrestricted. Matching class rules
+//! never upgrades a Free agent. Absolute command blocks apply to every mode.
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -18,6 +14,7 @@ pub(crate) const MAX_DENY_PATTERN_CHARS: usize = 200;
 #[serde(rename_all = "snake_case")]
 pub(crate) enum AutonomyMode {
     Free,
+    Unrestricted,
     Strict,
     /// The owner's own class choices; also every agent saved before autonomy
     /// existed, so nothing about it changed silently.
@@ -30,7 +27,7 @@ impl AutonomyMode {
     pub(crate) fn preset(self) -> Option<ApprovalPolicy> {
         use PolicyAction::{Allow, Ask};
         match self {
-            Self::Free => Some(ApprovalPolicy {
+            Self::Free | Self::Unrestricted => Some(ApprovalPolicy {
                 write: Allow,
                 exec: Allow,
                 network: Allow,
@@ -74,7 +71,7 @@ pub(crate) struct AgentAutonomy {
 
 impl AgentAutonomy {
     pub(crate) fn is_free(&self) -> bool {
-        self.mode == AutonomyMode::Free
+        matches!(self.mode, AutonomyMode::Free | AutonomyMode::Unrestricted)
     }
 }
 
@@ -234,7 +231,7 @@ pub(crate) fn bounded_command(command: &str) -> String {
 /// The command a call would run, for tools that run one.
 pub(crate) fn command_of(call: &anima_core::ToolCall) -> Option<&str> {
     match call.name.as_str() {
-        "bash" | "bg_start" | "app_start" | "acp_start" | "acp_execute" => {
+        "bash" | "bg_start" | "app_start" | "acp_start" | "acp_execute" | "manage_skill_setup" => {
             match call.args.get("command") {
                 Some(anima_core::DataValue::String(command)) => Some(command.trim()),
                 _ => None,

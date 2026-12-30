@@ -56,9 +56,7 @@ const READ_TOOLS: &[&str] = &[
     "list_results",
     "check_automation_status",
 ];
-/// Tools that change files and records (spec §7.1). The mail draft and the
-/// calendar writes still only create records the owner approves in
-/// Connectors.
+/// Tools that change files or records. Applying an account draft is a separate action.
 const WRITE_TOOLS: &[&str] = &[
     "clear_main_chat",
     "rename_chat",
@@ -135,6 +133,7 @@ const EXEC_TOOLS: &[&str] = &[
     "acp_other",
 ];
 const NETWORK_TOOLS: &[&str] = &[
+    crate::tools::account_action::NAME,
     "inspect_skill_source",
     "web_fetch",
     "web_search",
@@ -611,10 +610,8 @@ pub(crate) fn evaluate(
     }
 }
 
-/// [`evaluate`] with the autonomy floor on top: a blocked command is denied
-/// whatever the policy says; a command that is hard to undo asks unless an
-/// owner rule or session allowance covers it; a plan in Free mode follows its
-/// class (it is shown, not asked).
+/// Blocked commands always fail. Hard-to-undo commands require a matching grant
+/// or Unrestricted mode with an allowing policy. The run gate owns Plan review.
 pub(crate) fn evaluate_with_floor(
     policy: &ApprovalPolicy,
     rules: &[&ApprovalRule],
@@ -637,6 +634,11 @@ pub(crate) fn evaluate_with_floor(
             Floor::Dangerous(_) => {
                 return match evaluate(policy, rules, allowances, call) {
                     Verdict::Deny => Verdict::Deny,
+                    Verdict::Allow
+                        if autonomy.mode == super::autonomy::AutonomyMode::Unrestricted =>
+                    {
+                        Verdict::Allow
+                    }
                     _ if covered() => Verdict::Allow,
                     _ => Verdict::Ask,
                 };

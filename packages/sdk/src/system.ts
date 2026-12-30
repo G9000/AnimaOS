@@ -35,6 +35,10 @@ export type SystemState =
   | { kind: 'updating'; stage: string };
 
 export interface SystemUpdate {
+  /** Present only for Windows installations configured for signed updates. */
+  channel?: 'preview' | 'stable';
+  /** Background check, download or verification in progress. */
+  stage?: string | null;
   /** The newer version that can be installed, if any. */
   available: string | null;
   lastError: string | null;
@@ -64,6 +68,8 @@ export type SystemStatus =
 export interface SystemActionOptions {
   /** Skip waiting for running work to finish. */
   force?: boolean;
+  /** Only install the version the owner approved. */
+  expectedVersion?: string;
 }
 
 export class SystemClient {
@@ -79,12 +85,13 @@ export class SystemClient {
     action: SystemAction,
     options: SystemActionOptions = {},
   ): Promise<SystemStatus> {
+    const { force, expectedVersion } = options;
     return this.client.requestJson(`/api/system/actions/${action}`, {
       method: 'POST',
       headers: { 'cache-control': 'no-store' },
-      ...(options.force === undefined
+      ...(force === undefined && expectedVersion === undefined
         ? {}
-        : { body: { force: options.force } }),
+        : { body: { force, expectedVersion } }),
     });
   }
 

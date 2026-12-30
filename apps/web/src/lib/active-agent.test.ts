@@ -42,6 +42,14 @@ describe('active agent', () => {
     expect(selectActiveAgent([nova, scout], null)).toBe(nova);
   });
 
+  it('opens the system Steward only when explicitly selected', () => {
+    const steward = agent('system', 0, { isSteward: true });
+    expect(selectActiveAgent([steward, nova], null)).toBe(nova);
+    expect(selectActiveAgent([steward, nova], steward.id)).toBe(steward);
+    expect(selectActiveAgent([steward, helper], nova.id)).toBeNull();
+    expect(selectActiveAgent([steward], null)).toBeNull();
+  });
+
   it('remembers the pick and survives storage that refuses it', () => {
     saveActiveAgent('scout');
     expect(readActiveAgent()).toBe('scout');

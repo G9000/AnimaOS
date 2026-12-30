@@ -36,6 +36,7 @@ export const PERMISSION_ICONS: Record<PermissionMode, PhosphorIconName> = {
   read_only: 'eye',
   operate: 'terminal',
   full_access: 'bolt',
+  unrestricted: 'alert',
   custom: 'sliders',
 };
 
@@ -515,7 +516,7 @@ export function CustomToolGrants({
   const canAct = tools.includes('desktop_act');
   const desktopBlock = helper
     ? 'Helpers cannot use desktop tools.'
-    : mode !== 'custom'
+    : mode !== 'custom' && mode !== 'unrestricted'
       ? 'Choose Custom to grant access to a window.'
       : execution === 'deny'
         ? 'Your command policy blocks desktop access.'
@@ -535,7 +536,9 @@ export function CustomToolGrants({
               title="Windows desktop"
               description={
                 desktopBlock ??
-                'In a direct chat, choose one window for the turn. Approve each read and action separately.'
+                (mode === 'unrestricted'
+                  ? 'Choose a window in a direct chat. The agent can read and interact with it for that turn without asking again.'
+                  : 'In a direct chat, choose one window for the turn. Approve each read and action separately.')
               }
             />
             <AbilityToggle

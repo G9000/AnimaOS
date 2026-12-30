@@ -49,7 +49,7 @@ export const ComposerApprovalId = createContext<string | null>(null);
 export function decidedInComposer(approval: Approval): boolean {
   return (
     !['generate_image', 'edit_image'].includes(approval.tool) &&
-    !(approval.tool === PLAN_TOOL && parsePlan(approval.arguments))
+    approval.tool !== PLAN_TOOL
   );
 }
 
@@ -129,18 +129,16 @@ export function ApprovalCard(props: ApprovalCardProps) {
       <ImageApprovalCard approval={props.approval} onDecide={props.onDecide} />
     );
   }
-  // A plan reads as steps; one cut short falls back to the plain card.
-  const plan =
-    props.approval.tool === PLAN_TOOL
-      ? parsePlan(props.approval.arguments)
-      : null;
-  if (plan)
+  if (props.approval.tool === PLAN_TOOL)
     return (
       <PlanCard
         approval={props.approval}
-        plan={plan}
+        plan={
+          props.approval.argumentsTruncated
+            ? null
+            : parsePlan(props.approval.arguments)
+        }
         onDecide={props.onDecide}
-        canPersist={props.canPersist ?? false}
         context={props.context}
       />
     );

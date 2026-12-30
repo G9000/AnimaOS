@@ -405,6 +405,78 @@ async fn save(
     input: SavePersonality,
 ) -> Result<PersonalityView, ApiError> {
     let _transaction = state.agent_runs.control_plane_transaction().await;
+    if state.daemon.read().await.is_agent_paused(&id) {
+        return Err(ApiError::conflict(
+            "Restore this agent or finish its reset before changing its personality",
+        ));
+    }
+    save_locked(state, id, input).await
+}
+
+pub(super) async fn reset_revision(state: &AppState, id: &str) -> Result<String, ApiError> {
+    let snapshot = snapshot(state, id).await?;
+    if matches!(snapshot.view.source, PersonalitySource::WorkspaceSoul) {
+        return Err(ApiError::conflict("This agent uses a shared workspace SOUL.md. Give it a personal profile before resetting. The shared file will stay unchanged."));
+    }
+    validate(&balanced(&snapshot.config.name))?;
+    Ok(snapshot.view.revision)
+}
+
+pub(super) fn balanced(name: &str) -> String {
+    format!(
+        "# Soul\n\n## Identity and role\nYou are {}, the owner's personal companion across conversations and channels.\n\n## Goals and priorities\nHelp the owner plan, research, organize files and follow through on everyday work.\n\n{}\n\n## Communication\nSuggest a useful next step when it helps, and keep answers concise.\n\n## Boundaries\nGet explicit authorization before spending money, publishing, deleting important data or sending consequential external messages. Keep personal context private in shared conversations.",
+        name.trim(), anima_core::agent::DEFAULT_PERSONALITY.trim()
+    )
+}
+
+pub(super) fn with_personality(mut config: AgentConfig, content: String) -> AgentConfig {
+    config.system = Some(content);
+    config.bio = None;
+    config.lore = None;
+    config.adjectives = None;
+    config.topics = None;
+    config.style = None;
+    config
+}
+
+pub(super) async fn reset_locked(
+    state: &AppState,
+    id: &str,
+    revision: &str,
+) -> Result<(), ApiError> {
+    let before = snapshot(state, id).await?;
+    let content = balanced(&before.config.name);
+    if matches!(before.view.source, PersonalitySource::WorkspaceSoul) {
+        return Err(changed());
+    }
+    if before.view.content != content {
+        if before.view.revision != revision {
+            return Err(changed());
+        }
+        save_locked(
+            state.clone(),
+            id.to_string(),
+            SavePersonality {
+                content: content.clone(),
+                revision: revision.to_owned(),
+            },
+        )
+        .await?;
+    }
+    let current = snapshot(state, id).await?;
+    if matches!(current.view.source, PersonalitySource::WorkspaceSoul)
+        || current.view.content != content
+    {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+async fn save_locked(
+    state: AppState,
+    id: String,
+    input: SavePersonality,
+) -> Result<PersonalityView, ApiError> {
     if let Some(owner) = state.daemon.read().await.profile_owner() {
         owner
             .verify_owned()
@@ -482,13 +554,7 @@ async fn save(
             snapshot.canonical_root.as_deref(),
         );
     }
-    let mut config = snapshot.config.clone();
-    config.system = Some(input.content);
-    config.bio = None;
-    config.lore = None;
-    config.adjectives = None;
-    config.topics = None;
-    config.style = None;
+    let config = with_personality(snapshot.config.clone(), input.content);
     guard.restore_agent_config(&id, config.clone());
     let persist = guard.control_plane_persist_request();
     let store = persist.store_config();

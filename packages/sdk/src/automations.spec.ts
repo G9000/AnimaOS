@@ -234,3 +234,31 @@ describe('automations client', () => {
     });
   });
 });
+
+it('binds an owner-selected recipient and resends one uncertain attempt without a new run', async () => {
+  const target = {
+    type: 'connector',
+    connectorId: 'tg-1',
+    recipient: { kind: 'group', botId: '111', chatId: '-12', allowGroup: true },
+  } as const;
+  const { automations, requests } = transport(() =>
+    Response.json({ schedule: { ...automation, target } }),
+  );
+  const input = { prompt: 'Daily brief', trigger: automation.trigger, target };
+  const retry = {
+    occurrenceId: 'run/1',
+    outboundId: 'out/1',
+    attemptedAtMs: 50,
+    acceptDuplicateRisk: true,
+  } as const;
+  await automations.create('agent/a', input);
+  await automations.update('agent/a', 'schedule/1', { target });
+  expect(
+    (await automations.resend('agent/a', 'schedule/1', retry)).target,
+  ).toEqual(target);
+  expect(requests.map(requestData)).toEqual([
+    ['POST', '/api/agents/agent%2Fa/schedules', input],
+    ['PATCH', '/api/agents/agent%2Fa/schedules/schedule%2F1', { target }],
+    ['POST', '/api/agents/agent%2Fa/schedules/schedule%2F1/resend', retry],
+  ]);
+});

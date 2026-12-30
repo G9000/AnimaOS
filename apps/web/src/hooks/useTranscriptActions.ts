@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Automation, Run, Session } from '@animaos/sdk';
+import type { Automation, AutomationResend, Run, Session } from '@animaos/sdk';
 
 import {
   decideApproval as sendApprovalDecision,
@@ -80,6 +80,10 @@ export interface TranscriptActionOptions {
   online?: boolean;
   /** A reminder card's Done and Snooze. */
   completeAutomation?: (automation: Automation) => Promise<boolean>;
+  resendAutomation?: (
+    automation: Automation,
+    input: AutomationResend,
+  ) => Promise<boolean>;
   snoozeAutomation?: (
     automation: Automation,
     minutes: number,
@@ -122,6 +126,7 @@ export function useTranscriptActions({
   online = true,
   completeAutomation,
   snoozeAutomation,
+  resendAutomation,
   openSessionAt,
 }: TranscriptActionOptions): TranscriptActions {
   const latest = {
@@ -222,6 +227,7 @@ export function useTranscriptActions({
               loaded: automationsLoaded,
               online,
               onEditAutomation: editAutomation,
+              onResend: resendAutomation,
               onDone: (automation: Automation) =>
                 latestRef.current.completeAutomation?.(automation) ??
                 Promise.resolve(false),
@@ -249,6 +255,7 @@ export function useTranscriptActions({
       sessionAgentId,
       automations,
       editAutomation,
+      resendAutomation,
       canUndo,
       canAnswerReminders,
       automationsLoaded,

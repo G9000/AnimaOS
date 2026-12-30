@@ -64,6 +64,9 @@ pub(super) async fn wait_to_retry(inner: &SchedulerInner, id: &str, delay: Durat
 }
 
 fn notice_body(record: &ScheduledPromptRecord, code: Option<&str>) -> String {
+    if code == Some("schedule_recipient_changed") {
+        return "Delivery paused because the selected recipient changed. Choose a recipient in Automations and turn this automation on again.".into();
+    }
     if must_speak(record) {
         return saved_reminder(
             record,
@@ -96,9 +99,12 @@ fn copy_route(
     state: &DaemonState,
     record: &ScheduledPromptRecord,
 ) -> Option<(Option<DiscordConnectorRecord>, bool)> {
-    let ScheduleTarget::Connector { connector_id } = &record.target else {
+    let ScheduleTarget::Connector { connector_id, .. } = &record.target else {
         return None;
     };
+    if !record.target.matches_recipient(state, &record.agent_id) {
+        return None;
+    }
     if let Some(connector) = state.discord_connectors.get(connector_id) {
         return (connector.is_active() && connector.agent_id == record.agent_id)
             .then(|| connector.home_destination())
@@ -184,7 +190,7 @@ pub(crate) fn stage_notice(
     let posted = stage_main_chat_posts(state, &here, &report, None, now);
     Notice {
         copy: None,
-        reminded: reminder && posted,
+        reminded: reminder && posted && matches!(record.target, ScheduleTarget::Workspace),
     }
 }
 
@@ -224,39 +230,42 @@ pub(crate) fn stored_target<'a>(
         })
 }
 
-/// An enabled automation whose connector was removed must not keep the daemon
-/// from starting: a reminder moves to the main chat, the rest are turned off.
+/// Legacy connector-only schedules have no trustworthy audience. They need a
+/// new owner choice, even when a bot currently has exactly one paired chat.
 pub(crate) fn repair_lost_targets(snapshot: &mut ControlPlaneSnapshot) {
     let mut lost = Vec::new();
     for (index, schedule) in snapshot.schedules.iter().enumerate() {
-        let ScheduleTarget::Connector { connector_id } = &schedule.target else {
+        let ScheduleTarget::Connector {
+            connector_id,
+            recipient,
+        } = &schedule.target
+        else {
             continue;
         };
+        let expected = snapshot
+            .connectors
+            .iter()
+            .find(|c| &c.id == connector_id)
+            .and_then(ScheduleRecipient::telegram)
+            .or_else(|| {
+                snapshot
+                    .discord_connectors
+                    .iter()
+                    .find(|c| &c.id == connector_id)
+                    .and_then(ScheduleRecipient::discord)
+            });
         if schedule.enabled
-            && stored_target(snapshot, connector_id)
-                .is_some_and(|(agent, usable)| agent == schedule.agent_id && !usable)
+            && stored_target(snapshot, connector_id).is_none_or(|(agent, usable)| {
+                agent == schedule.agent_id
+                    && (!usable || recipient.is_none() || *recipient != expected)
+            })
         {
-            let has_agent = snapshot
-                .agents
-                .iter()
-                .any(|agent| agent.state.id == schedule.agent_id);
-            lost.push((index, has_agent));
+            lost.push(index);
         }
     }
-    for (index, has_agent) in lost {
+    for index in lost {
         let schedule = &mut snapshot.schedules[index];
-        if has_agent && main_chat::is_reminder(schedule) {
-            tracing::warn!(schedule_id = %schedule.id, "a reminder's connector is gone; it will come in the main chat");
-            schedule.target = ScheduleTarget::Workspace;
-        } else {
-            tracing::warn!(schedule_id = %schedule.id, "an automation's connector is gone; it was turned off");
-            schedule.enabled = false;
-            schedule.last_safe_outcome = Some(ScheduleSafeOutcome {
-                status: ScheduleOutcomeStatus::Failed,
-                occurred_at_ms: schedule.updated_at_ms,
-                error_code: Some(TARGET_UNAVAILABLE.into()),
-            });
-        }
+        schedule.pause_for_recipient(schedule.updated_at_ms);
     }
 }
 
@@ -286,10 +295,7 @@ impl Detached {
     }
 }
 
-/// Moves every automation off a connector the owner removed. An upcoming
-/// reminder comes in the main chat instead, the rest are turned off, and the
-/// main chat says which is which. The caller holds the control-plane
-/// transaction and saves this with the removal.
+/// Pause every affected schedule in the connector's removal transaction.
 pub(crate) fn detach_connector(
     state: &mut DaemonState,
     connector_id: &str,
@@ -303,7 +309,7 @@ pub(crate) fn detach_connector(
             schedule.enabled
                 && matches!(
                     &schedule.target,
-                    ScheduleTarget::Connector { connector_id: target } if target == connector_id
+                    ScheduleTarget::Connector { connector_id: target, .. } if target == connector_id
                 )
         })
         .cloned()
@@ -314,46 +320,22 @@ pub(crate) fn detach_connector(
     let mut changed = Vec::new();
     for before in lost {
         let mut after = before.clone();
-        if main_chat::is_reminder(&before) {
-            after.target = ScheduleTarget::Workspace;
-        } else {
-            after.enabled = false;
-            after.last_safe_outcome = Some(ScheduleSafeOutcome {
-                status: ScheduleOutcomeStatus::Failed,
-                occurred_at_ms: now,
-                error_code: Some(TARGET_UNAVAILABLE.into()),
-            });
-        }
-        after.updated_at_ms = now.max(before.updated_at_ms);
+        after.pause_for_recipient(now);
         state.schedules.insert(after.id.clone(), after.clone());
         changed.push((before, after));
     }
     let mut agents: Vec<_> = changed.iter().map(|(_, after)| &after.agent_id).collect();
     agents.dedup();
     for agent_id in agents {
-        let names = |enabled: bool| {
-            changed
-                .iter()
-                .filter(|(_, after)| {
-                    after.agent_id == *agent_id
-                        && after.enabled == enabled
-                        && after.verification_for.is_none()
-                })
-                .map(|(_, after)| format!("- {}", automations::display_name(after)))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        let (moved, off) = (names(true), names(false));
-        let mut parts = Vec::new();
-        if !moved.is_empty() {
-            parts.push(format!("These reminders will now come here:\n{moved}"));
-        }
-        if !off.is_empty() {
-            parts.push(format!("These automations are now off. To use them again, choose another destination in Automations and turn them back on:\n{off}"));
-        }
+        let names = changed
+            .iter()
+            .filter(|(_, after)| after.agent_id == *agent_id && after.verification_for.is_none())
+            .map(|(_, after)| format!("- {}", automations::display_name(after)))
+            .collect::<Vec<_>>()
+            .join("\n");
         let Some((session_id, room_id)) = state
             .main_chat_session(agent_id)
-            .filter(|_| !parts.is_empty())
+            .filter(|_| !names.is_empty())
             .map(|session| (session.id.clone(), session.room_id().to_owned()))
         else {
             continue;
@@ -364,8 +346,7 @@ pub(crate) fn detach_connector(
             room_id,
             content: Content {
                 text: format!(
-                    "{service} is no longer connected for automations.\n\n{}",
-                    parts.join("\n\n")
+                    "The {service} recipient is unavailable. These automations are paused. Choose a recipient in Automations before turning them back on.\n\n{names}"
                 ),
                 ..Content::default()
             },

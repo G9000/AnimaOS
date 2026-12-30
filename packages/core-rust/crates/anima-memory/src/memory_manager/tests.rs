@@ -3012,3 +3012,90 @@ fn summary_reflects_current_count_and_keeps_plural_bug_for_one() {
 fn size_is_zero_for_fresh_instance() {
     assert_eq!(MemoryManager::new().size(), 0);
 }
+
+#[test]
+fn private_erasure_prunes_search_recall_and_only_exclusively_private_evidence() {
+    let mut manager = MemoryManager::new();
+    let private = add_memory(
+        &mut manager,
+        base(|item| {
+            item.content = "confidentialquartz private note".into();
+            item.scope = Some(MemoryScope::Private);
+        }),
+    );
+    let room = add_memory(
+        &mut manager,
+        base(|item| {
+            item.content = "confidentialquartz room note".into();
+            item.scope = Some(MemoryScope::Room);
+            item.room_id = Some("room-only".into());
+        }),
+    );
+    let shared = add_memory(
+        &mut manager,
+        base(|item| {
+            item.content = "sharedproject fact".into();
+            item.scope = Some(MemoryScope::Shared);
+        }),
+    );
+    let other = add_memory(
+        &mut manager,
+        base(|item| {
+            item.agent_id = "agent-2".into();
+            item.scope = Some(MemoryScope::Private);
+        }),
+    );
+    let only_private = manager
+        .add_temporal_fact(base_temporal_fact(|fact| {
+            fact.value = Some("confidentialquartz".into());
+            fact.evidence_memory_ids = vec![private.id.clone()];
+        }))
+        .unwrap();
+    let link = manager
+        .add_temporal_relationship(base_temporal_relationship(|link| {
+            link.evidence_memory_ids = vec![room.id.clone()];
+        }))
+        .unwrap();
+    let both = manager
+        .add_temporal_fact(base_temporal_fact(|fact| {
+            fact.evidence_memory_ids = vec![private.id.clone(), shared.id.clone()];
+        }))
+        .unwrap();
+    let mut selected = manager.private_memory_ids("agent-1");
+    assert_eq!(selected.len(), 2);
+    assert!(!manager
+        .search("confidentialquartz", MemorySearchOptions::default())
+        .is_empty());
+    selected.extend([shared.id.clone(), other.id.clone(), private.id.clone()]);
+    manager.erase_private_memories("agent-1", &selected);
+    let verify = |manager: &MemoryManager| {
+        assert!(manager.private_memory_ids("agent-1").is_empty());
+        assert!(manager.get_temporal_fact(&only_private.id).is_none());
+        assert!(manager.get_temporal_relationship(&link.id).is_none());
+        assert!(manager
+            .search("confidentialquartz", MemorySearchOptions::default())
+            .is_empty());
+        assert!(manager
+            .recall(
+                "confidentialquartz",
+                MemoryRecallOptions {
+                    recent_limit: Some(0),
+                    ..MemoryRecallOptions::default()
+                }
+            )
+            .is_empty());
+        assert_eq!(
+            manager
+                .search("sharedproject", MemorySearchOptions::default())
+                .len(),
+            1
+        );
+        assert!(manager.get_ref(&other.id).is_some());
+        let remaining = manager.get_temporal_fact(&both.id).unwrap();
+        assert_eq!(remaining.evidence_memory_ids, vec![shared.id.clone()]);
+    };
+    verify(&manager);
+    let mut restored = MemoryManager::new();
+    restored.replace_snapshot(manager.snapshot());
+    verify(&restored);
+}

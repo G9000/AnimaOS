@@ -37,6 +37,7 @@ import {
   type SettingsWaiting,
 } from './SettingsNavigation';
 import { AgentSwitcher } from './AgentSwitcher';
+import { AnimaUpdateNotice } from './AnimaUpdateNotice';
 import { AgentsView } from './AgentsView';
 import {
   presenceMode,
@@ -88,7 +89,7 @@ const WIDE_SETTINGS_QUERY = '(min-width: 1180px)';
 
 function linkedPart(element: HTMLElement, section: string) {
   const target = element.querySelector<HTMLElement>(`#settings-${section}`);
-  // With dictation off, the input device is the only microphone setting.
+  // Turning dictation off hides the language and shortcut controls.
   if (!target && personalTab(section) === 'voice')
     return element.querySelector<HTMLElement>('#settings-microphone');
   return target;
@@ -703,6 +704,9 @@ export function WorkspaceShell({
         inert={commandsOpen || drawerShown || undefined}
         aria-hidden={commandsOpen || drawerShown || undefined}
       >
+        {!import.meta.env.DEV && page !== 'system' && !locked && (
+          <AnimaUpdateNotice />
+        )}
         <div className="studio-frame relative flex min-h-0 flex-1">
           <main className="studio-main workspace-mobile-safe relative min-h-0 min-w-0 flex-1">
             <header

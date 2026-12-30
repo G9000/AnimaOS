@@ -15,11 +15,9 @@
 //! Each half covers a different leak. Cookies are scoped to a host, not a
 //! port, so a page an agent serves on another loopback port receives the
 //! cookie, but it can't read this origin's storage. The token sits in the
-//! browser profile on disk; the cookie is a browser-session cookie (no
-//! `Max-Age`), so it is usually not written there, though a browser that
-//! restores sessions may keep it. Both halves are signed with the admin
-//! token: a session lasts twelve hours, outlives server restarts, and a new
-//! admin token ends them all.
+//! browser profile. The web console also remembers its cookie for 30 days
+//! and renews it during use. Other clients default to a browser-session
+//! cookie and a twelve-hour limit. Rotating the admin token ends both kinds.
 //!
 //! What this does not stop: the launch code travels in a URL, so for its
 //! fifteen seconds a process of the same user that watches the program
@@ -41,6 +39,8 @@ pub const LAUNCH_PARAM: &str = "anima-login";
 /// The header that carries a session's token half.
 pub(crate) const SESSION_HEADER: &str = "x-anima-console-session";
 const SESSION_TTL_SECS: u64 = 12 * 60 * 60;
+pub(crate) const REMEMBERED_TTL_SECS: u64 = 30 * 24 * 60 * 60;
+const RENEW_AFTER_SECS: u64 = 24 * 60 * 60;
 /// Long enough for the browser to load the console, short for a thief.
 const LAUNCH_TTL_SECS: u64 = 15;
 /// How far ahead of this clock an issue time may be: codes are minted on
@@ -51,6 +51,7 @@ const CLOCK_SKEW_SECS: u64 = 5;
 enum Purpose {
     Launch,
     Cookie,
+    RememberedCookie,
     Header,
 }
 
@@ -59,6 +60,7 @@ impl Purpose {
         match self {
             Self::Launch => "launch",
             Self::Cookie => "cookie",
+            Self::RememberedCookie => "remembered-cookie",
             Self::Header => "header",
         }
     }
@@ -73,6 +75,16 @@ pub fn launch_code(admin_token: &str) -> String {
 pub(crate) struct NewSession {
     pub(crate) cookie: String,
     pub(crate) token: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lifetime {
+    Temporary,
+    Remembered,
+}
+
+fn remembered_cookie(key: &str, issued: u64, id: &str) -> String {
+    format!("r.{}", sign(key, Purpose::RememberedCookie, issued, id))
 }
 
 /// Why a launch code opened no session.
@@ -103,14 +115,16 @@ pub(crate) fn open_session(
     admin_token: &str,
     code: &str,
     spent: &SpentLaunchCodes,
+    lifetime: Lifetime,
 ) -> Result<NewSession, LaunchRefusal> {
-    open_session_at(admin_token, code, spent, now())
+    open_session_at(admin_token, code, spent, lifetime, now())
 }
 
 fn open_session_at(
     admin_token: &str,
     code: &str,
     spent: &SpentLaunchCodes,
+    lifetime: Lifetime,
     now: u64,
 ) -> Result<NewSession, LaunchRefusal> {
     let (issued, id) = verify(admin_token, Purpose::Launch, code, LAUNCH_TTL_SECS, now)?;
@@ -119,20 +133,46 @@ fn open_session_at(
     }
     let session = random_id();
     Ok(NewSession {
-        cookie: sign(admin_token, Purpose::Cookie, now, &session),
+        cookie: match lifetime {
+            Lifetime::Temporary => sign(admin_token, Purpose::Cookie, now, &session),
+            Lifetime::Remembered => remembered_cookie(admin_token, now, &session),
+        },
         token: sign(admin_token, Purpose::Header, now, &session),
     })
 }
 
-/// Whether `cookie` and `token` are the two halves of one live session.
-pub(crate) fn session_is_valid(admin_token: &str, cookie: &str, token: &str) -> bool {
-    session_is_valid_at(admin_token, cookie, token, now())
+/// Only the cookie rolls forward. All tabs keep using the same origin-bound header.
+pub(crate) struct ValidSession {
+    pub(crate) renewed_cookie: Option<String>,
 }
 
-fn session_is_valid_at(admin_token: &str, cookie: &str, token: &str, now: u64) -> bool {
-    let cookie = verify(admin_token, Purpose::Cookie, cookie, SESSION_TTL_SECS, now);
-    let token = verify(admin_token, Purpose::Header, token, SESSION_TTL_SECS, now);
-    matches!((cookie, token), (Ok(cookie), Ok(token)) if cookie == token)
+pub(crate) fn validate(key: &str, cookie: &str, token: &str) -> Option<ValidSession> {
+    validate_at(key, cookie, token, now())
+}
+
+fn validate_at(key: &str, cookie: &str, token: &str, now: u64) -> Option<ValidSession> {
+    let (issued, id) = signed(key, Purpose::Header, token)?;
+    let renewed_cookie = if let Some(value) = cookie.strip_prefix("r.") {
+        let (renewed, cookie_id) = verify(
+            key,
+            Purpose::RememberedCookie,
+            value,
+            REMEMBERED_TTL_SECS,
+            now,
+        )
+        .ok()?;
+        if id != cookie_id || issued > renewed {
+            return None;
+        }
+        (now.saturating_sub(renewed) >= RENEW_AFTER_SECS).then(|| remembered_cookie(key, now, id))
+    } else {
+        let original = verify(key, Purpose::Cookie, cookie, SESSION_TTL_SECS, now).ok()?;
+        if original != (issued, id) {
+            return None;
+        }
+        None
+    };
+    Some(ValidSession { renewed_cookie })
 }
 
 fn now() -> u64 {
@@ -214,24 +254,43 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 }
 
 #[cfg(test)]
+pub(crate) fn remembered_session_due_for_renewal(key: &str) -> NewSession {
+    let yesterday = now() - RENEW_AFTER_SECS;
+    let code = sign(key, Purpose::Launch, yesterday, &random_id());
+    open_session_at(
+        key,
+        &code,
+        &SpentLaunchCodes::default(),
+        Lifetime::Remembered,
+        yesterday,
+    )
+    .unwrap()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     const KEY: &str = "admin-token";
 
+    fn session_is_valid_at(key: &str, cookie: &str, token: &str, now: u64) -> bool {
+        validate_at(key, cookie, token, now).is_some()
+    }
+
     fn session(spent: &SpentLaunchCodes, now: u64) -> NewSession {
         let code = sign(KEY, Purpose::Launch, now, &random_id());
-        open_session_at(KEY, &code, spent, now).expect("a fresh code opens a session")
+        open_session_at(KEY, &code, spent, Lifetime::Temporary, now)
+            .expect("a fresh code opens a session")
     }
 
     #[test]
     fn a_launch_code_opens_one_session() {
         let spent = SpentLaunchCodes::default();
         let code = launch_code(KEY);
-        let opened = open_session(KEY, &code, &spent).expect("opens");
-        assert!(session_is_valid(KEY, &opened.cookie, &opened.token));
+        let opened = open_session(KEY, &code, &spent, Lifetime::Temporary).expect("opens");
+        assert!(validate(KEY, &opened.cookie, &opened.token).is_some());
         assert_eq!(
-            open_session(KEY, &code, &spent).err(),
+            open_session(KEY, &code, &spent, Lifetime::Remembered).err(),
             Some(LaunchRefusal::Spent),
             "a spent code opens nothing, and says so"
         );
@@ -241,7 +300,7 @@ mod tests {
             ("", launch_code("")),
         ] {
             assert_eq!(
-                open_session(key, &code, &spent).err(),
+                open_session(key, &code, &spent, Lifetime::Temporary).err(),
                 Some(LaunchRefusal::Invalid)
             );
         }
@@ -254,11 +313,44 @@ mod tests {
         assert_eq!(LAUNCH_TTL_SECS, 15);
         for late in [1_000 + LAUNCH_TTL_SECS + 1, 1_000 - CLOCK_SKEW_SECS - 1] {
             assert_eq!(
-                open_session_at(KEY, &code, &spent, late).err(),
+                open_session_at(KEY, &code, &spent, Lifetime::Temporary, late).err(),
                 Some(LaunchRefusal::Expired)
             );
         }
-        assert!(open_session_at(KEY, &code, &spent, 1_000 + LAUNCH_TTL_SECS).is_ok());
+        assert!(open_session_at(
+            KEY,
+            &code,
+            &spent,
+            Lifetime::Temporary,
+            1_000 + LAUNCH_TTL_SECS
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn remembered_sessions_renew_only_with_both_proofs_before_expiry() {
+        let spent = SpentLaunchCodes::default();
+        let start = 5_000_000;
+        let code = sign(KEY, Purpose::Launch, start, &random_id());
+        let pair = open_session_at(KEY, &code, &spent, Lifetime::Remembered, start).unwrap();
+        let other = session(&spent, start);
+        let next_day = start + RENEW_AFTER_SECS;
+        assert!(validate_at(KEY, &pair.cookie, &pair.token, next_day - 1)
+            .unwrap()
+            .renewed_cookie
+            .is_none());
+        assert!(validate_at(KEY, &pair.cookie, &other.token, next_day).is_none());
+        assert!(validate_at(KEY, &pair.cookie, "", next_day).is_none());
+        assert!(validate_at("rotated", &pair.cookie, &pair.token, next_day).is_none());
+        assert!(validate_at(KEY, &format!("r.{}", other.cookie), &other.token, next_day).is_none());
+        let renewed = validate_at(KEY, &pair.cookie, &pair.token, next_day)
+            .unwrap()
+            .renewed_cookie
+            .unwrap();
+        let expired = start + REMEMBERED_TTL_SECS + 1;
+        assert!(validate_at(KEY, &pair.cookie, &pair.token, expired).is_none());
+        assert!(validate_at(KEY, &renewed, &pair.token, expired).is_some());
+        assert!(validate_at(KEY, &renewed, &pair.token, expired + RENEW_AFTER_SECS).is_none());
     }
 
     #[test]

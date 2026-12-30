@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Button } from '@ui-sdk/react/button';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import {
   DaemonConnectionError,
@@ -66,8 +67,23 @@ const AFTER_DRAIN: Partial<Record<SystemAction, string>> = {
 /** Stop and Quit end the server; the console then cannot reach it. */
 const ENDS_SERVER: ReadonlySet<SystemAction> = new Set(['stop', 'quit']);
 
-const withV = (version: string) =>
+export const withV = (version: string) =>
   version.startsWith('v') ? version : `v${version}`;
+
+export const updateConfirmation = (version: string) =>
+  `Install Anima ${withV(version)} and restart after active work finishes`;
+
+export function ReloadConsole() {
+  return (
+    <Button
+      className="ui-button"
+      data-agent-confirm="Reload the console and discard any unsaved changes"
+      onClick={() => window.location.reload()}
+    >
+      Reload console
+    </Button>
+  );
+}
 
 const total = (inFlight: SystemInFlight) =>
   IN_FLIGHT_LABELS.reduce((sum, [key]) => sum + (inFlight[key] ?? 0), 0);
@@ -96,13 +112,14 @@ function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : 'Something went wrong.';
 }
 
-/** The Anima app: its version, state and folders, and
- *  the lifecycle buttons. Renders nothing for a daemon without `/api/system`. */
-export function AnimaAppCard({
-  client = systemApi,
-}: {
-  client?: AnimaAppClient;
-}) {
+function checkingInstallation({ state, update }: SupervisorStatusJson) {
+  return !update.channel && (state.kind === 'starting' || !!update.stage);
+}
+
+export function useAnimaApp(
+  client: AnimaAppClient,
+  surface: 'notice' | 'settings',
+) {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -112,7 +129,14 @@ export function AnimaAppCard({
   // Where the switch is being moved to, until the app answers.
   const [autostartTo, setAutostartTo] = useState<boolean | null>(null);
   const [autostartError, setAutostartError] = useState<string | null>(null);
-  const autostartHelp = useId();
+  const [result, setResult] = useState<{
+    version: string;
+    error: string | null;
+  } | null>(null);
+  const previousVersion = useRef<string | null>(null);
+  const hadWindowsChannel = useRef(false);
+  const reading = useRef(false);
+  const acting = useRef(false);
   // The action the console last sent that takes the server away for a while.
   const away = useRef<SystemAction | null>(null);
   const sequence = useRef(0);
@@ -120,24 +144,63 @@ export function AnimaAppCard({
   const seen = useRef(false);
   const unmounted = useRef(false);
 
-  const apply = useCallback((next: SystemStatus) => {
-    seen.current = true;
-    setStatus(next);
-    setError(null);
-    setUnavailable(false);
-    if (next.supervised === false) return;
-    const { kind } = next.state;
-    if (kind === 'stopped' || (kind === 'stopping' && away.current)) {
-      setStopped(true);
-      return;
-    }
-    // The server answers again: whatever was stopping is over.
-    setStopped(false);
-    setReconnecting(false);
-    if (kind === 'running' && next.pending === null) away.current = null;
-  }, []);
+  const apply = useCallback(
+    (next: SystemStatus) => {
+      seen.current = true;
+      setStatus(next);
+      setError(null);
+      setUnavailable(false);
+      if (next.supervised === false) return;
+      const { kind } = next.state;
+      previousVersion.current ??= next.version;
+      if (next.update.channel) hadWindowsChannel.current = true;
+      if (
+        next.pending === 'update' &&
+        (surface === 'settings' || next.update.channel)
+      )
+        away.current = 'update';
+      if (kind === 'running' && !next.pending && !checkingInstallation(next)) {
+        if (
+          next.update.channel ||
+          (away.current === 'update' && hadWindowsChannel.current)
+        ) {
+          if (previousVersion.current !== next.version) {
+            setResult({ version: next.version, error: null });
+          } else if (away.current === 'update' && next.update.lastError) {
+            setResult({ version: next.version, error: next.update.lastError });
+          } else if (next.update.available && !next.update.stage) {
+            setResult(null);
+          }
+        }
+        previousVersion.current = next.version;
+        hadWindowsChannel.current = !!next.update.channel;
+        away.current = null;
+      }
+      if (
+        kind === 'stopped' ||
+        (kind === 'stopping' && away.current && ENDS_SERVER.has(away.current))
+      ) {
+        setStopped(true);
+        return;
+      }
+      // The server answers again: whatever was stopping is over.
+      setStopped(false);
+      setReconnecting(
+        away.current === 'update' &&
+          (kind === 'starting' || checkingInstallation(next)),
+      );
+    },
+    [surface],
+  );
 
   const load = useCallback(async () => {
+    if (
+      reading.current ||
+      acting.current ||
+      (surface === 'notice' && document.hidden)
+    )
+      return;
+    reading.current = true;
     const mine = ++sequence.current;
     try {
       const next = await client.status();
@@ -151,30 +214,62 @@ export function AnimaAppCard({
         setReconnecting(true);
       } else if (cause instanceof DaemonHttpError && cause.status === 404) {
         setUnavailable(true);
+        if (surface === 'notice') setStatus(null);
+      } else if (surface === 'notice') {
+        setStatus(null);
       } else if (seen.current || cause instanceof DaemonHttpError) {
         setError(errorText(cause));
       }
       // Otherwise the daemon is unreachable and the page says so itself.
+    } finally {
+      reading.current = false;
     }
-  }, [client, apply]);
+  }, [client, apply, surface]);
 
   useEffect(() => {
     unmounted.current = false;
-    // The status request settles before load applies any state changes.
-    // eslint-disable-next-line react/set-state-in-effect
-    void load();
-    const timer = setInterval(() => void load(), ANIMA_APP_POLL_MS);
+    let ignore = false;
+    void Promise.resolve().then(() => {
+      if (!ignore) void load();
+    });
     return () => {
+      ignore = true;
       unmounted.current = true;
-      clearInterval(timer);
+      sequence.current += 1;
     };
   }, [load]);
 
+  const supervised = status?.supervised === false ? null : status;
+  const checking = !!supervised && checkingInstallation(supervised);
+  const skipPolling =
+    surface === 'notice' &&
+    (unavailable || (!!status && !checking && !supervised?.update.channel));
+  const watching = reconnecting || checking || supervised?.pending === 'update';
+  const delay = surface === 'settings' || watching ? ANIMA_APP_POLL_MS : 60_000;
+  useEffect(() => {
+    if (skipPolling) return;
+    const refresh = () => void load();
+    const timer = setInterval(refresh, delay);
+    if (surface === 'notice')
+      document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [delay, load, skipPolling, surface]);
+
   async function run(action: SystemAction, options?: SystemActionOptions) {
+    if (acting.current) return;
+    if (action === 'update' && supervised?.update.channel) {
+      if (!supervised.update.available || supervised.update.stage) return;
+      options = { expectedVersion: supervised.update.available };
+    }
+    acting.current = true;
     // A newer answer than any read that is still on its way.
     sequence.current += 1;
     setBusy(true);
     setError(null);
+    setResult(null);
     try {
       const next = await (options
         ? client.action(action, options)
@@ -210,6 +305,8 @@ export function AnimaAppCard({
         setError(errorText(cause));
       }
     } finally {
+      acting.current = false;
+      sequence.current += 1;
       if (!unmounted.current) setBusy(false);
     }
   }
@@ -229,6 +326,44 @@ export function AnimaAppCard({
       if (!unmounted.current) setAutostartTo(null);
     }
   }
+
+  return {
+    status,
+    error,
+    stopped,
+    busy,
+    unavailable,
+    reconnecting,
+    result,
+    dismissResult: () => setResult(null),
+    run,
+    autostartTo,
+    autostartError,
+    changeAutostart,
+  };
+}
+
+/** The Anima app: its version, state and folders, and
+ *  the lifecycle buttons. Renders nothing for a daemon without `/api/system`. */
+export function AnimaAppCard({
+  client = systemApi,
+}: {
+  client?: AnimaAppClient;
+}) {
+  const {
+    status,
+    error,
+    stopped,
+    busy,
+    unavailable,
+    reconnecting,
+    result,
+    run,
+    autostartTo,
+    autostartError,
+    changeAutostart,
+  } = useAnimaApp(client, 'settings');
+  const autostartHelp = useId();
 
   if (stopped)
     return (
@@ -263,12 +398,12 @@ export function AnimaAppCard({
       />
     );
 
-  const { state } = status;
+  const { state, update } = status;
   const settling =
     state.kind === 'starting' ||
     state.kind === 'stopping' ||
     state.kind === 'updating';
-  const idle = !busy && !settling && !reconnecting;
+  const idle = !busy && !settling && !reconnecting && !status.pending;
   const cancelling = status.pending === 'cancel';
 
   return (
@@ -280,12 +415,14 @@ export function AnimaAppCard({
       value={
         state.kind === 'crashed' ||
         status.workspaceProblem ||
-        status.update.lastError ? (
+        (update.lastError && !update.available && !update.stage) ? (
           <span className="settings-late">
             {state.kind === 'crashed' ? 'Crashed' : 'Needs you to look at it'}
           </span>
-        ) : status.update.available ? (
-          `Update available: ${withV(status.update.available)}`
+        ) : update.stage ? (
+          <span role="status">{update.stage}</span>
+        ) : update.available && state.kind !== 'updating' ? (
+          `Update available: ${withV(update.available)}`
         ) : (
           `${withV(status.version)}, ${stateLabel(status).toLowerCase()}`
         )
@@ -294,6 +431,12 @@ export function AnimaAppCard({
       <dl className="anima-app-facts">
         <dt>Version</dt>
         <dd>{withV(status.version)}</dd>
+        {update.channel && (
+          <>
+            <dt>Update channel</dt>
+            <dd>{update.channel === 'preview' ? 'Preview' : 'Stable'}</dd>
+          </>
+        )}
         <dt>Workspace</dt>
         <dd>{status.workspace ?? 'Not set'}</dd>
         <dt>Data folder</dt>
@@ -347,6 +490,14 @@ export function AnimaAppCard({
           Waiting for Anima to come back…
         </p>
       )}
+      {result && !result.error && (
+        <div className="sk-actions">
+          <span role="status">
+            Anima was updated. Save any changes before reloading.
+          </span>
+          <ReloadConsole />
+        </div>
+      )}
       {state.kind === 'draining' ? (
         <div className="anima-app-drain">
           <p className="system-card-summary" role="status">
@@ -369,14 +520,19 @@ export function AnimaAppCard({
             <p className="system-note">{AFTER_DRAIN[state.action]}.</p>
           )}
           <div className="sk-actions">
-            <button
-              type="button"
-              className="ui-button"
-              disabled={busy}
-              onClick={() => void run(state.action, { force: true })}
-            >
-              {NOW_LABELS[state.action] ?? 'Stop now'}
-            </button>
+            {!(
+              state.action === 'update' &&
+              (update.channel || update.stage)
+            ) && (
+              <button
+                type="button"
+                className="ui-button"
+                disabled={busy}
+                onClick={() => void run(state.action, { force: true })}
+              >
+                {NOW_LABELS[state.action] ?? 'Stop now'}
+              </button>
+            )}
             {cancelling ? (
               <span className="system-note" role="status">
                 Cancelling…
@@ -395,24 +551,26 @@ export function AnimaAppCard({
         </div>
       ) : (
         <div className="sk-actions">
-          {status.update.available ? (
-            <button
-              type="button"
+          {update.available ? (
+            <Button
+              key={update.available}
               className="ui-button"
-              disabled={!idle}
-              onClick={() => void run('update')}
+              disabled={!idle || !!update.stage}
+              data-agent-confirm={updateConfirmation(update.available)}
+              onClick={() => run('update')}
             >
-              Update to {withV(status.update.available)}
-            </button>
+              {update.channel
+                ? 'Restart to update'
+                : `Update to ${withV(update.available)}`}
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
               className="ui-button"
-              disabled={!idle}
-              onClick={() => void run('check-update')}
+              disabled={!idle || !!update.stage}
+              onClick={() => run('check-update')}
             >
               Check for updates
-            </button>
+            </Button>
           )}
           <button
             type="button"

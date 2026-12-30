@@ -6,6 +6,7 @@
 pub(crate) mod autonomy;
 mod detection;
 pub(crate) mod gate;
+pub(crate) mod plan;
 pub(crate) mod policy;
 pub(crate) mod registry;
 mod repeats;
@@ -163,9 +164,7 @@ impl ApprovalPolicy {
         }
     }
 
-    /// This policy with `class` set to `action` (read-class tools are not
-    /// set). The routes replace a policy whole; tests build them this way.
-    #[cfg(test)]
+    /// The read class has no configurable action.
     pub(crate) fn with(mut self, class: RiskClass, action: PolicyAction) -> Self {
         match class {
             RiskClass::Read => {}

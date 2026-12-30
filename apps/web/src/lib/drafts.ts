@@ -46,3 +46,17 @@ export function storeDraft(key: string, draft: string): void {
     // Storage is full or blocked: the draft stays in memory for this page.
   }
 }
+
+/** Remove even the drafts of chats that weren't opened in this tab after a reload. */
+export function forgetAgentDrafts(agentId: string): void {
+  const prefix = draftStorageKey(`${agentId}\u0000`);
+  try {
+    const storage = window.sessionStorage;
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const key = storage.key(i);
+      if (key?.startsWith(prefix)) storage.removeItem(key);
+    }
+  } catch {
+    // A browser can disable storage for this page.
+  }
+}

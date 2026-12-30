@@ -33,6 +33,7 @@ struct FakeTransport {
     poll_calls: AtomicUsize,
     remaining_poll_failures: AtomicUsize,
     remaining_send_failures: AtomicUsize,
+    uncertain_send: AtomicBool,
     revoked_poll: AtomicBool,
     conflict_poll: AtomicBool,
     revoked_send: AtomicBool,
@@ -365,6 +366,9 @@ impl TelegramTransport for FakeTransport {
         chat_id: &str,
         text: &str,
     ) -> Result<Vec<TelegramSentMessage>, TelegramTransportError> {
+        if self.uncertain_send.swap(false, Ordering::SeqCst) {
+            return Err(TelegramTransportError::Transport);
+        }
         if self.revoked_send.swap(false, Ordering::SeqCst) {
             return Err(TelegramTransportError::HttpStatus { status: 401 });
         }
@@ -375,13 +379,21 @@ impl TelegramTransport for FakeTransport {
             })
             .is_ok()
         {
-            return Err(TelegramTransportError::Transport);
+            return Err(TelegramTransportError::HttpStatus { status: 429 });
         }
         self.sent
             .lock()
             .unwrap()
             .push((chat_id.to_string(), text.to_string()));
-        Ok(Vec::new())
+        Ok(vec![TelegramSentMessage {
+            message_id: "101".into(),
+            chat: TelegramChatMetadata {
+                id: chat_id.into(),
+                kind: TelegramChatKind::Private,
+                title: None,
+                username: None,
+            },
+        }])
     }
 }
 
@@ -541,7 +553,7 @@ impl TelegramTransport for InboundBackpressureTransport {
     ) -> Result<Vec<TelegramSentMessage>, TelegramTransportError> {
         self.delivery_attempts.add_permits(1);
         if self.fail_delivery.load(Ordering::SeqCst) {
-            Err(TelegramTransportError::Transport)
+            Err(TelegramTransportError::HttpStatus { status: 429 })
         } else {
             Ok(Vec::new())
         }

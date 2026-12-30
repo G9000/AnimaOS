@@ -1201,6 +1201,69 @@ impl MemoryManager {
         self.delete_memory(id);
     }
 
+    /// Includes superseded notes, consolidation sources and room-local entries.
+    /// A core pin is a view of one of these records, never a second record.
+    pub fn private_memory_ids(&self, agent_id: &str) -> Vec<String> {
+        let mut ids: Vec<_> = self
+            .memories
+            .values()
+            .filter(|memory| memory.agent_id == agent_id && memory.scope != MemoryScope::Shared)
+            .map(|memory| memory.id.clone())
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Remove only the approved cohort. Facts with other evidence stay shared.
+    pub fn erase_private_memories(&mut self, agent_id: &str, ids: &[String]) {
+        let removed: BTreeSet<&str> = ids
+            .iter()
+            .map(String::as_str)
+            .filter(|id| {
+                self.memories.get(*id).is_some_and(|memory| {
+                    memory.agent_id == agent_id && memory.scope != MemoryScope::Shared
+                })
+            })
+            .collect();
+        if removed.is_empty() {
+            return;
+        }
+        for id in &removed {
+            self.memories.remove(*id);
+            self.index.remove_document(id);
+        }
+
+        let changed = self.remove_citations(|id| removed.contains(id));
+        let obsolete_facts: BTreeSet<_> = changed
+            .updated_fact_ids
+            .into_iter()
+            .filter(|id| {
+                self.temporal_facts
+                    .get(id)
+                    .is_some_and(|fact| fact.evidence_memory_ids.is_empty())
+            })
+            .collect();
+        let obsolete_links: BTreeSet<_> = changed
+            .updated_temporal_relationship_ids
+            .into_iter()
+            .filter(|id| {
+                self.temporal_relationships
+                    .get(id)
+                    .is_some_and(|link| link.evidence_memory_ids.is_empty())
+            })
+            .collect();
+        self.temporal_facts.retain(|id, fact| {
+            fact.supersedes_fact_ids
+                .retain(|id| !obsolete_facts.contains(id));
+            !obsolete_facts.contains(id)
+        });
+        self.temporal_relationships.retain(|id, link| {
+            link.supersedes_relationship_ids
+                .retain(|id| !obsolete_links.contains(id));
+            !obsolete_links.contains(id)
+        });
+    }
+
     pub fn clear(&mut self, agent_id: Option<&str>) {
         match agent_id {
             None => {

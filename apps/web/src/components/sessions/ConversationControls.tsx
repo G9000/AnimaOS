@@ -187,6 +187,7 @@ export function ConversationControls({
         <ol className="max-h-48 space-y-2 overflow-y-auto pt-2">
           {waiting.map((run, index) => (
             <li key={run.id} className="rounded border border-line p-2">
+              {run.plan && <strong>Plan · Review before changes</strong>}
               {editing === run.id && !run.outcome ? (
                 <form
                   onSubmit={(event) => {

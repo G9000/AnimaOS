@@ -3,6 +3,7 @@ import { DICTATION_LANGUAGES } from '@animaos/sdk';
 import { Button } from '@ui-sdk/react/button';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import {
+  DEFAULT_DICTATION_ENGINE,
   DICTIONARY_LIMIT,
   saveVoiceSettings,
   SPEECH_LOCALES,
@@ -21,8 +22,8 @@ const languages = [...DICTATION_LANGUAGES].sort((a, b) =>
 );
 
 const transcription = {
-  auto: 'Prefer this computer',
   local: 'Only this computer',
+  auto: 'Prefer this computer',
   browser: 'In the browser',
 };
 
@@ -98,7 +99,7 @@ export function VoiceInputSettings({ settings }: { settings: VoiceSettings }) {
               else
                 saveVoiceSettings({
                   microphoneId: choice,
-                  ...(off ? { dictationEngine: 'auto' } : {}),
+                  ...(off ? { dictationEngine: DEFAULT_DICTATION_ENGINE } : {}),
                 });
             }}
           >

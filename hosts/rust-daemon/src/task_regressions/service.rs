@@ -192,6 +192,7 @@ impl TaskRegressionService {
                 if run.request_digest != request_digest { return Err(conflict("Request key already names a different comparison")); }
                 return service.project(&state, run);
             }
+            if state.is_agent_paused(&request.baseline.agent_id) { return Err(conflict("Restore this agent or finish its reset before comparing tasks")); }
             if state.task_regressions.admissions.contains_key(&request.request_key) {
                 return Err(conflict("This request was already admitted; its report expired and it will not replay. Use a new request key only for an intentional new comparison"));
             }

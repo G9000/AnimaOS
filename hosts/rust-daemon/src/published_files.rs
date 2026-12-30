@@ -202,6 +202,13 @@ impl PublishedFiles {
         }
     }
 
+    pub(crate) fn erase_agent_drafts(&mut self, id: &str) {
+        self.drafts
+            .retain(|_, record| record["draft"]["scope"]["agent_id"].as_str() != Some(id));
+        self.reservations
+            .retain(|_, draft| self.drafts.contains_key(draft));
+    }
+
     pub(crate) fn pending_native_scopes(&self) -> impl Iterator<Item = (&str, &str, &str)> {
         self.drafts.values().filter_map(|record| {
             if !matches!(

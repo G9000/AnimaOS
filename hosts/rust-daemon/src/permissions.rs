@@ -17,6 +17,7 @@ pub(crate) enum PermissionMode {
     ReadOnly,
     Operate,
     FullAccess,
+    Unrestricted,
     Custom,
 }
 
@@ -110,6 +111,31 @@ const COLLABORATION: &[&str] = &[
     "run_workflow_template",
 ];
 
+// Keep new capabilities opt-in until their grants and audit paths have been reviewed.
+const AUTONOMOUS_TOOLS: &[&str] = &[
+    "desktop_observe",
+    "desktop_act",
+    "memory_share_status",
+    "memory_share",
+    "memory_remove",
+    "memory_consolidate",
+    "doctor_report",
+    "doctor_repairs",
+    "doctor_repair",
+    "doctor_undo",
+    "list_standing_intents",
+    "create_standing_intent",
+    "update_standing_intent",
+    "cancel_standing_intent",
+    "undo_standing_intent",
+    "checkpoint_list",
+    "checkpoint_restore",
+    "todo_list",
+    "update_automation",
+    "resume_automation",
+    "delete_automation",
+];
+
 impl PermissionMode {
     pub(crate) fn of(config: &AgentConfig) -> Option<Self> {
         let DataValue::String(value) = config.settings.as_ref()?.additional.get(MODE_KEY)? else {
@@ -119,6 +145,7 @@ impl PermissionMode {
             "read_only" => Some(Self::ReadOnly),
             "operate" => Some(Self::Operate),
             "full_access" => Some(Self::FullAccess),
+            "unrestricted" => Some(Self::Unrestricted),
             "custom" => Some(Self::Custom),
             _ => None,
         }
@@ -129,6 +156,7 @@ impl PermissionMode {
             Self::ReadOnly => "read_only",
             Self::Operate => "operate",
             Self::FullAccess => "full_access",
+            Self::Unrestricted => "unrestricted",
             Self::Custom => "custom",
         };
         config
@@ -143,6 +171,7 @@ impl PermissionMode {
             Self::ReadOnly => &[INSPECTION],
             Self::Operate => &[INSPECTION, OPERATIONS],
             Self::FullAccess => &[INSPECTION, OPERATIONS, COLLABORATION],
+            Self::Unrestricted => &[INSPECTION, OPERATIONS, COLLABORATION, AUTONOMOUS_TOOLS],
             Self::Custom => return None,
         };
         Some(
@@ -153,15 +182,23 @@ impl PermissionMode {
         )
     }
 
+    pub(crate) fn is_inspection_tool(name: &str) -> bool {
+        INSPECTION.contains(&name) || ACCOUNT_READS.contains(&name)
+    }
+
     pub(crate) fn permits(config: &AgentConfig, name: &str) -> bool {
+        if name == crate::tools::account_action::NAME {
+            return Self::of(config) == Some(Self::Unrestricted)
+                && crate::tools::account_action::SOURCES
+                    .iter()
+                    .any(|tool| config.allows_tool(tool));
+        }
         if crate::tools::desktop::is_tool(name) {
-            return Self::of(config) == Some(Self::Custom)
+            return matches!(Self::of(config), Some(Self::Custom | Self::Unrestricted))
                 && config.allows_tool("desktop_observe")
                 && config.allows_tool(name);
         }
-        Self::of(config) != Some(Self::ReadOnly)
-            || INSPECTION.contains(&name)
-            || ACCOUNT_READS.contains(&name)
+        Self::of(config) != Some(Self::ReadOnly) || Self::is_inspection_tool(name)
     }
 
     pub(crate) fn allows_account_tool(self, name: &str) -> bool {
@@ -186,7 +223,13 @@ impl PermissionMode {
         mode: Option<Self>,
         policy: Option<ApprovalPolicy>,
         has_tools: bool,
+        confirm_unrestricted: bool,
     ) -> Result<(), &'static str> {
+        if (mode == Some(Self::Unrestricted)) != confirm_unrestricted {
+            return Err(
+                "Unrestricted requires a separate local owner confirmation (confirmUnrestricted)",
+            );
+        }
         match mode {
             Some(Self::Custom) if !has_tools => {
                 Err("Custom permissions require an explicit tools list")
@@ -206,7 +249,6 @@ impl PermissionMode {
         creating: bool,
     ) -> PermissionUndo {
         use PolicyAction::{Allow, Ask, Deny};
-        let mut record = state.autonomy_of(id);
         let policy = match self {
             Self::ReadOnly => ApprovalPolicy {
                 write: Deny,
@@ -220,7 +262,9 @@ impl PermissionMode {
                 network: Allow,
                 delegate: Ask,
             },
-            Self::FullAccess => AutonomyMode::Free.preset().expect("Free has a policy"),
+            Self::FullAccess | Self::Unrestricted => {
+                AutonomyMode::Free.preset().expect("Free has a policy")
+            }
             Self::Custom => custom.unwrap_or_else(|| {
                 if creating {
                     AutonomyMode::Strict.preset().expect("Strict has a policy")
@@ -229,16 +273,46 @@ impl PermissionMode {
                 }
             }),
         };
-        record.mode = if self == Self::FullAccess {
-            AutonomyMode::Free
-        } else {
-            AutonomyMode::Custom
+        self.apply_local_policy(state, id, policy)
+    }
+
+    pub(crate) fn apply_local_policy(
+        self,
+        state: &mut DaemonState,
+        id: &str,
+        policy: ApprovalPolicy,
+    ) -> PermissionUndo {
+        let mut record = state.autonomy_of(id);
+        record.mode = match self {
+            Self::Unrestricted => AutonomyMode::Unrestricted,
+            Self::FullAccess => AutonomyMode::Free,
+            _ => AutonomyMode::Custom,
         };
         PermissionUndo {
             autonomy: state.autonomy.set(record),
             policy: state.set_approval_policy(id, policy),
         }
     }
+}
+
+/// Rechecked while the connector locks the single-use draft for dispatch.
+pub(crate) fn permits_autonomous_account_action(
+    state: &DaemonState,
+    run: &crate::runs::RunLink,
+    original_tool: &str,
+) -> bool {
+    let Some(agent) = state.agents.get(&run.agent_id) else {
+        return false;
+    };
+    let policy = state.approvals.policy(&run.agent_id);
+    crate::tools::account_action::SOURCES.contains(&original_tool)
+        && agent.config().allows_tool(original_tool)
+        && PermissionMode::of(agent.config()) == Some(PermissionMode::Unrestricted)
+        && state.autonomy_of(&run.agent_id).mode == AutonomyMode::Unrestricted
+        && policy.write == PolicyAction::Allow
+        && policy.network == PolicyAction::Allow
+        && !state.is_agent_paused(&run.agent_id)
+        && crate::agent_runs::chat_controls::validate_owner_chat(state, run).is_ok()
 }
 
 pub(crate) struct PermissionUndo {

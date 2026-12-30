@@ -12,8 +12,9 @@ Reconfiguring the account requires entering both passwords again.
 
 Drafts wait under **Work → Email drafts**. The companion can use
 `mail_list_messages` and `mail_create_draft` with provider `email`. The account
-can also be selected for search. A draft is sent only after the local owner
-presses **Send** there. Closing the browser
+can also be selected for search. Normally you review a draft and press **Send**.
+An [Unrestricted agent](connected-accounts.md) in a direct owner chat can also
+send a new draft from that same run when you request delivery. Closing the browser
 does not cancel an accepted send. Only bounded plain text is supported initially;
 attachments and rendered HTML are not included.
 Receiving processes messages up to 256 KiB and keeps up to 32 KiB of decoded

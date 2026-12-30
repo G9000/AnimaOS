@@ -74,11 +74,36 @@ fn ask(
         ActionRequest {
             action,
             force: false,
+            expected_version: None,
             reply,
         },
         phase,
     );
     (next, answer.try_recv().expect("answered at once"))
+}
+
+#[test]
+fn a_reopened_drain_resets_the_idle_readings() {
+    let home = tempfile::tempdir().unwrap();
+    let mut lifecycle = lifecycle(home.path());
+    let mut phase = lifecycle.drain(Action::Update);
+    for (began, draining, expected_zeros) in [(true, true, 1), (false, false, 0), (true, true, 1)] {
+        phase = lifecycle.on_event(
+            phase,
+            Event::Drain {
+                reading: Some(child::DrainStatus {
+                    draining,
+                    in_flight: InFlight::default(),
+                }),
+                began,
+            },
+        );
+        assert!(
+            matches!(phase, Phase::Draining { begun, zeros, .. }
+            if begun == draining && zeros == expected_zeros),
+            "{phase:?}"
+        );
+    }
 }
 
 /// An update downloading (a job that never finishes), begun from `resume`.

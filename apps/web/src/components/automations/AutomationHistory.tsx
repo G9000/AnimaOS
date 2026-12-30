@@ -7,6 +7,8 @@ import {
 
 import { COMPANION_UNREACHABLE, formatWhen } from '../../lib/approvals';
 import { RUN_OUTCOME_LABELS } from '../../lib/automations';
+import type { AutomationCardActions } from '../../lib/automation-cards';
+import { DeliveryReceipt } from './DeliveryReceipt';
 import { daemon } from '../../lib/daemon-api';
 import { revealInvisible } from '../../lib/skills';
 
@@ -24,6 +26,7 @@ export function AutomationHistory({
   automation,
   version,
   online,
+  onResend,
   onClose,
   onShowInChat,
 }: {
@@ -32,6 +35,7 @@ export function AutomationHistory({
   /** `LiveState.automationsVersion`: a new run reads the list again. */
   version: number;
   online: boolean;
+  onResend?: AutomationCardActions['onResend'];
   onClose: () => void;
   onShowInChat: ShowInChat;
 }) {
@@ -53,6 +57,7 @@ export function AutomationHistory({
         agentId={agentId}
         automation={automation}
         online={online}
+        onResend={onResend}
         onShowInChat={onShowInChat}
       />
     </aside>
@@ -63,11 +68,13 @@ function AutomationHistoryContent({
   agentId,
   automation,
   online,
+  onResend,
   onShowInChat,
 }: {
   agentId: string;
   automation: Automation;
   online: boolean;
+  onResend?: AutomationCardActions['onResend'];
   onShowInChat: ShowInChat;
 }) {
   const [runs, setRuns] = useState<AutomationRun[] | null>(null);
@@ -127,6 +134,16 @@ function AutomationHistoryContent({
                 <span data-outcome={run.outcome}>
                   {RUN_OUTCOME_LABELS[run.outcome]}
                 </span>
+              )}
+              {run.outcome !== 'silent' && (
+                <DeliveryReceipt
+                  automation={automation}
+                  online={online}
+                  onResend={onResend}
+                  event={automation.deliveries?.find(
+                    (event) => event.occurrenceId === run.id,
+                  )}
+                />
               )}
               {run.manual && <span className="automation-badge">Run now</span>}
               {run.errorCode && <code>{run.errorCode}</code>}

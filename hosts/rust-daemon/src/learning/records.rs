@@ -353,6 +353,34 @@ enum UndoTurn {
     },
 }
 impl LearningRegistry {
+    pub(crate) fn has_active_agent(&self, agent_id: &str) -> bool {
+        self.reviews
+            .values()
+            .any(|review| review.agent_id == agent_id && review.state.pending())
+    }
+
+    pub(crate) fn clear_memory_sources(&mut self, agent_id: &str, erase: bool) {
+        self.conversation_counts.remove(agent_id);
+        self.conversation_turns.remove(agent_id);
+        if erase {
+            self.reviews.retain(|_, review| review.agent_id != agent_id);
+            self.policies.remove(agent_id);
+        } else {
+            // Keep task reviews and skill provenance. A core edit's undo image can
+            // contain the entire private note that was just reset.
+            for review in self
+                .reviews
+                .values_mut()
+                .filter(|review| review.agent_id == agent_id)
+            {
+                review.proposals.retain(|proposal| {
+                    proposal.skill_draft_id.is_some()
+                        || (proposal.core_edit.is_none() && proposal.memory_id.is_none())
+                });
+            }
+        }
+    }
+
     pub(crate) fn snapshot(&self) -> LearningSnapshot {
         LearningSnapshot {
             reviews: self.reviews.values().cloned().collect(),

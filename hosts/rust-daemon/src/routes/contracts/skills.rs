@@ -147,8 +147,8 @@ pub(crate) struct SkillDraftResponse {
     /// `pending`, `approved`, or `rejected`.
     pub(crate) status: String,
     pub(crate) decided_at_ms: Option<u64>,
-    /// `autonomy:free` when the draft was approved automatically because its
-    /// agent runs in Free; `null` when the owner decided it (or it waits).
+    /// Automatic decisions record `autonomy:free` or `autonomy:unrestricted`.
+    /// Owner decisions and pending drafts leave this empty.
     pub(crate) decided_by: Option<String>,
     /// Why a file draft's `SKILL.md` is not valid.
     pub(crate) problem: Option<String>,

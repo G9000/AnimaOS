@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   POLICY_CLASSES,
   type ApprovalPolicy,
+  type AgentResetRequest,
   type PermissionMode,
 } from '@animaos/sdk';
 import {
@@ -26,6 +27,7 @@ import {
   type DaemonProvider,
 } from '../lib/daemon-api';
 import { AlertIcon } from './icons';
+import { AgentManagement } from './settings/AgentManagement';
 import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 import { useProviderCatalog } from '../hooks/useProviderCatalog';
 import {
@@ -61,6 +63,7 @@ import {
   PERMISSION_ICONS,
   groupToolNames,
 } from './settings/CustomPermissions';
+import { UnrestrictedNotice } from './settings/UnrestrictedNotice';
 import { DelegationSettings } from './models/DelegationSettings';
 import { AddKeyForm } from './models/AddKeyForm';
 import { ProviderKeys } from './models/ProviderKeys';
@@ -71,7 +74,6 @@ import { ErrorBanner, labelCls, primaryBtnCls } from './ui-bits';
 /** The parts of the companion's own configuration. Each Settings page shows
  *  the ones it is about; one save covers whatever the page shows. */
 export type SettingsPanelSection = 'profile' | 'model' | 'access';
-type DangerAction = 'reset' | 'delete';
 const ALL_SECTIONS: readonly SettingsPanelSection[] = [
   'profile',
   'model',
@@ -166,6 +168,8 @@ export function SettingsPanel({
   saveSettings,
   resetAgent,
   deleteAgent = () => undefined,
+  archiveAgent,
+  onRestored,
   isMainAgent = agent.workspaceRole !== 'helper',
   refreshProviders,
   sections = ALL_SECTIONS,
@@ -181,7 +185,9 @@ export function SettingsPanel({
   saveError: string | null;
   resetError: string | null;
   saveSettings: (patch: AgentUpdateInput) => Promise<boolean>;
-  resetAgent: () => void;
+  resetAgent: (request: AgentResetRequest) => void;
+  archiveAgent?: () => void;
+  onRestored?: (id: string) => void | Promise<void>;
   deleteAgent?: () => void;
   isMainAgent?: boolean;
   refreshProviders?: () => void | Promise<void>;
@@ -206,6 +212,11 @@ export function SettingsPanel({
   const [permissionMode, setPermissionMode] = useState<PermissionMode | null>(
     savedMode,
   );
+  const [confirmedUnrestricted, setConfirmedUnrestricted] = useState(false);
+  const needsConfirmation =
+    permissionMode === 'unrestricted' &&
+    savedMode !== 'unrestricted' &&
+    !confirmedUnrestricted;
   const [draftPolicy, setDraftPolicy] = useState<Partial<ApprovalPolicy>>({});
   const [customTools, setCustomTools] = useState(agent.toolNames);
   const accessSelection = isMainAgent ? null : helperProfile(customTools);
@@ -213,8 +224,6 @@ export function SettingsPanel({
   const [orbStyleOpen, setOrbStyleOpen] = useState(false);
   // Which destructive action waits for confirmation, and which one ran last
   // (it shows Working… while the shell finishes it).
-  const [confirmDanger, setConfirmDanger] = useState<DangerAction | null>(null);
-  const [lastDanger, setLastDanger] = useState<DangerAction | null>(null);
   const saveErrorRef = useRef<HTMLDivElement>(null);
   const resetErrorRef = useRef<HTMLDivElement>(null);
   const controlsDisabled = saving || resetting;
@@ -257,6 +266,7 @@ export function SettingsPanel({
       setModel(agent.model);
       setCustomModel('');
       setPermissionMode(savedMode);
+      setConfirmedUnrestricted(false);
       setCustomTools(agent.toolNames);
       setDraftPolicy({});
     },
@@ -308,6 +318,7 @@ export function SettingsPanel({
     permissionsDirty;
 
   const save = async () => {
+    if (needsConfirmation) return;
     const patch: AgentUpdateInput = {};
     if (name.trim() && name.trim() !== agent.name) patch.name = name.trim();
     if (!isMainAgent && bio.trim() !== (agent.bio ?? ''))
@@ -325,6 +336,7 @@ export function SettingsPanel({
         patch.tools = customTools;
       } else {
         patch.permissionMode = permissionMode;
+        if (permissionMode === 'unrestricted') patch.confirmUnrestricted = true;
         if (permissionMode === 'custom') {
           patch.tools = customTools;
           if (policyDirty && customPolicy)
@@ -338,56 +350,6 @@ export function SettingsPanel({
       setSavedFlash(true);
     }
   };
-
-  // A main agent can be reset (it keeps its chats and files) or deleted; a
-  // helper can only be deleted.
-  const dangerActions: readonly {
-    id: DangerAction;
-    icon: 'again' | 'trash';
-    title: string;
-    help: string;
-    open: string;
-    confirmTitle: string;
-    confirmCopy: string;
-    confirm: string;
-    run: () => void;
-  }[] = [
-    ...(isMainAgent
-      ? [
-          {
-            id: 'reset' as const,
-            icon: 'again' as const,
-            title: `Reset ${agent.name}`,
-            help: 'Clears personality and memory. Files stay.',
-            open: 'Reset…',
-            confirmTitle: `Reset ${agent.name}?`,
-            confirmCopy:
-              'This clears its personality and agent memory, then restores the Balanced personality. Its files and chats stay.',
-            confirm: 'Reset',
-            run: resetAgent,
-          },
-        ]
-      : []),
-    // The steward belongs to the workspace and cannot be deleted.
-    ...(agent.isSteward
-      ? []
-      : [
-          {
-            id: 'delete' as const,
-            icon: 'trash' as const,
-            title: `Delete ${agent.name}`,
-            help: `Removes ${agent.name}, its chats and memories. Other agents stay.`,
-            open: 'Delete…',
-            confirmTitle: `Delete ${agent.name}?`,
-            confirmCopy:
-              'This permanently removes the agent and its conversations. This cannot be undone.',
-            confirm: 'Delete agent',
-            run: deleteAgent,
-          },
-        ]),
-  ];
-  const confirming =
-    dangerActions.find((action) => action.id === confirmDanger) ?? null;
 
   return (
     <div className="settings-form" aria-busy={controlsDisabled}>
@@ -538,86 +500,18 @@ export function SettingsPanel({
               </SettingsMore>
             </SettingsRows>
           </SettingsSection>
-          {dangerActions.length > 0 && (
-            <SettingsMore
-              title="Manage agent"
-              className="settings-manage"
-              value={resetting ? 'Working…' : undefined}
-              onOpenChange={(open) => {
-                if (!open) setConfirmDanger(null);
-              }}
-              part="delete"
-              eager
-            >
-              {dangerActions.map((action) => (
-                <SettingsLine
-                  key={action.id}
-                  label={
-                    <span
-                      id={action.id === 'reset' ? 'settings-reset' : undefined}
-                    >
-                      {action.title}
-                    </span>
-                  }
-                  description={action.help}
-                >
-                  <button
-                    type="button"
-                    className="ui-button"
-                    onClick={() => setConfirmDanger(action.id)}
-                    aria-describedby={
-                      resetError ? 'settings-reset-error' : undefined
-                    }
-                    disabled={resetting || saving}
-                  >
-                    {resetting &&
-                    (lastDanger ?? dangerActions[0].id) === action.id
-                      ? 'Working…'
-                      : action.open}
-                  </button>
-                </SettingsLine>
-              ))}
-              {confirming && (
-                <div
-                  className="sk-need settings-danger-confirm"
-                  role="alertdialog"
-                  aria-labelledby="settings-danger-confirm-title"
-                  aria-describedby="settings-danger-confirm-copy"
-                >
-                  <div>
-                    <strong id="settings-danger-confirm-title">
-                      {confirming.confirmTitle}
-                    </strong>
-                    <p id="settings-danger-confirm-copy">
-                      {confirming.confirmCopy}
-                    </p>
-                  </div>
-                  <div className="sk-actions">
-                    <button
-                      type="button"
-                      className="ui-button is-primary"
-                      disabled={resetting || saving}
-                      onClick={() => {
-                        setConfirmDanger(null);
-                        setLastDanger(confirming.id);
-                        confirming.run();
-                      }}
-                    >
-                      {confirming.confirm}
-                    </button>
-                    <button
-                      type="button"
-                      className="ui-button"
-                      onClick={() => setConfirmDanger(null)}
-                      disabled={resetting}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </SettingsMore>
-          )}
+          <AgentManagement
+            key={agent.id}
+            agent={agent}
+            main={isMainAgent}
+            saving={saving}
+            resetting={resetting}
+            resetError={resetError}
+            resetAgent={resetAgent}
+            deleteAgent={deleteAgent}
+            archiveAgent={archiveAgent}
+            onRestored={onRestored}
+          />
         </div>
       )}
 
@@ -880,13 +774,25 @@ export function SettingsPanel({
                                 name="settings-access"
                                 value={value}
                                 checked={permissionMode === value}
-                                onChange={() => setPermissionMode(value)}
+                                onChange={() => {
+                                  setPermissionMode(value);
+                                  setConfirmedUnrestricted(false);
+                                }}
                               />
                             </div>
                           </label>
                         ))}
                       </SettingsCard>
                     </div>
+                    {permissionMode === 'unrestricted' &&
+                      (savedMode === 'unrestricted' ? (
+                        <UnrestrictedNotice active />
+                      ) : (
+                        <UnrestrictedNotice
+                          confirmed={confirmedUnrestricted}
+                          onConfirm={setConfirmedUnrestricted}
+                        />
+                      ))}
                     {permissionMode === 'full_access' && (
                       <p className="sk-note">
                         Programs can read and change files outside the
@@ -1095,7 +1001,12 @@ export function SettingsPanel({
           onClick={save}
           aria-describedby={saveError ? 'settings-save-error' : undefined}
           disabled={
-            saving || resetting || !dirty || !resolvedModel || !name.trim()
+            saving ||
+            resetting ||
+            needsConfirmation ||
+            !dirty ||
+            !resolvedModel ||
+            !name.trim()
           }
           className={`${primaryBtnCls} settings-save-button`}
           // Nothing to save: the model page leaves the button out.

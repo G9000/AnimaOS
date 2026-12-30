@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openConsole, send, about } from './fixtures/journeys';
+import { queuedRun } from './fixtures/state';
 
 test('accepted run streams UTF-16 deltas, tools and one persisted reply', async ({
   page,
@@ -79,6 +80,62 @@ test('accepted run streams UTF-16 deltas, tools and one persisted reply', async 
   await expect(step).toHaveAccessibleName(/Read file.*done/);
   await step.click();
   await expect(page.getByText('read complete', { exact: true })).toBeVisible();
+  expect(
+    fixture.calls.filter(
+      (c) => c.method === 'POST' && c.path.endsWith('/runs'),
+    ),
+  ).toHaveLength(1);
+  fixture.assertClean();
+});
+
+test('a cancelled Steer can be dismissed by keyboard on a narrow screen without a second send', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'anima.appearance',
+      JSON.stringify({ showWork: true }),
+    );
+  });
+  const fixture = await openConsole(page);
+  const run = await send(page, fixture);
+  const waiting = {
+    ...queuedRun(
+      run.sessionId,
+      { text: 'Also Sunday', attachmentIds: [], skill: null },
+      'waiting',
+    ),
+    id: 'waiting',
+  };
+  fixture.state.runs.push(waiting);
+  await fixture.emit({ type: 'run.queued', ...about(waiting), run: waiting });
+  const draft = page.getByPlaceholder('Message Anima…');
+  await draft.fill('Keep this draft');
+  let moves = 0;
+  const savedText = 'Check Sunday afternoon ' + 'x'.repeat(200);
+  await page.route('**/queue/waiting/steer', async (route) => {
+    moves++;
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({ targetRunId: run.id });
+    waiting.status = 'cancelled';
+    waiting.input.text = savedText;
+    await route.fulfill({ json: { run: waiting } });
+  });
+  await page.getByRole('button', { name: 'Steer', exact: true }).click();
+  const notice = page.getByRole('status').filter({ hasText: savedText });
+  const resend = notice.getByRole('button', { name: 'Send again' });
+  await expect(resend).toBeInViewport();
+  expect(
+    await notice.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
+  await resend.focus();
+  await page.keyboard.press('Tab');
+  await expect(notice.getByRole('button', { name: 'Dismiss' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(notice).toHaveCount(0);
+  await expect(draft).toHaveValue('Keep this draft');
+  expect(moves).toBe(1);
   expect(
     fixture.calls.filter(
       (c) => c.method === 'POST' && c.path.endsWith('/runs'),

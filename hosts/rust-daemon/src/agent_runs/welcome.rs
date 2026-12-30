@@ -134,6 +134,11 @@ impl AgentRunCoordinator {
             if !active.is_empty() {
                 return Ok(Welcome::Done);
             }
+            if guard.is_agent_paused(agent_id) {
+                return Err(ApiError::conflict(
+                    "Restore this agent or finish its reset before starting a chat",
+                ));
+            }
             if self.is_being_deleted(agent_id) {
                 return Err(ApiError::conflict(super::AGENT_BEING_DELETED));
             }

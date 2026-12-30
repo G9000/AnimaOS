@@ -18,7 +18,7 @@ This page is the practical agent loop: create an agent, run work through it, ins
     Read the updated snapshot, token usage, and recent memories.
   </Card>
   <Card title="Change or retire">
-    `update()` patches the model, prompt and tools; `remove()` deletes the agent.
+    Use `update()`, reversible archive, a reviewed reset or permanent deletion.
   </Card>
 </CardGrid>
 
@@ -63,18 +63,59 @@ console.log(snapshot.state.status, recent.length);
 
 Use `listSummaries()` when you only need state and counts for many agents.
 
-## Update and Remove
+## Update an agent
 
 ```typescript
 await client.agents.update(researcher.state.id, {
   system: 'You are a concise research assistant. Cite sources.',
   tools: ['memory_search', 'web_fetch'],
 });
-
-await client.agents.remove(researcher.state.id);
 ```
 
-`update()` returns the updated snapshot. `remove()` resolves with no value and fails with `409` while one of the agent's runs is running; messages still waiting to start are cancelled.
+## Archive, reset or delete
+
+In the web console, open **Settings → You and [agent name] → Manage agent**. These actions require the local owner. Finish or cancel active work first.
+
+| Action | Result |
+| --- | --- |
+| Archive | Hides the companion and its helpers and pauses their work. Chats, memory and permissions stay in place. |
+| Reset | Clears the selected companion’s private memories, including room-specific records and core notes. Updates generated memory files, restores Balanced for personal instructions and opens a fresh main chat. Earlier chats, helpers, permissions, shared memories and project files remain. |
+| Delete | Permanently removes the agent, its helpers, their chats, private memories, local automations and grants. Queued turns are cancelled. Generated memory files are cleared. Shared memories, project files, personal instruction files and usage totals remain. |
+
+These operations cannot retract earlier exports, backups or copies already sent to an external service. Reset requires durable storage and a personal identity. If several agents read the same workspace `SOUL.md`, give this agent its own profile before resetting it.
+
+### Archive and restore
+
+```typescript
+const id = researcher.state.id;
+await client.agents.setArchived(id, true);
+const archived = await client.agents.listArchived();
+```
+
+To restore the companion, call `client.agents.setArchived(id, false)` or choose **Restore** under **Archived agents**. The same controls appear on the setup screen when there are no active agents.
+
+### Preview and resume a reset
+
+```typescript
+const preview = await client.agents.lifecycle(id);
+console.log(preview.resetMemories, preview.chats, preview.resetStage, preview.resetBlocked);
+```
+
+After the owner confirms the preview, submit its token and personality revision together.
+
+```typescript
+const { resetToken, personalityRevision } = preview;
+if (resetToken && personalityRevision) {
+  const receipt = await client.agents.reset(id, { resetToken, personalityRevision });
+  console.log(receipt.mainSessionId);
+}
+```
+
+A stale preview returns HTTP 409. Read the preview again before asking for confirmation. If the response is lost, retry the same request to recover the same chat. After an interruption, `resetStage` identifies the remaining work. A resumed reset only clears approved records, so new memories survive.
+
+### Permanent deletion
+
+After confirmation, call `await client.agents.remove(id)`. A busy agent returns HTTP 409. If local cleanup was interrupted, `listArchived()` includes the removed ID with `pendingErasure: true`. Choose **Resume cleanup** or retry `remove(id)` for that ID. A pending deletion cannot be restored.
 
 ## Safe Retry Keys
 

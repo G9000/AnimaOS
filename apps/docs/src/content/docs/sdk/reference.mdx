@@ -150,7 +150,7 @@ Exports: `DEFAULT_APPROVAL_POLICY`, `POLICY_CLASSES`, `MAX_APPROVAL_NOTE_CHARS` 
 
 | Client        | Methods                                                                                 |
 | ------------- | --------------------------------------------------------------------------------------- |
-| `automations` | `list`, `create`, `createHeartbeat`, `update`, `remove`, `runNow`, `history`, `preview` |
+| `automations` | `list`, `create`, `createHeartbeat`, `update`, `remove`, `runNow`, `complete`, `snooze`, `resend`, `history`, `preview`, `emitEvent` |
 | `goals`       | `list`, `create`, `setStatus`, `jobs`                                                   |
 
 Exports: `MAX_AUTOMATIONS_PER_AGENT` (20), `MAX_AUTOMATION_HISTORY` (50), `MAX_AUTOMATION_NAME_CHARS` (80), `AUTOMATION_PREVIEW_RUNS` (3).
@@ -207,7 +207,8 @@ See [Connectors](/sdk/connectors/). Owner routes.
 
 | Client          | Methods                                                                                                                                 | Notes                                                                           |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `voice`         | `capabilities`, `transcribe`, `cancel`                                                                                                  | Opt-in transcription (`ANIMAOS_STT_ENABLED`)                                    |
+| `voice`         | `whisperStatus`, `installWhisper`, `checkLocal`, `previewCapabilities`, `previewLocal`, `cancelPreview`                                         | [Local Whisper setup and preview](/sdk/workspace/#voice-and-speech)              |
+| `voice`         | `capabilities`, `dictate`, `transcribe`, `cancel`                                                                                       | Owner-requested dictation and WAV attachment transcription                       |
 | `speech`        | `mingStatus`, `installMing`, `previewMing`, `cancelMingPreview`, `generateMing`                                                         | [Local Ming 3.0](/sdk/workspace/#voice-and-speech)                              |
 | `speech`        | `kokoroStatus`, `installKokoro`, `previewKokoro`, `cancelKokoroPreview`, `generateKokoro`                                               | [Local Kokoro](/sdk/workspace/#voice-and-speech)                                |
 | `speech`        | `warmMing`, `talk`                                                                                                                      | [Stream the opening of a saved reply](/sdk/workspace/#talk)                     |

@@ -449,8 +449,7 @@ pub(crate) struct SkillDraft {
     pub(crate) status: DraftStatus,
     #[serde(default)]
     pub(crate) decided_at_ms: Option<u64>,
-    /// Who decided it when it was not the owner: `autonomy:free` for a
-    /// proposal approved automatically because its agent runs in Free.
+    /// Automatic proposals record the active permission mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) decided_by: Option<String>,
 }

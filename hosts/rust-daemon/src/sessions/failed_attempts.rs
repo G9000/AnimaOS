@@ -18,6 +18,7 @@ fn plain_owner_run(run: &RunRecord) -> bool {
         && run.recovery_of.is_none()
         && run.stop.is_none()
         && run.outcome.is_none()
+        && !run.plan
         && run.archived_scope.is_none()
         && input.archived_selection.is_none()
         && input.attachment_ids.is_empty()

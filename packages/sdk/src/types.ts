@@ -81,11 +81,14 @@ export interface AgentSettings {
   [key: string]: unknown;
 }
 
-export type PermissionMode = 'read_only' | 'operate' | 'full_access' | 'custom';
+export type PermissionMode =
+  'read_only' | 'operate' | 'full_access' | 'custom' | 'unrestricted';
 
 export interface AgentPermissions {
   /** Named modes select both tools and approval rules in one operation. */
   permissionMode?: PermissionMode;
+  /** Required only when the local owner explicitly selects Unrestricted. */
+  confirmUnrestricted?: boolean;
   /** Only valid with Custom. Omit on update to preserve existing rules. */
   permissionPolicy?: ApprovalPolicy;
 }

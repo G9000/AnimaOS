@@ -134,6 +134,8 @@ pub(crate) struct TelegramOutboundRecord {
     pub(crate) assistant_message_id: String,
     pub(crate) text: String,
     pub(crate) created_at_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) attempted_at_ms: Option<u64>,
     #[serde(default)]
     pub(crate) delivered_at_ms: Option<u64>,
     #[serde(default)]
@@ -149,6 +151,8 @@ pub(crate) struct TelegramOutboundRecord {
 #[serde(rename_all = "camelCase")]
 pub(crate) enum OutboundDeliveryState {
     Pending,
+    Sending,
+    Unconfirmed,
     Delivered,
     Failed,
     /// A reply committed before its run was stopped (spec §4.6): never sent
@@ -157,9 +161,9 @@ pub(crate) enum OutboundDeliveryState {
 }
 
 impl OutboundDeliveryState {
-    /// Nothing is left to deliver: delivered or suppressed.
+    /// No automatic work remains. Uncertain sends need a new owner decision.
     pub(crate) const fn is_settled(&self) -> bool {
-        matches!(self, Self::Delivered | Self::Suppressed)
+        matches!(self, Self::Delivered | Self::Suppressed | Self::Unconfirmed)
     }
 
     /// Still waiting to be sent.

@@ -1462,7 +1462,7 @@ export function Composer({
               label: 'Plan first',
               detail: mode.canPlan
                 ? `See the steps before ${agentName} starts`
-                : 'Needs permission to edit files',
+                : 'Plan proposals are unavailable in this chat',
               disabled: !mode.canPlan || blocked,
               onSelect: () => {
                 mode.onChange(true);

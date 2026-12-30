@@ -126,6 +126,16 @@ impl<'a> MemoryMutation<'a> {
         self.finish_persist_with_owner(result, config.and_then(MemoryStoreConfig::owner).cloned())
     }
 
+    /// Lifecycle confirmation authorizes local erasure only. Never enqueue remote
+    /// writes or transmit the old contents to a configured memory provider.
+    pub(crate) async fn persist_local_erasure(
+        &mut self,
+        config: Option<&MemoryStoreConfig>,
+    ) -> io::Result<()> {
+        let result = save_memory_manager(config, self.manager).await;
+        self.settle(result)
+    }
+
     #[cfg(test)]
     fn finish_persist(&mut self, result: io::Result<()>) -> io::Result<()> {
         self.finish_persist_with_owner(result, None)
@@ -149,6 +159,10 @@ impl<'a> MemoryMutation<'a> {
                 );
             }
         }
+        self.settle(result)
+    }
+
+    fn settle(&mut self, result: io::Result<()>) -> io::Result<()> {
         if result.is_ok()
             || result.as_ref().err().is_some_and(|error| {
                 error

@@ -163,3 +163,41 @@ async fn reconnecting_the_same_active_account_refuses_the_old_draft_reference() 
     assert!(f.execute(draft("rotated", &source)).await.error.is_some());
     assert!(f.coordinator.state.read().await.mail_drafts.is_empty());
 }
+
+#[tokio::test]
+async fn unrestricted_mail_tool_stops_at_a_draft_until_a_separate_action_is_requested() {
+    use crate::permissions::PermissionMode;
+    let mut fixture = mail_fixture().await;
+    let id = &fixture.run.agent_id;
+    {
+        let mut state = fixture.coordinator.state.write().await;
+        let mut config = state.agents[id].config().clone();
+        PermissionMode::Unrestricted.store(&mut config);
+        state.restore_agent_config(id, config);
+        PermissionMode::Unrestricted.apply(&mut state, id, None, false);
+        assert!(crate::permissions::permits_autonomous_account_action(
+            &state,
+            &fixture.run,
+            "mail_create_draft"
+        ));
+        assert!(!crate::permissions::permits_autonomous_account_action(
+            &state,
+            &fixture.run,
+            "calendar_delete_event"
+        ));
+    }
+    fixture.context = fixture.context.with_standing_owner_turn(true);
+    let result = fixture.execute(plain_draft("requested-draft")).await;
+    assert_eq!(result.status, TaskStatus::Success, "{:?}", result.error);
+    let text = result.data.unwrap().text;
+    assert!(text.contains("No email was sent") && text.contains("apply_account_change"));
+    let state = fixture.coordinator.state.read().await;
+    let saved = state.mail_drafts.values().next().unwrap();
+    assert_eq!(saved.state, DraftState::Pending);
+    assert_eq!(saved.to, ["vendor@example.test"]);
+    assert!(state.approvals.pending().is_empty());
+    assert!(!serde_json::to_value(saved)
+        .unwrap()
+        .to_string()
+        .contains(&fixture.run.run_id));
+}

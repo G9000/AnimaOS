@@ -143,6 +143,12 @@ pub(crate) struct RunResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<serde_json::Value>)]
     pub(crate) outcome: Option<anima_core::outcomes::RunOutcome>,
+    /// The owner chose Plan for this input. Omitted for Do.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) plan: bool,
+    /// The active run this queue entry joined. It cannot be submitted again by steering.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) steered_into: Option<String>,
     pub(crate) id: String,
     pub(crate) agent_id: String,
     pub(crate) session_id: String,
@@ -192,6 +198,8 @@ impl From<&RunRecord> for RunResponse {
     fn from(record: &RunRecord) -> Self {
         Self {
             outcome: record.outcome.clone(),
+            plan: record.plan,
+            steered_into: record.steered_into.clone(),
             id: record.id.clone(),
             agent_id: record.agent_id.clone(),
             session_id: record.session_id.clone(),

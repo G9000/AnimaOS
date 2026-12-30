@@ -67,6 +67,7 @@ impl ApprovalDecisionKind {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ResolvedBy {
     Owner,
+    Unrestricted,
     Timeout,
     Stop,
     Restart,
@@ -76,6 +77,7 @@ impl ResolvedBy {
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Owner => "owner",
+            Self::Unrestricted => "unrestricted",
             Self::Timeout => "timeout",
             Self::Stop => "stop",
             Self::Restart => "restart",
@@ -301,6 +303,14 @@ impl ApprovalRegistry {
 
     pub(crate) fn forget_run_authority(&mut self, run_id: &str) {
         self.run_authority.remove(run_id);
+    }
+
+    pub(crate) fn erase_agent(&mut self, agent_id: &str) {
+        self.revoke_run_approvals(agent_id);
+        self.policies.remove(agent_id);
+        self.rules.retain(|_, rule| rule.agent_id != agent_id);
+        self.approvals
+            .retain(|_, request| request.agent_id != agent_id);
     }
 
     pub(crate) fn revoke_run_approvals(&mut self, agent_id: &str) {
@@ -805,6 +815,24 @@ mod tests {
         assert_eq!(registry.policy("agent-1"), strict);
         registry.restore_policy("agent-1", None);
         assert_eq!(registry.policy("agent-1"), ApprovalPolicy::default());
+    }
+
+    #[test]
+    fn agent_erasure_revokes_only_its_approvals_rules_and_policy() {
+        let mut registry = ApprovalRegistry::default();
+        let trusted = ApprovalPolicy::default().with(RiskClass::Exec, PolicyAction::Allow);
+        for id in ["selected", "other"] {
+            registry.set_policy(id, trusted);
+            registry.add_rule(rule(id, id, 1)).unwrap();
+            registry.insert(request(id, id, "chat:main", &format!("run-{id}"), 1));
+        }
+        registry.erase_agent("selected");
+        assert_eq!(registry.policy("selected"), ApprovalPolicy::default());
+        assert!(registry.rules_for("selected").is_empty());
+        assert!(registry.get("selected").is_none());
+        assert_eq!(registry.policy("other"), trusted);
+        assert_eq!(registry.rules_for("other").len(), 1);
+        assert!(registry.get("other").is_some());
     }
 
     #[test]

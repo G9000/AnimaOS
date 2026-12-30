@@ -36,7 +36,7 @@ The callback base is `ANIMA_PUBLIC_BASE_URL` when set (a canonical HTTPS origin;
 
 OAuth application credentials and account tokens are stored in the operating system credential vault. Secrets and tokens are never returned by the daemon; the UI receives only redacted configuration status. To replace or remove a Google configuration, first disconnect every dependent Gmail, Google Calendar and Drive account. To replace or remove a Microsoft configuration, first disconnect every dependent Outlook account.
 
-Gmail and Outlook expose recent inbox messages and local plain-text drafts. Drafts remain in animaOS until the owner reviews the saved recipients, subject and body and selects **Send**. Agents can read and create drafts; they cannot call the approval operation. An uncertain send is marked **unknown** and is not automatically retried. Check Sent mail before composing a replacement.
+Gmail and Outlook expose recent inbox messages and local plain-text drafts. By default the owner reviews the saved recipients, subject and body and selects **Send**. The SDK draft API always creates a local draft. A direct owner chat in [Unrestricted mode](/sdk/approvals/#agent-permissions) has a separate native `apply_account_change` action for a mail draft or calendar proposal created in that run. The daemon binds it to the original account and exact change ID. Older drafts, SDK-created drafts and drafts linked to selected evidence remain owner-reviewed. An uncertain send is marked **unknown** and is not automatically retried. Check Sent mail before composing a replacement.
 
 ## Search connected accounts
 
@@ -148,7 +148,7 @@ const connector = await client.connectors.createDiscordConnector(agentId, {
 await client.connectors.activateDiscordConnector(agentId, connector.id);
 ```
 
-Other methods: `discordConnectors`, `replaceDiscordCredential`, `setDiscordEnabled`, `restartDiscordConnector`, `retryDiscordDelivery`, `suppressDiscordUnknownDelivery` and `deleteDiscordConnector`. `privateChannelConfirmed` is your confirmation that the channel is private, not something Discord verifies. `retryDiscordDelivery` retries only pending or failed output; uncertain sends are never resent, and `suppressDiscordUnknownDelivery` should be called only after the owner checks Discord. Each Discord channel keeps its own conversation thread.
+Other methods: `discordConnectors`, `replaceDiscordCredential`, `setDiscordEnabled`, `restartDiscordConnector`, `retryDiscordDelivery`, `suppressDiscordUnknownDelivery` and `deleteDiscordConnector`. `privateChannelConfirmed` is your confirmation that the channel is private, not something Discord verifies. `retryDiscordDelivery` retries only pending or failed output. Check Discord before calling `suppressDiscordUnknownDelivery`. For an uncertain automation report, the owner can [review an individual send](/sdk/automations/#read-the-receipt-before-retrying) and explicitly accept the risk of a duplicate. Each Discord channel keeps its own conversation thread.
 
 ## Telegram
 

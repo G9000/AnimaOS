@@ -3,6 +3,7 @@ import {
   DaemonHttpError,
   type Automation,
   type AutomationInput,
+  type AutomationResend,
   type AutomationPatch,
 } from '@animaos/sdk';
 
@@ -44,6 +45,10 @@ export interface AutomationsView {
   complete: (automation: Automation) => Promise<boolean>;
   /** Snoozes a fired one-time reminder; refusals reject as `complete`'s. */
   snooze: (automation: Automation, minutes: number) => Promise<boolean>;
+  resend?: (
+    automation: Automation,
+    input: AutomationResend,
+  ) => Promise<boolean>;
 }
 
 function message(error: unknown): string {
@@ -180,6 +185,11 @@ export function useAutomations({
       act((id) => daemon.completeAutomation(id, automation.id), true),
     [act],
   );
+  const resend = useCallback(
+    (automation: Automation, input: AutomationResend) =>
+      act((id) => daemon.resendAutomation(id, automation.id, input), true),
+    [act],
+  );
   const snooze = useCallback(
     (automation: Automation, minutes: number) =>
       act((id) => daemon.snoozeAutomation(id, automation.id, minutes), true),
@@ -200,6 +210,7 @@ export function useAutomations({
     undo,
     runNow,
     complete,
+    resend,
     snooze,
   };
 }

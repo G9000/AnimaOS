@@ -4,6 +4,8 @@ import { StatusTooOldError } from '@animaos/sdk';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { COMPANION_UNREACHABLE } from '../lib/approvals';
+import { OwnerApiKeyGate } from '../components/OwnerApiKeyGate';
+import { clearOwnerApiKey, ownerApiKeyHeaders, setOwnerApiKey } from '../lib/owner-api-key';
 import { daemon, systemApi } from '../lib/daemon-api';
 import { HEALTH_LOADING, HEALTH_TOO_OLD } from '../lib/status';
 import type { AgentDetail } from '../lib/types';
@@ -68,7 +70,39 @@ beforeEach(() => {
     version: '0.3.0',
   });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  localStorage.clear();
+  clearOwnerApiKey();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it('forgets only this console after a successful owner-authorized sign-out', async () => {
+  const user = userEvent.setup();
+  localStorage.setItem('anima.consoleSession', 'browser-half');
+  localStorage.setItem('other', 'keep');
+  setOwnerApiKey('key');
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetch);
+  render(<OwnerApiKeyGate>{page()}</OwnerApiKeyGate>);
+  const button = await screen.findByRole('button', { name: 'Forget this browser' });
+  expect(button).toHaveAttribute('data-agent-confirm');
+  button.focus();
+  await user.keyboard('{Enter}');
+  expect(await screen.findByText(/Could not sign out/)).toBeVisible();
+  expect(localStorage.getItem('anima.consoleSession')).toBe('browser-half');
+  expect(fetch.mock.calls[1][0]).toBe('/api/system/session');
+  expect(fetch.mock.calls[1][1]).toMatchObject({ method: 'DELETE', credentials: 'same-origin' });
+  expect(fetch.mock.calls[1][1].headers.get('x-anima-console-session')).toBe('browser-half');
+  expect(fetch.mock.calls[1][1].headers.get('x-api-key')).toBe('key');
+  await user.click(button);
+  expect(await screen.findByText(/this tab will connect automatically/i)).toBeVisible();
+  expect(localStorage.getItem('anima.consoleSession')).toBeNull();
+  expect(localStorage.getItem('other')).toBe('keep');
+  expect(ownerApiKeyHeaders()).toEqual({});
+});
 
 it('labels an agent without reported token counts', async () => {
   render(

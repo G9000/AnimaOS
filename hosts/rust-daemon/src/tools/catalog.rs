@@ -147,6 +147,7 @@ pub(crate) struct RunToolCatalog {
     native_configured: fn(&DaemonState, &str, &str) -> bool,
     owner_route: Option<routing::OwnerRoute>,
     hydrated: Mutex<VecDeque<String>>,
+    plan: crate::approvals::plan::PlanReview,
     final_reply: Arc<OnceLock<&'static str>>,
     discovery_enabled: bool,
     delegated_parent: Option<String>,
@@ -201,6 +202,7 @@ impl RunToolCatalog {
                             | "change_look"
                             | "set_agent_talk"
                             | "manage_mcp"
+                            | super::account_action::NAME
                             | "manage_skill_runtime"
                             | "inspect_skill_source"
                             | "import_skill"
@@ -262,6 +264,7 @@ impl RunToolCatalog {
             native_configured: crate::agent_runs::tool_scope::readiness::candidate_configured,
             owner_route: None,
             hydrated: Mutex::new(VecDeque::new()),
+            plan: Default::default(),
             final_reply: Arc::default(),
             discovery_enabled: crate::agent_runs::tool_scope::discovery_configured(original),
             delegated_parent: None,
@@ -276,6 +279,11 @@ impl RunToolCatalog {
         configured: fn(&DaemonState, &str, &str) -> bool,
     ) -> Self {
         self.native_configured = configured;
+        self
+    }
+
+    pub(crate) fn with_plan_review(mut self, plan: crate::approvals::plan::PlanReview) -> Self {
+        self.plan = plan;
         self
     }
 
@@ -497,6 +505,9 @@ impl RunToolCatalog {
     }
 
     fn candidate_current(&self, state: &DaemonState, name: &str) -> bool {
+        if !self.plan.permits(name) {
+            return false;
+        }
         if super::is_browser_tool(name)
             && state
                 .browser_service
@@ -592,6 +603,7 @@ impl RunToolCatalog {
     }
 
     pub(super) fn inherit_hydration(&mut self, previous: &Self) {
+        self.plan.clone_from(&previous.plan);
         self.final_reply.clone_from(&previous.final_reply);
         self.owner_route.clone_from(&previous.owner_route);
         let names = previous
@@ -822,10 +834,14 @@ impl RunToolCatalog {
             "change_look",
             "set_agent_talk",
             "manage_mcp",
+            super::account_action::NAME,
         ] {
             if self.entry_current(guard, name).is_ok() {
                 names.insert(name.into());
             }
+        }
+        if self.plan.waiting() {
+            names.insert(crate::tools::PLAN_TOOL.into());
         }
         names.retain(|name| {
             if matches!(name.as_str(), SEARCH | DESCRIBE) {

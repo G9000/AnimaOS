@@ -9,12 +9,17 @@ import {
   createDaemonClient,
   type ActiveHours,
   type AgentPermissions,
+  type AgentResetRequest,
+  type WorkspaceInspectAgentPreview,
+  type WorkspaceResumeRequest,
   type PermissionMode,
   type ApprovalDecisionInput,
   type ApprovalListOptions,
   type ApprovalPolicy,
   type ApprovalRuleInput,
   type AutomationInput,
+  type AutomationResend,
+  type AutomationTarget,
   type AutomationPatch,
   type AutomationTrigger,
   type HeartbeatInput,
@@ -327,8 +332,7 @@ export interface ConnectorMessage {
 }
 
 export type ScheduleTrigger = AutomationTrigger;
-export type ScheduleTarget =
-  { type: 'workspace' } | { type: 'connector'; connectorId: string };
+export type ScheduleTarget = AutomationTarget;
 export interface ScheduleOutcome {
   status: 'silent' | 'spoke' | 'error' | 'stopped';
   occurredAtMs: number;
@@ -402,7 +406,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** How much an agent asks before it acts (spec 2026-10-19). `custom`
  *  is never sent: it shows when the class policy matches neither preset. */
-export type AutonomyMode = 'free' | 'strict' | 'custom';
+export type AutonomyMode = 'free' | 'strict' | 'custom' | 'unrestricted';
 
 /** The most deny patterns, and the longest one, the daemon keeps. */
 export const MAX_DENY_PATTERNS = 50;
@@ -422,7 +426,7 @@ export interface AgentAutonomy {
 }
 
 export interface AutonomyPatch {
-  mode?: Exclude<AutonomyMode, 'custom'>;
+  mode?: Exclude<AutonomyMode, 'custom' | 'unrestricted'>;
   smartCheck?: boolean;
   denyPatterns?: string[];
   smartPolicy?: string;
@@ -477,15 +481,11 @@ export interface BootstrapWorkspaceInput extends WorkspaceBootstrapRequest {
   agent: WorkspaceBootstrapRequest['agent'] & { bio: string };
 }
 
-export interface WorkspaceInspectAgentPreview {
-  name: string;
-  bio?: string;
-  provider: string;
-  model: string;
-}
+export type { WorkspaceInspectAgentPreview };
 
 export interface WorkspaceInspectFound {
   found: true;
+  reviewRevision: string;
   companyName: string;
   /** Omitted when the yaml lacks a mission (description fallback may be blank). */
   mission?: string;
@@ -724,6 +724,13 @@ export const daemon = {
     sessionId: string,
     input: SessionReviseInput,
   ) => setupClient.sessions.revise(agentId, sessionId, input),
+  steerQueuedRun: (
+    agentId: string,
+    sessionId: string,
+    runId: string,
+    targetRunId: string,
+  ) =>
+    setupClient.sessions.steerQueuedRun(agentId, sessionId, runId, targetRunId),
   updateQueuedRun: (
     agentId: string,
     sessionId: string,
@@ -895,6 +902,8 @@ export const daemon = {
   /** Re-arms a fired one-time reminder `minutes` from now. */
   snoozeAutomation: (agentId: string, id: string, minutes: number) =>
     setupClient.automations.snooze(agentId, id, minutes),
+  resendAutomation: (agentId: string, id: string, input: AutomationResend) =>
+    setupClient.automations.resend(agentId, id, input),
   automationHistory: (
     agentId: string,
     id: string,
@@ -1014,8 +1023,17 @@ export const daemon = {
       body: JSON.stringify(input),
     }),
 
+  archivedAgents: () => setupClient.agents.listArchived(),
+  agentLifecycle: (id: string) => setupClient.agents.lifecycle(id),
+  setAgentArchived: (id: string, archived: boolean) =>
+    setupClient.agents.setArchived(id, archived),
+  resetAgent: (id: string, input: AgentResetRequest) =>
+    setupClient.agents.reset(id, input),
+
   deleteAgent: (id: string) =>
-    request<{ deleted: boolean }>(`/agents/${id}`, { method: 'DELETE' }),
+    request<{ deleted: boolean }>(`/agents/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 
   /**
    * Partial config update; the conversation is kept. Empty string for
@@ -1212,7 +1230,15 @@ export const daemon = {
     if (!response.found) return { found: false };
     if (
       response.companyName === undefined ||
+      !response.reviewRevision ||
       !response.agents?.length ||
+      response.agents.some(
+        (agent) =>
+          !Array.isArray(agent.tools) ||
+          !Array.isArray(agent.deniedActions) ||
+          typeof agent.readOnly !== 'boolean' ||
+          typeof agent.alreadyLocal !== 'boolean',
+      ) ||
       response.providerAvailable === undefined
     )
       throw new Error(
@@ -1222,6 +1248,7 @@ export const daemon = {
       ...response,
       found: true,
       companyName: response.companyName,
+      reviewRevision: response.reviewRevision,
       agents: response.agents,
       providerAvailable: response.providerAvailable,
     };
@@ -1229,8 +1256,11 @@ export const daemon = {
 
   pickWorkspaceFolder: () => setupClient.workspace.pickFolder(),
 
-  resumeWorkspace: (rootPath: string): Promise<WorkspaceResumeResponse> =>
-    setupClient.workspace.resume(rootPath),
+  resumeWorkspace: (
+    rootPath: string,
+    review: Omit<WorkspaceResumeRequest, 'rootPath'>,
+  ): Promise<WorkspaceResumeResponse> =>
+    setupClient.workspace.resume(rootPath, review),
 };
 
 /* ── adapters: daemon wire format → UI view model ── */

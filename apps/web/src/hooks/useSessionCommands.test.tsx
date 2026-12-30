@@ -641,6 +641,9 @@ describe('useSessionCommands', () => {
       'queue',
       undefined,
       { attachmentIds: ['att_2', 'att_1'] },
+      undefined,
+      false,
+      null,
     );
     act(() => {
       expect(result.current.sendAgain({ ...run, sessionId: 'foreign' })).toBe(
@@ -888,44 +891,139 @@ describe('useSessionCommands', () => {
     expect(options.setError).toHaveBeenCalledWith('already finished');
   });
 
-  it('steers a queued message: out of the queue first, then into the reply, draft untouched', async () => {
-    const stop = vi
-      .spyOn(daemon, 'stopRun')
-      .mockResolvedValueOnce(runFixture('run_q', { status: 'cancelled' }))
-      .mockRejectedValueOnce(new Error('already started'));
+  it('moves the original queued message once and leaves the draft untouched', async () => {
+    const stop = vi.spyOn(daemon, 'stopRun');
     const active = runFixture('run_7', {
       sessionId: 'room-7',
       status: 'running',
     });
     const queued = runFixture('run_q', {
       sessionId: 'room-7',
+      status: 'queued',
       input: { text: 'Also Sunday', attachmentIds: [], skill: null },
     });
+    const move = vi
+      .spyOn(daemon, 'steerQueuedRun')
+      .mockResolvedValueOnce({
+        ...queued,
+        status: 'cancelled',
+        steeredInto: active.id,
+      })
+      .mockResolvedValueOnce({ ...queued, status: 'running' })
+      .mockResolvedValueOnce({
+        ...queued,
+        status: 'completed',
+        replyMessageId: 'reply',
+      })
+      .mockRejectedValueOnce(new Error('The reply changed.'));
     const { result, options } = setup({
       activeRun: active,
       draft: 'half typed',
+      refreshMessages: vi.fn(),
     });
 
+    await act(async () => {
+      await Promise.all([
+        result.current.steerQueued(queued),
+        result.current.steerQueued(queued),
+      ]);
+    });
+    expect(move).toHaveBeenCalledExactlyOnceWith(
+      'agent-main',
+      'room-7',
+      'run_q',
+      'run_7',
+    );
+    expect(options.updateChat).toHaveBeenCalledWith(CHAT_KEY, {
+      notice: expect.stringMatching(/Moved/),
+    });
     await act(async () => result.current.steerQueued(queued));
-    expect(stop).toHaveBeenCalledWith('agent-main', 'run_q');
+    expect(options.updateChat).toHaveBeenLastCalledWith(CHAT_KEY, {
+      notice: expect.stringMatching(/already started/),
+    });
+    await act(async () => result.current.steerQueued(queued));
+    expect(options.updateChat).toHaveBeenLastCalledWith(CHAT_KEY, {
+      notice: expect.stringMatching(/already finished/),
+    });
+    expect(options.navigate).toHaveBeenLastCalledWith({
+      kind: 'session',
+      sessionId: 'room-7',
+      messageId: 'reply',
+    });
+    await act(async () => result.current.steerQueued(queued));
+    expect(options.setError).toHaveBeenCalledWith('The reply changed.');
+    expect(options.refreshRuns).toHaveBeenCalledTimes(4);
+    expect(options.refreshMessages).toHaveBeenCalledTimes(3);
+    expect(options.queueSend).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('keeps queued plans separate from active work in both directions', async () => {
+    const move = vi.spyOn(daemon, 'steerQueuedRun');
+    const active = runFixture('active', {
+      sessionId: 'room-7',
+      status: 'running',
+    });
+    const queued = runFixture('queued', {
+      sessionId: 'room-7',
+      status: 'queued',
+    });
+    const { result, options, rerender } = setup({ activeRun: active });
+    await act(async () =>
+      result.current.steerQueued({ ...queued, plan: true }),
+    );
+    rerender({ ...options, activeRun: { ...active, plan: true } });
+    await act(async () => result.current.steerQueued(queued));
+    expect(move).not.toHaveBeenCalled();
+    expect(options.queueSend).not.toHaveBeenCalled();
+  });
+
+  it('keeps a restored retry and a failed plan in their original modes', () => {
+    const { result, options, rerender } = setup({
+      draft: 'Change the file',
+      resend: { text: 'Change the file', idempotencyKey: 'old', plan: true },
+    });
+    act(() => result.current.send());
+    expect(options.queueSend).not.toHaveBeenCalled();
+    expect(options.setError).toHaveBeenCalledWith(
+      expect.stringContaining('Switch back to Plan'),
+    );
+    rerender({ ...options, plan: true });
+    act(() => result.current.send());
     expect(options.queueSend).toHaveBeenCalledWith(
       options.session,
       CHAT_KEY,
-      'Also Sunday',
-      expect.any(String),
-      'steer',
+      'Change the file',
+      'old',
+      'queue',
     );
-    expect(options.updateChat).not.toHaveBeenCalled();
-
-    // A message the queue could not give back is never sent twice.
-    vi.mocked(options.queueSend).mockClear();
-    await act(async () => result.current.steerQueued(queued));
-    expect(options.queueSend).not.toHaveBeenCalled();
-    expect(options.setError).toHaveBeenCalledWith('already started');
+    rerender(options);
+    act(() =>
+      result.current.sendAgain(
+        runFixture('failed', {
+          sessionId: 'room-7',
+          status: 'failed',
+          plan: true,
+          input: { text: 'Plan again', attachmentIds: [], skill: null },
+        }),
+      ),
+    );
+    expect(options.queueSend).toHaveBeenLastCalledWith(
+      options.session,
+      CHAT_KEY,
+      'Plan again',
+      expect.any(String),
+      'queue',
+      undefined,
+      undefined,
+      undefined,
+      true,
+      null,
+    );
   });
 
-  it('sends a run’s message again under a new key, only in its own session', () => {
-    const { result, options } = setup();
+  it('keeps Do on a resend while the next draft is in Plan, only in its own session', () => {
+    const { result, options } = setup({ plan: true });
     act(() =>
       result.current.sendAgain(
         runFixture('run_f', {
@@ -939,6 +1037,12 @@ describe('useSessionCommands', () => {
       CHAT_KEY,
       'Clean the logs',
       expect.any(String),
+      'queue',
+      undefined,
+      undefined,
+      undefined,
+      false,
+      null,
     );
     act(() =>
       result.current.sendAgain(runFixture('run_o', { sessionId: 'chat:b' })),
@@ -1036,6 +1140,10 @@ describe('skill messages', () => {
       expect.any(String),
       'queue',
       'notes',
+      undefined,
+      undefined,
+      false,
+      null,
     );
   });
 });

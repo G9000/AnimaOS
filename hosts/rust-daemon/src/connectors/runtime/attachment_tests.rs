@@ -99,6 +99,7 @@ async fn accepted_owner_attachment_uses_ledger_refs_and_keeps_text_delivery() {
         .runs
         .accept_run(
             AcceptRun {
+                plan: false,
                 outcome: None,
                 agent_id: agent.clone(),
                 session_id: session,

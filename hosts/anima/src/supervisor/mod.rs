@@ -159,6 +159,17 @@ impl Supervisor {
         listener.set_nonblocking(true)?;
         // Only the supervisor holding the port finishes an update.
         let mut update = UpdateStatus::default();
+        #[cfg(windows_installer)]
+        {
+            update::windows::before_start(&paths)?;
+            update.last_error = update::windows::last_failure(&paths);
+            if cfg.updates.check
+                && update::windows::registered()
+                && update::windows::channel(crate::APP_VERSION).is_some()
+            {
+                update.stage = Some("Checking Windows installation".into());
+            }
+        }
         let outcome = if cfg!(feature = "native-install") {
             // A portable installation may have left rollback state in the
             // retained profile. It must never replace a package-owned binary.
@@ -183,7 +194,7 @@ impl Supervisor {
             .filter(|key| !key.is_empty());
         let api = ServerApi::new(port, admin_token.clone(), api_key)?;
         let status: SharedStatus = Arc::new(Mutex::new(SupervisorStatus {
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: crate::APP_VERSION.to_string(),
             state: ServerState::Starting,
             server_url: server_url(port),
             workspace: cfg.workspace.clone(),
@@ -374,7 +385,7 @@ impl Link {
 
     /// Requests `action` the way the control API does, so the same gate
     /// applies; a refusal goes to the log.
-    pub fn request(&self, action: Action) {
+    pub fn request(&self, action: Action, expected_version: Option<String>) {
         let requests = self.requests.clone();
         let log = self.log.clone();
         let status = Arc::clone(&self.status);
@@ -383,6 +394,7 @@ impl Link {
             let request = ActionRequest {
                 action,
                 force: false,
+                expected_version,
                 reply,
             };
             if requests.send(request).await.is_err() {
@@ -825,8 +837,10 @@ impl Lifecycle {
         let ActionRequest {
             action,
             force,
+            expected_version,
             reply,
         } = request;
+        let force = force && !(cfg!(windows_installer) && action == Action::Update);
         // The installed update's server must run (or be rolled back) first:
         // another one would replace the binary a rollback puts back.
         if action == Action::Update
@@ -872,7 +886,7 @@ impl Lifecycle {
                 if self.prepared.is_none() =>
             {
                 let force = matches!(transition, Transition::Shutdown(_));
-                Some(self.prepare_update(phase, force))
+                Some(self.prepare_update(phase, force, expected_version.as_deref()))
             }
             Transition::Drain(action) => Some(self.drain(action)),
             Transition::Shutdown(action) => Some(self.shut_down(action)),
@@ -959,14 +973,13 @@ impl Lifecycle {
             ) => {
                 match reading {
                     Some(reading) => {
-                        if began {
-                            begun = true;
-                        } else if !reading.draining {
-                            // The drain was ended elsewhere: begin it again.
-                            begun = false;
-                        }
+                        begun = reading.draining && (begun || began);
                         in_flight = reading.in_flight;
-                        zeros = if in_flight.total() == 0 { zeros + 1 } else { 0 };
+                        zeros = if begun && in_flight.total() == 0 {
+                            zeros + 1
+                        } else {
+                            0
+                        };
                     }
                     // No answer in time: keep the last count and ask again.
                     None => zeros = 0,
@@ -1113,6 +1126,12 @@ impl Lifecycle {
     }
 
     fn running(&mut self) -> Phase {
+        #[cfg(windows_installer)]
+        if let Err(error) = update::windows::confirm(&self.paths) {
+            self.log.note(&format!(
+                "Could not retire the Windows upgrade backup: {error}"
+            ));
+        }
         if let Some(Handoff { pending, .. }) = self.handoff.take() {
             let mut status = lock(&self.status);
             if status.update.last_error.as_deref() == Some(UNFINISHED_UPDATE) {
@@ -1215,7 +1234,12 @@ impl Lifecycle {
     }
 
     /// Starts getting an update ready, the server staying as it is.
-    fn prepare_update(&mut self, phase: Phase, force: bool) -> Phase {
+    fn prepare_update(
+        &mut self,
+        phase: Phase,
+        force: bool,
+        expected_version: Option<&str>,
+    ) -> Phase {
         let resume = match phase {
             Phase::Running => Resume::Running,
             Phase::Starting { .. } => Resume::Starting,
@@ -1238,6 +1262,7 @@ impl Lifecycle {
             id,
             self.update_events.clone(),
             self.paths.run.clone(),
+            expected_version,
         );
         self.job = Some(UpdateJob { id, task, resume });
         Phase::Preparing { force }
@@ -1260,8 +1285,10 @@ impl Lifecycle {
                 let resume = self.job.take().map_or(Resume::Start, |job| job.resume);
                 Some(match outcome {
                     Ok(prepared) => {
-                        self.log
-                            .note(&format!("v{} is downloaded and verified", prepared.version));
+                        self.log.note(&format!(
+                            "v{} is downloaded and verified",
+                            prepared.version()
+                        ));
                         self.prepared = Some((prepared, resume));
                         self.gate_update(force)
                     }
@@ -1276,7 +1303,7 @@ impl Lifecycle {
         if !self.child.as_ref().is_some_and(ServerChild::is_alive) {
             return self.finish(Action::Update);
         }
-        if force {
+        if force && !cfg!(windows_installer) {
             self.shut_down(Action::Update)
         } else {
             self.drain(Action::Update)
@@ -1288,7 +1315,7 @@ impl Lifecycle {
         let Some((prepared, resume)) = self.prepared.take() else {
             return self.update_failed("No update is available".to_string(), Resume::Start);
         };
-        let to = prepared.version;
+        let to = prepared.version();
         self.log.note(&format!("Installing v{to}"));
         self.set_state(
             ServerState::Updating {
@@ -1296,10 +1323,20 @@ impl Lifecycle {
             },
             Some(Action::Update),
         );
+        let (to, binary) = match prepared {
+            #[cfg(windows_installer)]
+            Prepared::Windows(handoff) => {
+                return match handoff.launch(&self.paths) {
+                    Ok(()) => Phase::Exit,
+                    Err(error) => self.update_failed(error.to_string(), resume),
+                };
+            }
+            Prepared::Portable { version, binary } => (version, binary),
+        };
         let installed = handoff::install(
             &self.paths,
             &self.exe,
-            &prepared.binary,
+            &binary,
             env!("CARGO_PKG_VERSION"),
             &to,
             update::swap,

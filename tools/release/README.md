@@ -89,15 +89,104 @@ the executable being removed. Another installation's entry is preserved. For mac
 or Linux, turn off **Start at login** before removing the app/package, since deleting
 a `.app` or portable AppImage does not run per-user uninstall hooks.
 
-Upgrade native installations with the same package format. `anima update` is
-disabled in `native-install` builds; the signed archive updater below belongs to
-portable builds. Native package installation does not provide automatic rollback;
-preserve personal data when installing a previous compatible version. Windows
+Upgrade native installations with the same package format. Signed Windows x64
+installations can run the full setup wizard through `anima update`. Other native
+packages require manual upgrades. The signed archive updater below belongs to
+portable builds. Back up personal data before a manual upgrade. Windows
 installers refuse version downgrades by default.
 The version guard runs before maintenance or file writes, including silent mode;
 a rejected downgrade exits with code 4. Installer-driven upgrades retain an enabled
 matching login preference and update its executable path if the install directory
 changes, without replacing a different installation's startup registration.
+
+### Windows update builds
+
+The default `package` command creates an unsigned review installer. To verify
+the preview version and UI locally, set the version in the same PowerShell
+session as the build. The example reserves preview zero for local testing.
+
+```powershell
+$env:ANIMA_WINDOWS_VERSION = '0.1.1-preview.0'
+bun run --filter anima package
+bun tools/release/sign-windows.mjs check-build
+```
+
+For a trusted build, use a code-signing certificate with a private key
+available to Windows SDK SignTool in the current user's Personal store.
+Set `ANIMA_WINDOWS_CERT_SHA1` to its 40-hex certificate thumbprint. This selects
+the certificate. SignTool uses SHA-256 for file digests and RFC 3161 timestamps.
+Set `ANIMA_WINDOWS_SIGNTOOL_PATH` to an absolute path if SDK discovery cannot
+find the tool. Set `ANIMA_WINDOWS_TIMESTAMP_URL` to change the timestamp service.
+Keep keys and passwords out of source control, command lines and logs.
+
+```powershell
+bun run --filter anima build-native
+bun tools/release/sign-windows.mjs
+```
+
+Use the same `ANIMA_WINDOWS_VERSION` for both commands. The script signs a copy
+of the app, packages that copy, signs setup, and checks both signatures and
+the signed version metadata. It writes the installer and a SHA-256 file to
+`target/windows-updates/<version>/assets/` and refuses to overwrite existing
+artifacts. Clear the version override before a normal unversioned build.
+
+Install a signed build manually once. The supervisor accepts only a newer package
+from the same channel and the same trusted leaf signing certificate. It checks
+the checksum, Windows trust and signed product, architecture and version fields
+again before setup runs. Plan a manual signed upgrade for certificate rotation.
+Unsigned review builds never receive executable updates.
+
+### Opt-in Windows publishing
+
+`.github/workflows/windows-updates.yml` is separate from the unsigned native
+artifact workflow. Both channels start disabled. Configure only the channels
+you intend to release on the public `G9000/AnimaOS` repository.
+
+| Channel | Repository variable set to `true` | Signing environment | Trigger                                                                          |
+| ------- | --------------------------------- | ------------------- | -------------------------------------------------------------------------------- |
+| Preview | `ANIMA_WINDOWS_PREVIEW_ENABLED`   | `windows-preview`   | Successful CI push for the current `main` commit                                 |
+| Stable  | `ANIMA_WINDOWS_STABLE_ENABLED`    | `windows-stable`    | Manual dispatch on `main` with its exact stable workspace version and passing CI |
+
+Restrict the signing environments to protected `main`. Configure
+`ANIMA_WINDOWS_CERT_SHA1` and optionally `ANIMA_WINDOWS_TIMESTAMP_URL` as
+environment variables. The hosted signing job supports an exportable credential
+through environment secrets `ANIMA_WINDOWS_PFX_BASE64` and
+`ANIMA_WINDOWS_PFX_PASSWORD`. A hardware or cloud provider needs its own
+signing integration in place of the PFX import. Require approval for stable
+signing. Enable a repository variable only after the signing setup is ready.
+
+Preview uses the next patch and the triggering CI run number, for example
+`0.1.1-preview.42` for workspace `0.1.0`. The two rolling tags are
+`windows-preview` and `windows-stable`. Both are GitHub prereleases so the
+portable updater keeps its own latest release. The workflow verifies the
+current commit before signing and publishing. It uploads both files before
+advancing the release title and rejects stale or repeated versions.
+
+### Windows recovery
+
+The supervisor stages setup in the private profile's `run/` folder and waits
+for the owner to approve that version. During the restart an independent
+`anima-update-helper.exe` reserves the control and server ports and takes the
+daemon's profile lock. It saves the three package files, registration details
+and top-level data files in `run/windows-update-backup/` before invoking setup.
+Uploads, workspaces and subdirectories are left in place. Custom profiles,
+external stores and PostgreSQL need a manual upgrade with separate backups.
+
+The replacement must report the expected build and start its server. A clean
+Stop or Quit pauses confirmation until the next successful start. A failed
+start triggers rollback. The failed stores are kept under
+`run/windows-recovered-*/update-data-replaced/`.
+
+If setup or restoration was interrupted, close Anima and any other daemon
+using this profile. Once setup has exited, run the helper from the same account.
+
+```powershell
+& "$HOME\.animaos-swarm\run\anima-update-helper.exe" recover-windows-update
+```
+
+The helper checks the previous signed executable and installation record
+before retrying the restore. If that check fails, preserve the backup and
+inspect the installation and `run/windows-update-error.txt` before retrying.
 
 ### Windows acceptance
 
@@ -159,8 +248,8 @@ The macOS app is uploaded inside a tar archive to retain executable permissions;
 the DMG also preserves its bundle. A downloaded AppImage may need `chmod +x`.
 
 These build artifacts are unsigned. Public macOS distribution needs Developer ID
-signing and notarization; Windows distribution should add trusted Authenticode
-signing. No signing-key setup is performed by this workflow.
+signing and notarization. Use the separate Windows update workflow for trusted
+Authenticode signing. The native artifact workflow never handles signing keys.
 Keep native packaging changes out of cargo-dist's generated `release.yml`; the
 existing archive release pipeline below remains independent.
 

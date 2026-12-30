@@ -23,7 +23,7 @@ import {
 } from '@animaos/sdk';
 
 import { toolNamesForProfile } from './lib/agent-access';
-import { deferred, snapshot } from './test/view-harness';
+import { deferred, lifecyclePreview, snapshot } from './test/view-harness';
 import { communityBundle } from './test/community-bundles';
 import {
   chatCapabilitiesApi,
@@ -91,6 +91,8 @@ beforeEach(() => {
     binding: null,
     connections: [],
   });
+  vi.spyOn(daemon, 'archivedAgents').mockResolvedValue([]);
+  vi.spyOn(daemon, 'agentLifecycle').mockResolvedValue(lifecyclePreview);
   vi.spyOn(daemon, 'agentPersonality').mockResolvedValue({
     source: 'agent_config',
     path: null,
@@ -1039,6 +1041,239 @@ describe('persistent main conversation', () => {
     vi.spyOn(daemon, 'ensureMainSession').mockResolvedValue(main);
     return main;
   }
+
+  it('previews a reset and navigates to exactly the fresh main chat in its receipt', async () => {
+    const user = userEvent.setup();
+    const old = mainFixture();
+    const fresh = sessionFixture('chat:fresh', {
+      agentId: old.agentId,
+      mainChat: true,
+    });
+    const reset = vi
+      .spyOn(daemon, 'resetAgent')
+      .mockImplementation(async (_id, request) => {
+        routes.sessions = [{ ...old, mainChat: false }, fresh];
+        vi.mocked(daemon.ensureMainSession).mockResolvedValue(fresh);
+        return { mainSessionId: fresh.id, resetToken: request.resetToken };
+      });
+    render(<ViewHarness />);
+    await openChat();
+    await openSettings(user);
+    await user.click(screen.getByRole('button', { name: 'Reset…' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await within(dialog).findByText(/clear 3 private memories/i);
+    expect(dialog).toHaveTextContent('Keep 2 chats');
+    expect(reset).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Reset' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/s/chat%3Afresh'));
+    expect(reset).toHaveBeenCalledExactlyOnceWith(old.agentId, {
+      resetToken: 'preview-1',
+      personalityRevision: 'offline-personality',
+    });
+    expect(routes.sessions).toHaveLength(2);
+    expect(daemon.createSession).not.toHaveBeenCalled();
+  });
+
+  it('keeps the confirmation disabled for a shared workspace identity', async () => {
+    const user = userEvent.setup();
+    mainFixture();
+    const reset = vi.spyOn(daemon, 'resetAgent');
+    vi.mocked(daemon.agentLifecycle).mockResolvedValue({
+      privateMemories: 5,
+      resetMemories: 5,
+      chats: 2,
+      helpers: 0,
+      resetStage: null,
+      resetBlocked: 'This profile reads a shared SOUL.md.',
+      resetToken: null,
+      personalityRevision: null,
+    });
+    render(<ViewHarness />);
+    await openChat();
+    await openSettings(user);
+    await user.click(screen.getByRole('button', { name: 'Reset…' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(await within(dialog).findByText(/shared SOUL.md/)).toBeVisible();
+    expect(
+      within(dialog).getByRole('button', { name: 'Reset' }),
+    ).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it('shows resume immediately after an interrupted reset and rechecks the remaining scope', async () => {
+    const user = userEvent.setup();
+    mainFixture();
+    const reset = vi
+      .spyOn(daemon, 'resetAgent')
+      .mockImplementation(async () => {
+        vi.mocked(daemon.agentLifecycle).mockResolvedValue({
+          ...lifecyclePreview,
+          resetMemories: 0,
+          resetStage: 'personality',
+        });
+        throw new Error('The reset was interrupted.');
+      });
+    render(<ViewHarness />);
+    await openChat();
+    await openSettings(user);
+    await user.click(screen.getByRole('button', { name: 'Reset…' }));
+    const first = await screen.findByRole('alertdialog');
+    await within(first).findByText(/clear 3 private memories/i);
+    await user.click(within(first).getByRole('button', { name: 'Reset' }));
+    expect(await screen.findByText('The reset was interrupted.')).toBeVisible();
+    await user.click(
+      await screen.findByRole('button', { name: 'Resume reset…' }),
+    );
+    const review = await screen.findByRole('alertdialog', {
+      name: 'Resume reset for Nova?',
+    });
+    expect(
+      await within(review).findByText(/Private memory cleanup finished/),
+    ).toBeVisible();
+    await user.click(within(review).getByRole('button', { name: 'Cancel' }));
+    expect(reset).toHaveBeenCalledTimes(1);
+  });
+
+  it('resumes only the pending part of a reset after a restart', async () => {
+    const user = userEvent.setup();
+    mainFixture();
+    const reset = vi
+      .spyOn(daemon, 'resetAgent')
+      .mockRejectedValue(new Error('Reset incomplete'));
+    vi.mocked(daemon.agentLifecycle).mockResolvedValue({
+      privateMemories: 1,
+      resetMemories: 0,
+      chats: 2,
+      helpers: 0,
+      resetStage: 'personality',
+      resetBlocked: null,
+      resetToken: 'in-progress',
+      personalityRevision: 'new-revision',
+    });
+    render(<ViewHarness />);
+    await openChat();
+    await openSettings(user);
+    await user.click(
+      await screen.findByRole('button', { name: 'Resume reset…' }),
+    );
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Private memory cleanup finished.');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Resume reset' }),
+    );
+    expect(reset).toHaveBeenCalledExactlyOnceWith('agent-main', {
+      resetToken: 'in-progress',
+      personalityRevision: 'new-revision',
+    });
+    expect(await screen.findByText('Reset incomplete')).toBeVisible();
+  });
+
+  it('archives the final agent, keeps drafts and offers restore from first setup', async () => {
+    const user = userEvent.setup();
+    mainFixture();
+    const steward = snapshot('system', 'Operator', 0);
+    steward.state.config.settings = { additional: { agentKind: 'steward' } };
+    vi.mocked(daemon.listAgents).mockResolvedValue({
+      agents: [steward, snapshot('agent-main', 'Nova', 1)],
+    });
+    const archive = vi
+      .spyOn(daemon, 'setAgentArchived')
+      .mockImplementation(async (id, archived) => {
+        vi.mocked(daemon.listAgents).mockResolvedValue({
+          agents: archived ? [steward] : [steward, snapshot(id, 'Nova', 1)],
+        });
+        vi.mocked(daemon.archivedAgents).mockResolvedValue(
+          archived ? [{ id, name: 'Nova', pendingErasure: false }] : [],
+        );
+        return { archived };
+      });
+    const remove = vi.spyOn(daemon, 'deleteAgent');
+    sessionStorage.setItem(
+      'animaos.draft.agent-main/session:other',
+      'saved draft',
+    );
+    render(<ViewHarness />);
+    await openChat();
+    await openSettings(user);
+    const archiveButton = screen.getByRole('button', { name: 'Archive…' });
+    expect(archiveButton.closest('[data-agent-hidden]')).toBeTruthy();
+    await user.click(archiveButton);
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.closest('[data-agent-hidden]')).toBeTruthy();
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Archive agent' }),
+    );
+    const recovery = await screen.findByRole('region', {
+      name: 'Archived agents',
+    });
+    expect(recovery).toHaveTextContent('Nova');
+    expect(recovery.closest('[data-agent-hidden]')).toBeTruthy();
+    expect(archive).toHaveBeenCalledExactlyOnceWith('agent-main', true);
+    expect(remove).not.toHaveBeenCalled();
+    expect(
+      sessionStorage.getItem('animaos.draft.agent-main/session:other'),
+    ).toBe('saved draft');
+    await user.click(within(recovery).getByRole('button', { name: 'Restore' }));
+    expect(
+      await screen.findByRole('button', { name: 'Nova, menu' }),
+    ).toBeVisible();
+    expect(archive).toHaveBeenLastCalledWith('agent-main', false);
+  });
+
+  it('removes only the deleted agent’s drafts and lets the owner resume incomplete cleanup', async () => {
+    const user = userEvent.setup();
+    mainFixture();
+    const remove = vi
+      .spyOn(daemon, 'deleteAgent')
+      .mockImplementationOnce(async (id) => {
+        vi.mocked(daemon.archivedAgents).mockResolvedValue([
+          { id, name: null, pendingErasure: true },
+        ]);
+        throw Object.assign(new Error('Local cleanup pending'), {
+          status: 503,
+        });
+      })
+      .mockResolvedValue({ deleted: true });
+    sessionStorage.setItem(
+      'animaos.draft.agent-main/session:other',
+      'erase this',
+    );
+    sessionStorage.setItem(
+      'animaos.draft.agent-main/session:other.literal',
+      '1',
+    );
+    sessionStorage.setItem(
+      'animaos.draft.agent-main-2/session:other',
+      'preserve this',
+    );
+    render(<ViewHarness />);
+    await openChat();
+    await openSettings(user);
+    await confirmDelete(user);
+    const recovery = await screen.findByRole('region', {
+      name: 'Archived agents',
+    });
+    expect(
+      within(recovery).queryByRole('button', { name: 'Restore' }),
+    ).toBeNull();
+    expect(
+      sessionStorage.getItem('animaos.draft.agent-main/session:other'),
+    ).toBeNull();
+    expect(
+      sessionStorage.getItem('animaos.draft.agent-main/session:other.literal'),
+    ).toBeNull();
+    expect(
+      sessionStorage.getItem('animaos.draft.agent-main-2/session:other'),
+    ).toBe('preserve this');
+    await user.click(
+      within(recovery).getByRole('button', { name: 'Resume cleanup' }),
+    );
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(
+      screen.queryByText('Local deletion is incomplete.'),
+    ).not.toBeInTheDocument();
+  });
 
   it('does not append saved report cards or dismissed-result controls to chat', async () => {
     mainFixture();
@@ -5068,6 +5303,116 @@ it('stops the reply in progress from the composer', async () => {
 
   await user.click(await screen.findByRole('button', { name: 'Stop' }));
   expect(stopRun).toHaveBeenCalledWith('agent-main', 'run_7');
+});
+
+it('restores a queued Plan after reload with its original request key', async () => {
+  const user = userEvent.setup();
+  sessionStorage.setItem(
+    'animaos.pendingSends',
+    JSON.stringify([
+      {
+        key: 'lost-plan',
+        text: 'Update the report',
+        plan: true,
+        conversation: 'agent-main\u0000session:room-7',
+        createdAtMs: 1,
+      },
+    ]),
+  );
+  const { input } = await openLiveSession();
+  await user.click(
+    await screen.findByRole('button', { name: 'Restore message' }),
+  );
+  expect(input).toHaveValue('Update the report');
+  expect(daemon.startRun).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() =>
+    expect(daemon.startRun).toHaveBeenCalledExactlyOnceWith(
+      'agent-main',
+      'room-7',
+      {
+        text: 'Update the report',
+        plan: true,
+        mode: 'queue',
+        timeZone: expect.any(String),
+      },
+      'lost-plan',
+    ),
+  );
+});
+
+it('moves a queued message into the displayed reply without stopping or resending it', async () => {
+  const user = userEvent.setup();
+  const { stream, input } = await openLiveSession();
+  const run = runningRun();
+  const waiting = runFixture('run_q', {
+    sessionId: run.sessionId,
+    createdAtMs: Date.now(),
+    input: { text: 'Also check Sunday', attachmentIds: [], skill: null },
+  });
+  const stop = vi.spyOn(daemon, 'stopRun');
+  const move = vi.spyOn(daemon, 'steerQueuedRun').mockResolvedValue({
+    ...waiting,
+    status: 'cancelled',
+    steeredInto: run.id,
+  });
+  act(() =>
+    stream.push(snapshotEvent([snapshotRun(run), snapshotRun(waiting)])),
+  );
+  fireEvent.change(input, { target: { value: 'Half typed' } });
+  await user.click(await screen.findByRole('button', { name: 'Steer' }));
+  expect(move).toHaveBeenCalledExactlyOnceWith(
+    'agent-main',
+    'room-7',
+    'run_q',
+    'run_7',
+  );
+  expect(
+    await screen.findByText('Moved this message into the reply in progress.'),
+  ).toBeVisible();
+  expect(stop).not.toHaveBeenCalled();
+  expect(daemon.startRun).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull();
+  expect(input).toHaveValue('Half typed');
+});
+
+it('offers one explicit resend when cancellation wins a queued Steer, preserving the next draft', async () => {
+  const user = userEvent.setup();
+  const { stream, input } = await openLiveSession();
+  const run = runningRun();
+  const waiting = runFixture('run_q', {
+    sessionId: run.sessionId,
+    createdAtMs: Date.now(),
+    input: { text: 'Also check Sunday', attachmentIds: [], skill: null },
+  });
+  vi.spyOn(daemon, 'steerQueuedRun').mockResolvedValue({
+    ...waiting,
+    status: 'cancelled',
+    input: { ...waiting.input, text: 'Check Sunday afternoon' },
+  });
+  act(() =>
+    stream.push(snapshotEvent([snapshotRun(run), snapshotRun(waiting)])),
+  );
+  fireEvent.change(input, { target: { value: 'Keep my draft' } });
+  await user.click(await screen.findByRole('button', { name: 'Steer' }));
+  const retry = await screen.findByRole('button', { name: 'Send again' });
+  expect(screen.getByText('Check Sunday afternoon')).toBeVisible();
+  expect(daemon.startRun).not.toHaveBeenCalled();
+  await user.dblClick(retry);
+  await waitFor(() =>
+    expect(daemon.startRun).toHaveBeenCalledExactlyOnceWith(
+      'agent-main',
+      'room-7',
+      {
+        text: 'Check Sunday afternoon',
+        mode: 'queue',
+        timeZone: expect.any(String),
+      },
+      expect.any(String),
+    ),
+  );
+  expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull();
+  expect(input).toHaveValue('Keep my draft');
 });
 
 it('steers a message into the running reply with Ctrl+Enter', async () => {

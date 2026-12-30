@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { LAUNCH_CODE_SPENT_WARNING } from '../lib/console-session';
+import { LAUNCH_CODE_EXPIRED_WARNING, LAUNCH_CODE_SPENT_WARNING } from '../lib/console-session';
 import { ConsoleSessionNotice } from './ConsoleSessionNotice';
 
 describe('ConsoleSessionNotice', () => {
@@ -20,6 +20,15 @@ describe('ConsoleSessionNotice', () => {
       LAUNCH_CODE_SPENT_WARNING,
     );
     fireEvent.click(screen.getByLabelText('Dismiss'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not ask a verified owner to relaunch after an expired link', async () => {
+    await act(async () => {
+      render(<ConsoleSessionNotice claim={Promise.resolve({
+        kind: 'refused', warning: LAUNCH_CODE_EXPIRED_WARNING,
+      })} />);
+    });
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

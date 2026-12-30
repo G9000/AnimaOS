@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import { Input } from '@ui-sdk/react/input';
-import type { ProviderTestReason } from '@animaos/sdk';
+import {
+  DaemonHttpError,
+  type ProviderTestReason,
+  type WorkspaceImportAccess,
+} from '@animaos/sdk';
 import {
   daemon,
   type DaemonProvider,
@@ -30,6 +34,7 @@ import './companion-onboarding.css';
 
 export interface CompanionSetupProps {
   embedded?: boolean;
+  archivedAgents?: ReactNode;
   onWorkspaceEditingChange?(editing: boolean): void;
   onWorkspaceChanged?(): void | Promise<void>;
   providers: DaemonProvider[] | null;
@@ -52,6 +57,7 @@ const SOURCE_NOTES = {
 
 export function CompanionSetup({
   embedded = false,
+  archivedAgents,
   onWorkspaceEditingChange,
   onWorkspaceChanged,
   providers,
@@ -80,6 +86,8 @@ export function CompanionSetup({
   } | null>(null);
   /** The saved workspace appeared while this one was being created. */
   const [appeared, setAppeared] = useState(false);
+  const [importAccess, setImportAccess] =
+    useState<WorkspaceImportAccess>('ask');
   const [folderEmpty, setFolderEmpty] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [inspecting, setInspecting] = useState(false);
@@ -165,6 +173,11 @@ export function CompanionSetup({
     setInspecting(false);
     rootPathRef.current = path;
     setRootPath(path);
+    setPermissions((current) =>
+      current.confirmUnrestricted
+        ? { ...current, confirmUnrestricted: false }
+        : current,
+    );
     setPreview(null);
     setAppeared(false);
     setFolderEmpty(false);
@@ -183,8 +196,10 @@ export function CompanionSetup({
         rootPathRef.current.trim() !== path
       )
         return null;
-      if (result.found) setPreview({ rootPath: path, workspace: result });
-      else setFolderEmpty(true);
+      if (result.found) {
+        setImportAccess('ask');
+        setPreview({ rootPath: path, workspace: result });
+      } else setFolderEmpty(true);
       return result;
     } catch (caught) {
       if (mounted.current && request === folderRequest.current)
@@ -217,10 +232,31 @@ export function CompanionSetup({
     setResuming(true);
     setError(null);
     try {
-      const result = await daemon.resumeWorkspace(preview.rootPath);
-      if (mounted.current) onCreated(result.agents[0]!);
+      const result = await daemon.resumeWorkspace(preview.rootPath, {
+        access: importAccess,
+        reviewRevision: preview.workspace.reviewRevision,
+      });
+      const skipped = new Set(
+        result.skipped?.map((name) => name.trim().toLowerCase()),
+      );
+      const firstNew = result.agents.find(
+        ({ state }) =>
+          !skipped.size || !skipped.has(state.name.trim().toLowerCase()),
+      );
+      if (!firstNew) {
+        throw new Error(
+          'No new agent was returned. Check the local agent list.',
+        );
+      }
+      if (mounted.current) onCreated(firstNew);
     } catch (caught) {
-      if (mounted.current) setError(errorText(caught));
+      if (!mounted.current) return;
+      if (caught instanceof DaemonHttpError && caught.status === 409) {
+        setPreview(null);
+        setImportAccess('ask');
+        setStep('existing');
+      }
+      setError(errorText(caught));
     } finally {
       if (mounted.current) setResuming(false);
     }
@@ -241,6 +277,8 @@ export function CompanionSetup({
     workspaceReady &&
     !!name.trim() &&
     !!rootPath.trim() &&
+    (permissions.mode !== 'unrestricted' ||
+      !!permissions.confirmUnrestricted) &&
     !browsing &&
     !inspecting &&
     !changingWorkspace;
@@ -316,6 +354,9 @@ export function CompanionSetup({
           mission: workspace?.workspace?.mission,
         }),
         permissionMode: permissions.mode,
+        ...(permissions.mode === 'unrestricted' && {
+          confirmUnrestricted: true,
+        }),
         ...(permissions.mode === 'custom' && {
           tools: permissions.tools,
           permissionPolicy: permissions.policy,
@@ -486,7 +527,7 @@ export function CompanionSetup({
   );
   const resumeButton = primary(
     resuming ? 'Opening…' : 'Resume workspace',
-    true,
+    !!preview?.workspace.agents.some((agent) => !agent.alreadyLocal),
     { onPress: () => void resume() },
   );
 
@@ -501,6 +542,7 @@ export function CompanionSetup({
             I'm at your command
           </h1>
         </div>
+        {archivedAgents}
         <PreviousLocalResult />
         {workspaceProblem}
       </>
@@ -539,7 +581,9 @@ export function CompanionSetup({
             <PhosphorIcon name="folder" size={24} />
             <span>
               <strong id="open-title">Open workspace</strong>
-              <small id="open-hint">Use your saved settings.</small>
+              <small id="open-hint">
+                Review the folder and choose local permissions.
+              </small>
             </span>
             <PhosphorIcon name="right" />
           </Button>
@@ -565,7 +609,9 @@ export function CompanionSetup({
           <ResumeCard
             preview={preview.workspace}
             providerLabel={providerLabel}
-            note="I’ll use the saved setup and show any chats on this device."
+            access={importAccess}
+            onAccessChange={setImportAccess}
+            note="I’ll open the saved setup and show any chats on this device."
           />
         ) : (
           <div role="status">
@@ -624,6 +670,8 @@ export function CompanionSetup({
           <ResumeCard
             preview={preview.workspace}
             providerLabel={providerLabel}
+            access={importAccess}
+            onAccessChange={setImportAccess}
             note="I’ll use the saved setup. No new workspace will be created."
           />
         ) : (

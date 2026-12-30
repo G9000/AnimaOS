@@ -19,11 +19,37 @@ export interface ActiveHours {
   timeZone: string;
 }
 
-/** `workspace`: the companion's main chat. `connector`: also a copy to that
- *  connector (Telegram) or a note in the main chat (Discord). */
+export type AutomationRecipient = { botId: string; chatId: string } & (
+  | { kind: 'private'; allowGroup: false }
+  | {
+      kind: 'group' | 'supergroup' | 'channel' | 'discordChannel';
+      allowGroup: true;
+    }
+);
+
 export type AutomationTarget =
   | { type: 'workspace' }
-  | { type: 'connector'; connectorId: string };
+  | { type: 'connector'; connectorId: string; recipient: AutomationRecipient };
+
+export interface AutomationDelivery {
+  occurrenceId: string;
+  outboundId: string | null;
+  scheduledAtMs: number | null;
+  attemptedAtMs: number | null;
+  completedAtMs: number | null;
+  channel: 'telegram' | 'discord';
+  recipient?: AutomationRecipient;
+  destinationName?: string;
+  result: 'queued' | 'sending' | 'sent' | 'failed' | 'unknown';
+  providerMessageIds: string[];
+}
+
+export interface AutomationResend {
+  occurrenceId: string;
+  outboundId: string;
+  attemptedAtMs: number;
+  acceptDuplicateRisk: true;
+}
 
 /** Who made it; the companion's names the tool call (for its notice card). */
 export type AutomationCreator =
@@ -71,7 +97,10 @@ export interface Automation {
     claimedChecks: number;
   };
   enabled: boolean;
-  target: AutomationTarget;
+  target:
+    | AutomationTarget
+    | { type: 'connector'; connectorId: string; recipient?: undefined };
+  deliveries?: AutomationDelivery[];
   nextDueAtMs: number;
   lastFiredAtMs: number | null;
   /** When the owner (or the companion) marked a one-time reminder done; the
@@ -259,6 +288,27 @@ export class AutomationsClient {
     const response = await this.client.requestJson<{ schedule: Automation }>(
       `${item(agentId, id)}/run`,
       { method: 'POST' },
+    );
+    return response.schedule;
+  }
+
+  /** Repeat only the inspected attempt, without rerunning the automation. */
+  async resend(
+    agentId: string,
+    id: string,
+    input: AutomationResend,
+  ): Promise<Automation> {
+    const response = await this.client.requestJson<{ schedule: Automation }>(
+      `${item(agentId, id)}/resend`,
+      {
+        method: 'POST',
+        body: only(input, [
+          'occurrenceId',
+          'outboundId',
+          'attemptedAtMs',
+          'acceptDuplicateRisk',
+        ]),
+      },
     );
     return response.schedule;
   }

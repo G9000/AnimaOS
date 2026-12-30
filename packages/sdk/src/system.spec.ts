@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createDaemonClient, type SystemStatus } from './index.js';
+import {
+  createDaemonClient,
+  type SystemStatus,
+  type SystemUpdate,
+} from './index.js';
 
 describe('system client', () => {
   it('reads the app status from GET /api/system', async () => {
@@ -17,6 +21,34 @@ describe('system client', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe('/api/system');
     expect(calls[0].init?.method ?? 'GET').toBe('GET');
+  });
+
+  it('requests a graceful update bound to the displayed installer version', async () => {
+    const update = {
+      channel: 'preview',
+      stage: null,
+      available: '0.4.0-preview.12',
+      lastError: null,
+    } satisfies SystemUpdate;
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const client = createDaemonClient({
+      baseUrl: '',
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), init });
+        return Response.json({ update });
+      },
+    });
+
+    expect(await client.system.status()).toEqual({ update });
+    await client.system.action('update', { expectedVersion: update.available });
+    expect(calls[1].url).toBe('/api/system/actions/update');
+    expect(calls[1].init?.method).toBe('POST');
+    expect(calls[1].init?.body).toBe(
+      JSON.stringify({ expectedVersion: update.available }),
+    );
+
+    await client.system.action('update');
+    expect(calls[2].init?.body).toBeUndefined();
   });
 
   it('posts an action with its force flag', async () => {

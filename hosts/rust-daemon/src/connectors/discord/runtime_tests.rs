@@ -386,6 +386,8 @@ async fn reminder_discord_requires_all_chunks_and_preserves_partial_send_uncerta
                 outbound_id: Some(outbound_id.clone()),
                 scheduled_at_ms: Some(70_000),
                 channel: DeliveryChannel::Discord,
+                recipient: None,
+                destination_name: None,
                 attempted_at_ms: None,
                 completed_at_ms: None,
                 result: DeliveryResult::Unknown,
@@ -409,7 +411,7 @@ async fn reminder_discord_requires_all_chunks_and_preserves_partial_send_uncerta
                 now_ms()
             )
             .status,
-            "delivery_unconfirmed"
+            "queued"
         );
         if let Some(error) = error {
             transport.results.lock().unwrap().push_back(Err(error));
@@ -1458,4 +1460,33 @@ async fn configured_mentions_gate_execution_without_granting_sender_authority() 
         "ordinary chatter and unauthorized mentions must not execute"
     );
     manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_report_without_its_saved_authority_cannot_send_or_block_a_later_reply() {
+    let (manager, transport, connector) = setup().await;
+    let mut report = outbound_for(&connector, "scheduled", "private report", false);
+    report.schedule_id = Some("removed".into());
+    let id = report.id.clone();
+    manager
+        .state
+        .write()
+        .await
+        .discord_outbound
+        .insert(id.clone(), report);
+    assert!(manager.deliver_one(connector.id.clone()).await.unwrap());
+    assert_eq!(transport.sends.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        manager.state.read().await.discord_outbound[&id].delivery_state,
+        DiscordDeliveryState::Suppressed
+    );
+    let reply = outbound_for(&connector, "regular", "ordinary reply", false);
+    manager
+        .state
+        .write()
+        .await
+        .discord_outbound
+        .insert(reply.id.clone(), reply);
+    assert!(manager.deliver_one(connector.id.clone()).await.unwrap());
+    assert_eq!(transport.sends.load(Ordering::SeqCst), 1);
 }

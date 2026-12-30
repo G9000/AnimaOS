@@ -1,4 +1,11 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  getConfig,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { createAgent } from '@ui-sdk/react/agent';
 import { render } from '../test/render-open';
 import userEvent from '@testing-library/user-event';
 import {
@@ -11,6 +18,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnimaAppCard } from './AnimaAppCard';
+import { AnimaUpdateNotice } from './AnimaUpdateNotice';
 
 const STOPPED_COPY =
   'Anima is stopped. Start it from the tray or run `anima start`.';
@@ -78,9 +86,343 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+const verified = {
+  channel: 'preview',
+  available: '0.4.0-preview.12',
+  lastError: null,
+} as const;
+
+const checkingInstallation = {
+  stage: 'Checking Windows installation',
+  available: null,
+  lastError: null,
+};
+
+async function showNotice(
+  status: SystemStatus = supervised({ update: verified }),
+) {
+  const client = mockClient(status);
+  const view = render(<AnimaUpdateNotice client={client} />);
+  await act(async () => {});
+  return { client, ...view };
+}
+
+describe('AnimaUpdateNotice', () => {
+  it.each([
+    { supervised: false, version: '0.3.0' } as const,
+    supervised(),
+    supervised({ update: { available: '0.4.0', lastError: null } }),
+  ])(
+    'stops polling installations without the Windows channel',
+    async (status) => {
+      const { container, client } = await showNotice(status);
+      await act(async () => vi.advanceTimersByTimeAsync(120_000));
+      expect(container).toBeEmptyDOMElement();
+      expect(client.status).toHaveBeenCalledTimes(1);
+      expect(client.action).not.toHaveBeenCalled();
+    },
+  );
+
+  it('waits for verification and never restarts on a timer', async () => {
+    const { client, container } = await showNotice(
+      supervised({
+        update: { ...verified, available: null, stage: 'Verifying' },
+      }),
+    );
+    expect(container).toBeEmptyDOMElement();
+    client.status.mockResolvedValue(supervised({ update: verified }));
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Anima v0.4.0-preview.12 is ready',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Restart to update' }),
+    ).toBeEnabled();
+    expect(client.action).not.toHaveBeenCalled();
+    expect(client.status.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+
+  it('waits for the Windows installation check to establish the channel', async () => {
+    const { client, container } = await showNotice(
+      supervised({ state: { kind: 'starting' }, update: checkingInstallation }),
+    );
+    expect(container).toBeEmptyDOMElement();
+    client.status.mockResolvedValue(supervised({ update: verified }));
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByRole('status')).toHaveTextContent('is ready');
+    expect(client.action).not.toHaveBeenCalled();
+  });
+
+  it('leaves the update out of sight during a background poll problem, then refreshes on return', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const { client, container } = await showNotice();
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(client.status).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    client.status.mockRejectedValueOnce(new DaemonConnectionError('offline'));
+    await act(async () => {
+      fireEvent(document, new Event('visibilitychange'));
+    });
+    expect(container).toBeEmptyDOMElement();
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getByText(/Anima v0.4.0-preview.12 is ready/)).toBeVisible();
+    expect(client.action).not.toHaveBeenCalled();
+  });
+
+  it('honors Remind me later across visits for one day and shows a newer version immediately', async () => {
+    const first = await showNotice();
+    const later = screen.getByRole('button', { name: 'Remind me later' });
+    later.focus();
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .keyboard('{Enter}');
+    expect(first.container).toBeEmptyDOMElement();
+    first.unmount();
+    const second = await showNotice();
+    expect(second.container).toBeEmptyDOMElement();
+    second.client.status.mockResolvedValue(
+      supervised({
+        update: { ...verified, available: '0.4.0-preview.13' },
+      }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getByRole('status')).toHaveTextContent('0.4.0-preview.13');
+    second.unmount();
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+    const third = await showNotice();
+    expect(screen.getByRole('status')).toHaveTextContent('0.4.0-preview.12');
+    expect(third.client.action).not.toHaveBeenCalled();
+  });
+
+  it('requires confirmation through the agent bridge and waits for active work', async () => {
+    const { client } = await showNotice();
+    const agent = createAgent({ allow: (step) => !step.confirm });
+    const blocked = await getConfig().asyncWrapper(() =>
+      agent.act({ steps: [{ ref: 'Restart to update', action: 'press' }] }),
+    );
+    expect(blocked.ok).toBe(false);
+    expect(client.action).not.toHaveBeenCalled();
+    client.action.mockResolvedValue(
+      supervised({
+        state: {
+          kind: 'draining',
+          action: 'update',
+          inFlight: { ...noWork, jobs: 1 },
+        },
+        pending: 'update',
+        update: verified,
+      }),
+    );
+    const restart = screen.getByRole('button', { name: 'Restart to update' });
+    await act(async () => {
+      fireEvent.click(restart);
+      fireEvent.click(restart);
+    });
+    expect(client.action.mock.calls).toEqual([
+      ['update', { expectedVersion: verified.available }],
+    ]);
+    expect(screen.getByRole('status')).toHaveTextContent(/finish/i);
+    expect(screen.queryByRole('button', { name: /restart/i })).toBeNull();
+    client.status.mockRejectedValue(new DaemonConnectionError('offline'));
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByRole('status')).toHaveTextContent(/come back/);
+    client.status.mockResolvedValueOnce(
+      supervised({
+        state: { kind: 'starting' },
+        version: verified.available,
+        update: checkingInstallation,
+      }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    client.status.mockResolvedValueOnce(
+      supervised({ version: verified.available, update: checkingInstallation }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByRole('status')).toHaveTextContent(/come back/);
+    client.status.mockResolvedValue(
+      supervised({
+        version: verified.available,
+        update: { ...verified, available: null },
+      }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.queryByText(/come back/)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Reload console' }),
+    ).toBeEnabled();
+    expect(screen.getByRole('status')).toHaveTextContent(/is running/);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/is running/)).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Restart to update' }),
+    ).toBeNull();
+    expect(client.action).toHaveBeenCalledTimes(1);
+  });
+
+  it('still offers a reload when automatic checks are disabled after restart', async () => {
+    const { client } = await showNotice();
+    client.action.mockResolvedValue(
+      supervised({
+        update: verified,
+        pending: 'update',
+        state: { kind: 'stopping' },
+      }),
+    );
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Restart to update' }),
+      );
+    });
+    client.status.mockResolvedValue(
+      supervised({ version: verified.available }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(
+      screen.getByRole('button', { name: 'Reload console' }),
+    ).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(client.status).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/is running/)).toBeNull();
+  });
+
+  it('waits for status after a lost response, then shows a rollback without retrying', async () => {
+    const { client } = await showNotice();
+    client.action.mockRejectedValue(new DaemonConnectionError('offline'));
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Restart to update' }),
+      );
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(/come back/);
+    client.status.mockResolvedValueOnce(
+      supervised({ update: checkingInstallation }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    client.status.mockResolvedValue(
+      supervised({
+        update: {
+          ...verified,
+          available: null,
+          lastError: 'Update failed to start. Rolled back.',
+        },
+      }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByRole('alert')).toHaveTextContent(/rolled back/i);
+    client.status.mockResolvedValue(
+      supervised({
+        update: {
+          ...verified,
+          available: '0.4.0-preview.13',
+          lastError: 'Update failed to start. Rolled back.',
+        },
+      }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '0.4.0-preview.13 is ready',
+    );
+    expect(client.action).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a refused restart and preserves a manual retry', async () => {
+    const { client } = await showNotice();
+    client.action.mockRejectedValue(
+      new DaemonHttpError(409, { error: 'Another action is in progress' }),
+    );
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Restart to update' }),
+      );
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Another action is in progress',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Restart to update' }),
+    ).toBeEnabled();
+    expect(client.action).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('AnimaAppCard', () => {
+  it('offers an optional console reload after a manual Windows update with automatic checks disabled', async () => {
+    const client = mockClient(supervised({ update: verified }));
+    await renderCard(client);
+    client.action.mockResolvedValue(
+      supervised({
+        update: verified,
+        pending: 'update',
+        state: { kind: 'stopping' },
+      }),
+    );
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Restart to update' }),
+      );
+    });
+    expect(client.action.mock.calls).toEqual([
+      ['update', { expectedVersion: verified.available }],
+    ]);
+    expect(screen.queryByText(STOPPED_COPY)).toBeNull();
+    client.status.mockResolvedValue(
+      supervised({ version: verified.available }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(
+      screen.getByRole('button', { name: 'Reload console' }),
+    ).toBeEnabled();
+    expect(client.action).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the update channel and background progress in settings', async () => {
+    const client = mockClient(
+      supervised({
+        update: {
+          ...verified,
+          channel: 'stable',
+          available: null,
+          stage: 'Verifying installer',
+        },
+      }),
+    );
+    await renderCard(client);
+    expect(screen.getByText('Stable')).toBeVisible();
+    expect(screen.getByText('Verifying installer')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Check for updates' }),
+    ).toBeDisabled();
+    client.status.mockResolvedValue(supervised({ update: verified }));
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText('Preview')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Restart to update' }),
+    ).toBeEnabled();
+  });
+
+  it('only offers cancellation while draining for a Windows update', async () => {
+    await renderCard(
+      mockClient(
+        supervised({
+          state: {
+            kind: 'draining',
+            action: 'update',
+            inFlight: { ...noWork, jobs: 2 },
+          },
+          pending: 'update',
+          update: verified,
+        }),
+      ),
+    );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
+  });
+
   it('shows the app facts and its buttons while running', async () => {
     await renderCard(mockClient(supervised()));
 
@@ -88,7 +430,9 @@ describe('AnimaAppCard', () => {
     expect(screen.getByText('v0.3.0, running')).toBeVisible();
     expect(screen.getByText('/Users/me/anima-workspace')).toBeVisible();
     expect(screen.getByText('/Users/me/.animaos-swarm/data')).toBeVisible();
-    expect(screen.getByRole('switch', { name: 'Start at login' })).toBeChecked();
+    expect(
+      screen.getByRole('switch', { name: 'Start at login' }),
+    ).toBeChecked();
     expect(
       screen.getByRole('button', { name: 'Check for updates' }),
     ).toBeVisible();
@@ -147,14 +491,18 @@ describe('AnimaAppCard', () => {
     client.status.mockRejectedValue(new DaemonConnectionError('offline'));
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     expect(screen.getByText(/Waiting for Anima to come back/)).toBeVisible();
-    client.status.mockResolvedValue(supervised({
-      update: {
-        available: '0.4.0',
-        lastError: 'Update to v0.4.0 failed to start; rolled back',
-      },
-    }));
+    client.status.mockResolvedValue(
+      supervised({
+        update: {
+          available: '0.4.0',
+          lastError: 'Update to v0.4.0 failed to start; rolled back',
+        },
+      }),
+    );
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
-    expect(screen.getByRole('alert')).toHaveTextContent('failed to start; rolled back');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'failed to start; rolled back',
+    );
     expect(screen.getByText('v0.3.0')).toBeVisible();
     expect(screen.queryByText(/Waiting for Anima to come back/)).toBeNull();
   });

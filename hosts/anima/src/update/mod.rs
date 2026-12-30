@@ -4,14 +4,16 @@
 //! its detached minisign signature verifies against [`RELEASE_PUBLIC_KEY`], the key
 //! compiled into this binary. If the key is missing or invalid, [`check`] returns
 //! [`UpdateError::NotConfigured`] before contacting GitHub.
-//! Native installer builds instead require a matching installer upgrade, keeping
-//! package metadata and the installed application bundle together.
+//! Windows installations use signed setup packages. Other native installations
+//! require a manual upgrade with the matching package.
 
 pub mod handoff;
 mod install;
 mod release;
 pub mod saved_data;
 mod verify;
+#[cfg(windows_installer)]
+pub(crate) mod windows;
 
 #[cfg(test)]
 mod handoff_tests;

@@ -45,3 +45,14 @@ export function snapshot(
     eventCount: 0,
   };
 }
+
+export const lifecyclePreview = {
+  privateMemories: 3,
+  resetMemories: 3,
+  chats: 2,
+  helpers: 0,
+  resetStage: null,
+  resetBlocked: null,
+  resetToken: 'preview-1',
+  personalityRevision: 'offline-personality',
+} as const;

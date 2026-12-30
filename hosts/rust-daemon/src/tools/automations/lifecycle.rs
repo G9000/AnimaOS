@@ -148,23 +148,25 @@ pub(crate) fn update_automation(
                     "deliveryHours",
                     "clearDeliveryHours",
                     "target",
+                    "telegramChatId",
                     "enabled",
                 ],
             )?;
             let service = coordinator.automations();
             let record = service.get(&agent.id, id).await.map_err(refusal)?;
             let mut patch = patch(&call, &record, context.owner_time_zone.effective())?;
-            if let Some(target) = optional_text(&call, "target")? {
+            let target = optional_text(&call, "target")?;
+            if call.args.contains_key("telegramChatId") && target != Some("telegram") {
+                return Err(TELEGRAM_NOT_READY.into());
+            }
+            if let Some(target) = target {
                 patch.target = Some(match target {
                     "thread" => ScheduleTarget::Workspace,
                     "telegram" => service
-                        .telegram_target(&agent.id)
+                        .telegram_target(&agent.id, optional_text(&call, "telegramChatId")?)
                         .await
                         .ok_or_else(|| TELEGRAM_NOT_READY.to_string())?,
-                    "discord" => service
-                        .discord_target(&agent.id)
-                        .await
-                        .ok_or_else(|| DISCORD_NOT_READY.to_string())?,
+                    "discord" => return Err(DISCORD_NOT_READY.into()),
                     _ => return Err(TARGET_ARG_INVALID.into()),
                 });
             }

@@ -131,6 +131,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `DELETE` | `/api/providers/chatgpt/login`                                                               |
 | `DELETE` | `/api/skills/{slug}`                                                                         |
 | `DELETE` | `/api/system/drain`                                                                          |
+| `DELETE` | `/api/system/session`                                                                        |
 | `DELETE` | `/api/voice/kokoro/preview/{operation_id}`                                                   |
 | `DELETE` | `/api/voice/ming/preview/{operation_id}`                                                     |
 | `DELETE` | `/api/voice/local/preview/{operation_id}`                                                    |
@@ -346,6 +347,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/agents/{agent_id}/schedules`                                                           |
 | `POST`   | `/api/agents/{agent_id}/schedules/import`                                                    |
 | `POST`   | `/api/agents/{agent_id}/schedules/{schedule_id}/done`                                        |
+| `POST`   | `/api/agents/{agent_id}/schedules/{schedule_id}/resend` |
 | `POST`   | `/api/agents/{agent_id}/schedules/{schedule_id}/run`                                         |
 | `POST`   | `/api/agents/{agent_id}/schedules/{schedule_id}/snooze`                                      |
 | `POST`   | `/api/agents/{agent_id}/sessions`                                                            |
@@ -453,6 +455,10 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST` | `/api/agents/{agent_id}/paired-devices` |
 | `POST` | `/api/agents/{agent_id}/paired-devices/{device_id}/revoke` |
 
+| `GET` | `/api/agents/archived` | List archived companions and unfinished local erasures |
+| `GET` | `/api/agents/{agent_id}/lifecycle` | Review private memory and chat counts, reset progress and current revision |
+| `PUT` | `/api/agents/{agent_id}/archive` | Archive or restore a companion and its helpers |
+| `POST` | `/api/agents/{agent_id}/reset` | Resume or start a reviewed reset and open a fresh main chat |
 | `GET` | `/api/agents/{agent_id}/personality` | Read the active personality source |
 | `POST` | `/api/agents/{agent_id}/personality/preview` | Preview a personality without saving it |
 | `PUT` | `/api/agents/{agent_id}/personality` | Save a revision-checked personality |
@@ -461,6 +467,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 
 | `POST` | `/api/agents/{agent_id}/sessions/{session_id}/revise` |
 
+| `POST` | `/api/agents/{agent_id}/sessions/{session_id}/queue/{run_id}/steer` |
 | `PATCH` | `/api/agents/{agent_id}/sessions/{session_id}/queue/{run_id}` |
 
 | `GET` | `/api/agents/{agent_id}/sessions/{session_id}/model-preferences` |
@@ -753,7 +760,7 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 The [skill feedback routes](../../docs/companion/learning.md#usage-and-outcome-evidence) keep owner corrections separate from host checks of run output. Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory now contains 403 operations, including local Whisper dictation and Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions, selected connected project sources and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
+The registered OpenAPI inventory now contains 410 operations, including local Whisper dictation and Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions, selected connected project sources and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 Project Sources also supports explicit read-only folder grants outside the workspace. The project knowledge endpoints add grants, report index coverage, refresh selected folders, search local document passages and open citations after rechecking access and current source bytes. Shared project chats retrieve relevant quoted passages within their existing context budget. The SQLite keyword index is a private, derived cache; folder grants remain in durable project records. Removal and membership changes revoke access, and stale citations refuse changed files. PDF text-layer extraction remains available. On Windows, refresh can recognize up to two PDF pages without retained text per pass, preserving OCR provenance or page-only references. Citation page previews recheck current access and source bytes. Spreadsheet recalculation is not included.
 
@@ -764,7 +771,7 @@ Project Sources also supports explicit read-only folder grants outside the works
 | `GET`    | `/api/agents`                            | List all registered agent snapshots; `messages` and `messageCount` cover only the hot tail (see Sessions). `?view=summary` returns them without `messages`.                                                                                                                                                                                      |
 | `POST`   | `/api/agents`                            | Create an agent. Body: `AgentConfig` JSON. Returns `201` with the created snapshot.                                                                                                                                                                                                                                                              |
 | `GET`    | `/api/agents/{agent_id}`                 | Get one agent snapshot; `messages` and `messageCount` cover only the hot tail (see Sessions).                                                                                                                                                                                                                                                    |
-| `DELETE` | `/api/agents/{agent_id}`                 | Remove an agent runtime and return a deleted flag. `409` while one of its runs is running. Its messages still waiting to start are cancelled (`run.cancelled`, `agent_deleted`, `The companion was deleted before this message ran`), and while the deletion runs a new message to it is refused with `409` (`This companion is being deleted`). |
+| `DELETE` | `/api/agents/{agent_id}`                 | Permanently erase the agent, its helpers, private memories, local conversations and agent-owned work. Shared facts, workspace files, usage totals, exports already downloaded, backups and remote copies remain. A 503 can mean cleanup is pending. Check the archive and retry the same DELETE to resume. `409` while one of its runs is running. Its messages still waiting to start are cancelled (`run.cancelled`, `agent_deleted`, `The companion was deleted before this message ran`), and while the deletion runs a new message to it is refused with `409` (`This companion is being deleted`). |
 | `POST`   | `/api/agents/{agent_id}/run`             | Run the agent with `{"text":"..."}`. Blocks until completion and returns the updated snapshot plus task result.                                                                                                                                                                                                                                  |
 | `GET`    | `/api/agents/{agent_id}/memories/recent` | Get recent memories for the agent. Optional `?limit=N`.                                                                                                                                                                                                                                                                                          |
 
@@ -1099,8 +1106,11 @@ An allowed Origin alone doesn't let a browser read or mutate private `/api/*` ro
 | Method | Path                  | Description                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST` | `/api/system/session` | Body `{ code }`, from an allowed Origin. `200` `{ token }` plus an `HttpOnly`, `SameSite=Strict` cookie `anima_console_<port>` on `Path=/api`. `403` for a missing or foreign Origin, a forwarded request, no admin token, or an invalid code; `403` `{ code: "launch_code_expired" }` for an expired one. `409` `{ code: "launch_code_spent" }` when the code was already used: someone else may have opened a session, and the console warns the owner. |
+| `DELETE` | `/api/system/session` | Requires owner credentials. Returns `204` and expires this browser’s console cookie. The web client also clears its local header token and signs out its other tabs. |
 
-All private API requests from the console carry both halves: the cookie, and the token as `x-anima-console-session`. A session lasts 12 hours and survives server restarts; a new admin token ends every session. An approved Origin without a valid session gets `403` `{ error, code: "console_session_required" }`. Each half covers a different leak. Cookies are scoped to a host, not a port, so a page served on another loopback port receives the cookie, but it can't read the console origin's storage. The token sits in the browser profile on disk. The cookie has no `Max-Age`, so it is a browser-session cookie that browsers don't usually write to disk, though a browser that restores sessions may keep it. Reading browser profile and cookie stores needs owner approval in the agent command floor.
+All private API requests from the console carry the cookie and the matching `x-anima-console-session` token. An approved origin without a valid session gets `403` with `console_session_required`. Both session types survive daemon restarts. A new admin token ends every session.
+
+By default a session lasts 12 hours and its cookie has no `Max-Age`. The web console sends `x-anima-remember-browser: 1` with the launch exchange to receive a 30-day cookie. A successful authenticated read renews that cookie once it is at least a day old. Cookies are scoped to the host, so the matching header token lives in storage restricted to the console origin, including its port. Both halves can persist in the profile. Reading browser profiles and cookie stores requires owner approval in the agent command floor.
 
 What this doesn't stop: the launch code travels in a URL, through the program that opens the browser and into the browser's history. For its 15 seconds, a process of the same user watching at the right moment can trade it before the console does. The owner's console then says the link was already used. So an agent can't open a session through HTTP alone, but it isn't impossible for a same-user process to obtain one.
 
@@ -1594,11 +1604,22 @@ The workspace file lists the workspace and its agents as equals:
 `name`, `description`, optional `mission` and `values`, default `model` and
 `provider`, and `agents` (at least one, each with `name` and `system`, and
 optional `bio`, `lore`, `knowledge`, `topics`, `adjectives`, `style`,
-`model`, `provider`, `tools`). The steward is not listed. Bootstrap writes it
-with the first agent; resume creates every listed agent that does not exist
-yet. `POST /api/workspace/bootstrap` takes `{ workspace, agent }` and returns
-`{ workspace, agent, steward }`; `GET /api/workspace/inspect` returns
-`agents` previews; resume returns `{ workspace, agents, steward, skipped }`.
+`model`, `provider`, `tools`, `deniedActions`). The steward is separate.
+`POST /api/workspace/bootstrap` takes `{ workspace, agent }` and returns
+`{ workspace, agent, steward }`. The file can restrict actions. It cannot
+authorize them or carry a local grant to a different installation.
+
+Show the `agents` preview from `GET /api/workspace/inspect` before sending
+`{ rootPath, reviewRevision, access }` to `POST /api/workspace/resume`.
+Use the opaque revision returned by inspect. A changed review returns 409.
+The local access options are `ask` (console default), `read_only` and `allow`.
+Inspection-only and empty lists stay read-only. Local names keep their existing
+agents. Resume returns `{ workspace, agents, steward, skipped }`.
+
+Only an owner create, bootstrap or update can pair `permissionMode: "unrestricted"`
+with `confirmUnrestricted: true`. The mode authorizes eligible sensitive actions
+without prompting and leaves Plan, explicit denials and host restrictions in
+place. Exact automatic decisions have `resolvedBy: "unrestricted"`.
 
 ## Standard Markdown agent files
 

@@ -38,6 +38,8 @@
     "components/AgentWork.tsx": "screens/agent-tasks",
     "components/AgentsView.tsx": "screens/agents",
     "components/AnimaAppCard.tsx": "screens/desktop",
+    "components/AnimaUpdateNotice.tsx": "screens/update-ready",
+    "components/AnimaWordmark.tsx": "artwork",
     "components/AppearancePage.tsx": "screens/appearance",
     "components/BrandIcon.tsx": "artwork",
     "components/ChatGptConnection.tsx": "screens/account-wait",
@@ -223,6 +225,7 @@
     "components/workflows/WorkflowAttemptInspector.tsx": "screens/attempt",
     "hooks/useSettingsNow.tsx": "screens/settings-search",
     "lib/header-context.tsx": "screens/history",
+    "lib/lazy-view.tsx": "components/feedback",
     "main.tsx": "screens/boot",
     "pages/ApprovalsPage.tsx": "screens/permissions",
     "pages/AutomationsPage.tsx": "screens/automations",
@@ -236,8 +239,6 @@
     "shared/primitives/text.tsx": "type"
   },
   "studies": {
-    "components/AnimaUpdateNotice.tsx": "screens/update-ready",
-    "components/AnimaWordmark.tsx": "artwork",
     "components/artifacts/ArtifactContentPreview.tsx": "screens/file-preview",
     "components/coding/CodingKeys.tsx": "screens/coding-access",
     "components/documents/DocumentEditCard.tsx": "screens/edit-document",
@@ -248,8 +249,7 @@
     "components/report/WeeklyReport.tsx": "screens/weekly",
     "components/sessions/ImportConversationDialog.tsx": "screens/import",
     "components/sessions/QuoteComparisonTurn.tsx": "screens/conversation",
-    "components/sessions/QuoteMailReview.tsx": "screens/mail-review",
-    "lib/lazy-view.tsx": "components/feedback"
+    "components/sessions/QuoteMailReview.tsx": "screens/mail-review"
   },
   "styles": {
     "approvals": "approval",
@@ -280,6 +280,7 @@
     "skills": "skills",
     "studio": "appearance",
     "styles": "conversation",
+    "workspace": "conversation",
     "system": "diagnostics",
     "settings-view": "permissions"
   },

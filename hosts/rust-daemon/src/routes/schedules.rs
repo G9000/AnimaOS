@@ -264,6 +264,39 @@ pub(super) async fn snooze_schedule(
     }
 }
 
+#[utoipa::path(post, path = "/api/agents/{agent_id}/schedules/{schedule_id}/resend", tag = "schedules", params(("agent_id" = String, Path), ("schedule_id" = String, Path)), request_body = crate::schedules::ResendRequest, responses((status = 200, body = ScheduleEnvelope), (status = 400, body = ConnectorErrorBody), (status = 403, body = ConnectorErrorBody), (status = 404, body = ConnectorErrorBody), (status = 409, body = ConnectorErrorBody), (status = 429, body = ConnectorErrorBody), (status = 503, body = ConnectorErrorBody)))]
+pub(super) async fn resend_schedule(
+    State(state): State<AppState>,
+    Path((agent_id, schedule_id)): Path<(String, String)>,
+    request: AxumRequest,
+) -> AxumResponse {
+    if let Err(rejection) = state.local_owner.authorize(request.headers()) {
+        return local_owner_error(rejection);
+    }
+    let body = match read_limited_body(request, state.config.max_request_bytes).await {
+        Ok(body) => body,
+        Err(_) => return invalid("malformed request"),
+    };
+    let request = match parse_json_body::<crate::schedules::ResendRequest>(body) {
+        Ok(request) => request,
+        Err(_) => return invalid("request body is invalid"),
+    };
+    match state
+        .scheduler
+        .automations()
+        .resend(agent_id, schedule_id, request)
+        .await
+    {
+        Ok(record) => no_store(json_response(
+            StatusCode::OK,
+            &ScheduleEnvelope {
+                schedule: record.into(),
+            },
+        )),
+        Err(error) => schedule_error(error),
+    }
+}
+
 #[utoipa::path(get, path = "/api/agents/{agent_id}/schedules/{schedule_id}/history", tag = "schedules", params(("agent_id" = String, Path), ("schedule_id" = String, Path), ("limit" = Option<usize>, Query, description = "1 to 50, default 50")), responses((status = 200, body = ScheduleRunsEnvelope), (status = 400, body = ConnectorErrorBody), (status = 403, body = ConnectorErrorBody), (status = 404, body = ConnectorErrorBody), (status = 503, body = ConnectorErrorBody)))]
 pub(super) async fn schedule_history(
     State(state): State<AppState>,
@@ -450,7 +483,7 @@ pub(super) fn schedule_error(error: ScheduleError) -> AxumResponse {
         ScheduleError::TargetUnavailable => error_response(
             StatusCode::CONFLICT,
             "schedule_target_unavailable",
-            "schedule target is unavailable",
+            "The recipient changed or is unavailable. Choose the exact chat in Automations.",
         ),
         ScheduleError::Persistence => error_response(
             StatusCode::SERVICE_UNAVAILABLE,

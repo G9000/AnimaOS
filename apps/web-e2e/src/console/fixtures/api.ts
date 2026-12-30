@@ -672,9 +672,7 @@ export async function installConsoleFixture(
     }
     const get = method === 'GET';
     if (get && path === '/api/capabilities') return json(route, {});
-    // A console on a loopback address asks whether the daemon can transcribe.
     if (
-      options.chatSuite &&
       get &&
       (path === '/api/voice/local/capabilities' ||
         /^\/api\/agents\/companion\/sessions\/[^/]+\/voice$/.test(path))
@@ -683,8 +681,8 @@ export async function installConsoleFixture(
         version: 1,
         provider: 'local',
         model: 'faster-whisper',
-        available: false,
-        reason: 'disabled',
+        available: true,
+        reason: 'available',
       });
     if (get && (path === '/api/projects' || path === '/api/projects/manage'))
       return json(route, { projects: [] });
@@ -1089,6 +1087,18 @@ export async function installConsoleFixture(
           network: 'allow',
           delegate: 'allow',
         },
+      });
+    if (get && path === '/api/agents/archived') return json(route, { agents: [] });
+    if (get && /^\/api\/agents\/[^/]+\/lifecycle$/.test(path))
+      return json(route, {
+        privateMemories: 0,
+        resetMemories: 0,
+        chats: 0,
+        helpers: 0,
+        resetStage: null,
+        resetBlocked: null,
+        resetToken: 'fixture-reset',
+        personalityRevision: 'fixture-personality',
       });
     if (get && path === '/api/agents')
       return json(route, {

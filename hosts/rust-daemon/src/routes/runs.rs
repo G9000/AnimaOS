@@ -58,9 +58,8 @@ pub(super) struct StartRunRequest {
     /// A text-only Talk turn in an owner web chat. Applies only to this reply.
     #[serde(default)]
     spoken: bool,
-    /// Plan mode: the agent shows its plan and waits for a go before a job
-    /// that changes things. It holds for this session until the next message,
-    /// and a message that leaves it out is a Do message.
+    /// Plan applies to this input only. Inspect first, then wait for Start plan
+    /// before any action, including a single change.
     #[serde(default)]
     plan: bool,
     /// The sender's IANA time zone, as their browser reports it; it becomes
@@ -229,6 +228,7 @@ pub(super) async fn start_session_run(
         return rejected(ApiError::not_found());
     }
     let mut request = AcceptRun {
+        plan: input.plan,
         outcome,
         agent_id: agent_id.clone(),
         session_id: session_id.clone(),
@@ -245,20 +245,6 @@ pub(super) async fn start_session_run(
     };
     if let Some(replayed) = state.agent_runs.replayed_request(&request).await {
         return accepted_response(replayed);
-    }
-    remember_owner_time_zone(&state, input.time_zone.as_deref()).await;
-    let plan_changed = state
-        .daemon
-        .read()
-        .await
-        .plan_first_for(&agent_id, &session_id)
-        != input.plan;
-    if plan_changed {
-        state
-            .daemon
-            .write()
-            .await
-            .set_plan_first(&agent_id, &session_id, input.plan);
     }
     if let Some(skill) = request.skill.as_deref() {
         if matches!(input.mode, StartRunMode::Steer) {
@@ -463,6 +449,12 @@ pub(super) async fn start_session_run(
         }
         None => state.agent_runs.accept_run(request, start).await,
     };
+    if matches!(
+        &accepted,
+        Ok(AcceptedRun::Created(_) | AcceptedRun::Steered(_))
+    ) {
+        remember_owner_time_zone(&state, input.time_zone.as_deref()).await;
+    }
     accepted_response(accepted)
 }
 

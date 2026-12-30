@@ -7,6 +7,7 @@ import {
   type SetStateAction,
 } from 'react';
 import type {
+  BrowserSelection,
   Run,
   RunMode,
   Session,
@@ -39,7 +40,7 @@ export interface CommandChatPatch {
   error?: string | null;
   resend?: SessionCommandOptions['resend'];
   delivery?: null;
-  notice?: string | null;
+  notice?: string | { cancelled: Run } | null;
   literalDraft?: boolean;
 }
 
@@ -58,12 +59,14 @@ export interface SessionCommandOptions {
   /** The open conversation's chat state key. */
   chatKey: string | null;
   draft: string;
+  plan?: boolean;
   /** A reviewed retry is always a fresh literal message, even if it begins with /. */
   literalDraft?: boolean;
   /** A restored message; sent again unchanged, it keeps its key. */
   resend: {
     text: string;
     idempotencyKey: string;
+    plan?: boolean;
     attachmentIds?: string[];
     skill?: string;
     outcome?: OutcomeDefinition;
@@ -96,6 +99,8 @@ export interface SessionCommandOptions {
     skill?: string,
     attachments?: SendAttachments,
     outcome?: OutcomeDefinition,
+    capturedPlan?: boolean,
+    capturedBrowserSelection?: BrowserSelection | null,
   ) => void;
   /** The commands the composer offers: the built-ins and the skills. */
   slashCommands: readonly SlashCommand[];
@@ -199,8 +204,7 @@ export function useSessionCommands(
       }
     };
 
-    /** A queued message leaves the queue first, so it never runs twice,
-     *  then joins the reply in progress. The draft is left alone. */
+    const moving = new Set<string>();
     const steerQueued = async (run: Run) => {
       const { session, activeRun, chatKey } = latest.current;
       if (
@@ -208,25 +212,67 @@ export function useSessionCommands(
         !chatKey ||
         !activeRun ||
         !session.capabilities.steer ||
+        run.agentId !== session.agentId ||
+        run.sessionId !== session.id ||
+        run.status !== 'queued' ||
         run.input.readOnly ||
+        run.input.skill ||
+        run.input.attachmentIds.length > 0 ||
         run.outcome ||
-        activeRun.outcome
+        run.plan ||
+        activeRun.outcome ||
+        activeRun.plan ||
+        moving.has(run.id)
       )
         return;
+
+      moving.add(run.id);
+      const stillHere = () =>
+        mounted.current && latest.current.chatKey === chatKey;
       try {
-        await daemon.stopRun(run.agentId, run.id);
+        const source = await daemon.steerQueuedRun(
+          run.agentId,
+          session.id,
+          run.id,
+          activeRun.id,
+        );
+        if (!stillHere()) return;
+        let notice: CommandChatPatch['notice'] =
+          'This message already started. Follow its progress here.';
+        if (source.steeredInto)
+          notice = 'Moved this message into the reply in progress.';
+        else if (source.status === 'completed')
+          notice = 'This message already finished. Its reply is in this chat.';
+        else if (source.status === 'cancelled')
+          notice =
+            source.id === run.id &&
+            source.agentId === session.agentId &&
+            source.sessionId === session.id &&
+            !source.input.readOnly &&
+            !source.outcome &&
+            isOwnerWritten(source)
+              ? { cancelled: source }
+              : 'This message was cancelled. Nothing was sent again.';
+        else if (source.status === 'failed' || source.status === 'interrupted')
+          notice =
+            'This message already stopped. Check its result in this chat.';
+        latest.current.updateChat(chatKey, { notice });
+        latest.current.refreshMessages?.();
+        if (!source.steeredInto && source.status !== 'cancelled') {
+          const messageId =
+            source.replyMessageId ?? source.turn?.terminalReplyMessageId;
+          latest.current.navigate({
+            kind: 'session',
+            sessionId: session.id,
+            ...(messageId ? { messageId } : {}),
+          });
+        }
       } catch (caught) {
-        latest.current.setError(errorMessage(caught));
-        return;
+        if (stillHere()) latest.current.setError(errorMessage(caught));
+      } finally {
+        moving.delete(run.id);
+        if (stillHere()) latest.current.refreshRuns();
       }
-      latest.current.queueSend(
-        session,
-        chatKey,
-        run.input.text,
-        crypto.randomUUID(),
-        'steer',
-      );
-      latest.current.refreshRuns();
     };
 
     const compactSession = async (
@@ -356,7 +402,8 @@ export function useSessionCommands(
         help: () => current.showCommands(),
         search: (words) => current.search(words),
         model: (argument) => current.chooseModel(argument),
-        usage: () => current.navigate({ kind: 'page', page: 'system', section: 'cost' }),
+        usage: () =>
+          current.navigate({ kind: 'page', page: 'system', section: 'cost' }),
       };
       const { session, activeRun } = current;
       if (!session) return result;
@@ -489,6 +536,17 @@ export function useSessionCommands(
         current.resend?.outcome || outcome
           ? exactReplay
           : current.resend?.text === text && sameAttachments && sameOutcome;
+      if (
+        restored &&
+        current.resend &&
+        Boolean(current.plan) !== Boolean(current.resend.plan)
+      ) {
+        const original = current.resend.plan ? 'Plan' : 'Do';
+        current.setError(
+          `This message may already be queued. Switch back to ${original} to retry it, or edit it to send a new request.`,
+        );
+        return;
+      }
       const skill =
         (exactReplay || recovered
           ? current.resend?.skill
@@ -556,7 +614,9 @@ export function useSessionCommands(
         mode === 'steer' &&
         !parsed?.command.turn &&
         !skill &&
+        !current.plan &&
         activeRun &&
+        !activeRun.plan &&
         session.capabilities.steer
           ? 'steer'
           : 'queue';
@@ -611,6 +671,7 @@ export function useSessionCommands(
           run.agentId !== session.agentId ||
           run.sessionId !== session.id ||
           run.input.readOnly ||
+          run.steeredInto ||
           !isOwnerWritten(run)
         )
           return false;
@@ -622,27 +683,20 @@ export function useSessionCommands(
         }
         if (session.kind === 'discord' && !latest.current.discordReady)
           return false;
-        const key = crypto.randomUUID();
-        if (run.input.attachmentIds.length)
-          queueSend(
-            session,
-            chatKey,
-            run.input.text,
-            key,
-            'queue',
-            run.input.skill ?? undefined,
-            { attachmentIds: [...run.input.attachmentIds] },
-          );
-        else if (run.input.skill)
-          queueSend(
-            session,
-            chatKey,
-            run.input.text,
-            key,
-            'queue',
-            run.input.skill,
-          );
-        else queueSend(session, chatKey, run.input.text, key);
+        queueSend(
+          session,
+          chatKey,
+          run.input.text,
+          crypto.randomUUID(),
+          'queue',
+          run.input.skill ?? undefined,
+          run.input.attachmentIds.length
+            ? { attachmentIds: [...run.input.attachmentIds] }
+            : undefined,
+          undefined,
+          Boolean(run.plan),
+          null,
+        );
         return true;
       },
       openTarget: (target: HelperTarget) =>

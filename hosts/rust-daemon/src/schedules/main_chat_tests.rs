@@ -467,9 +467,7 @@ async fn a_discord_post_leaves_a_note_in_the_main_chat_and_a_copy_in_its_thread(
             ScheduleTrigger::Interval {
                 interval_ms: 60_000,
             },
-            ScheduleTarget::Connector {
-                connector_id: connector.id.clone(),
-            },
+            service.test_target(&connector.id).await,
             true,
             None,
             Some(now_ms()),
@@ -512,7 +510,7 @@ async fn a_discord_post_leaves_a_note_in_the_main_chat_and_a_copy_in_its_thread(
         Some(&DataValue::String(copy.id.clone()))
     );
     assert_eq!(meta(note, "reminder"), Some(&DataValue::Bool(false)));
-    assert!(note.content.text.contains("posted to Discord #home"));
+    assert!(note.content.text.contains("queued for Discord #home"));
     assert!(note.content.text.contains(&record.id));
     // Discord still gets its outbound, as before.
     let guard = state.read().await;
@@ -556,9 +554,7 @@ async fn a_telegram_reminder_runs_aside_posts_its_card_in_the_main_chat_and_send
             agent_id.clone(),
             "Remind me to call the bank".into(),
             ScheduleTrigger::Once { at_ms: now_ms() },
-            ScheduleTarget::Connector {
-                connector_id: connector.id.clone(),
-            },
+            service.test_target(&connector.id).await,
             true,
             None,
             Some(now_ms()),
@@ -578,6 +574,22 @@ async fn a_telegram_reminder_runs_aside_posts_its_card_in_the_main_chat_and_send
     assert_eq!(
         meta(card, "delivery"),
         Some(&DataValue::String("telegram".into()))
+    );
+    assert!(!card.content.text.contains("was sent"));
+    assert_eq!(
+        meta(card, "occurrenceId"),
+        Some(&DataValue::String(
+            state.read().await.schedules[&record.id]
+                .last_fired
+                .as_ref()
+                .unwrap()
+                .run_idempotency_key
+                .clone()
+        ))
+    );
+    assert_eq!(
+        state.read().await.schedules[&record.id].latest_deliveries()[0].result,
+        delivery::DeliveryResult::Queued
     );
     // The prompt never reaches the connector's room or the main chat.
     assert!(messages_in(&state, &agent_id, &connector.room_id)

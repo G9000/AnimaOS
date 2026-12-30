@@ -17,10 +17,12 @@ import {
 } from '../settings/CustomPermissions';
 import { PhosphorIcon } from '../PhosphorIcon';
 import { Choice } from './Choice';
+import { UnrestrictedNotice } from '../settings/UnrestrictedNotice';
 import { Note } from './Note';
 
 export interface Permissions {
   mode: PermissionMode;
+  confirmUnrestricted?: boolean;
   /** Used only in Custom. */
   tools: string[];
   policy: ApprovalPolicy;
@@ -50,6 +52,7 @@ export function PermissionsField({
           <div
             role="radiogroup"
             aria-label="Permission mode"
+            data-agent-hidden
             className="onboarding__options"
           >
             {PERMISSION_MODES.map((item) => (
@@ -57,7 +60,13 @@ export function PermissionsField({
                 key={item.value}
                 name="onboarding-access"
                 checked={mode === item.value}
-                onChange={() => onChange({ ...value, mode: item.value })}
+                onChange={() =>
+                  onChange({
+                    ...value,
+                    mode: item.value,
+                    confirmUnrestricted: false,
+                  })
+                }
                 title={
                   <>
                     {item.label}
@@ -94,6 +103,14 @@ export function PermissionsField({
       </Collapsible>
       {/* The open list already says what each mode allows. */}
       {!open && <Note>{current.summary}</Note>}
+      {mode === 'unrestricted' && (
+        <UnrestrictedNotice
+          confirmed={!!value.confirmUnrestricted}
+          onConfirm={(confirmed) =>
+            onChange({ ...value, confirmUnrestricted: confirmed })
+          }
+        />
+      )}
       {mode === 'full_access' && (
         <Note tone="warning">
           Programs can read and change files outside this folder. Choose this

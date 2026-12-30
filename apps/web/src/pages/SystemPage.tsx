@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button } from '@ui-sdk/react/button';
 
 import { AnimaAppCard } from '../components/AnimaAppCard';
 import { MemorySearchStatus } from '../components/memory/MemorySearchStatus';
@@ -14,6 +15,8 @@ import { CostSection } from '../components/usage/CostSection';
 import { tokenLabel } from '../lib/usage';
 import { useStatus } from '../hooks/useStatus';
 import { COMPANION_UNREACHABLE } from '../lib/approvals';
+import { consoleSessionToken } from '../lib/console-session';
+import { forgetConsoleBrowser } from '../lib/owner-fetch';
 import { daemon, type DaemonWorkspaceState } from '../lib/daemon-api';
 import { HEALTH_LOADING, healthCards, type HealthCard } from '../lib/status';
 import type { AgentDetail } from '../lib/types';
@@ -33,6 +36,32 @@ const STATE_LABEL: Record<HealthCard['state'], string> = {
   warn: 'Needs attention',
   bad: 'Problem',
 };
+
+function BrowserAccess() {
+  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
+  if (!consoleSessionToken()) return null;
+  return (
+    <SettingsRow
+      title="Browser access"
+      description="Anima remembers this browser for 30 days and renews access while you use it. Forgetting it signs out all Anima tabs in this browser."
+      control={
+        <Button
+          className="ui-button"
+          data-agent-confirm="Forget this browser and sign out all its Anima tabs"
+          disabled={state === 'busy'}
+          onClick={() => {
+            setState('busy');
+            void forgetConsoleBrowser().catch(() => setState('failed'));
+          }}
+        >
+          {state === 'busy' ? 'Signing out…' : 'Forget this browser'}
+        </Button>
+      }
+    >
+      {state === 'failed' && <p role="alert">Could not sign out. Check that Anima is running and try again.</p>}
+    </SettingsRow>
+  );
+}
 
 /** How the program itself is doing: whether everything works, what it costs,
  *  where it runs, and its log. */
@@ -103,6 +132,7 @@ export function SystemPage({
             )}
           </SettingsMore>
           <AnimaAppCard />
+          <BrowserAccess />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Diagnostics">

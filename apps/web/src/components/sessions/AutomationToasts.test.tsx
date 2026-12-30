@@ -57,7 +57,7 @@ function Harness({
   onSnooze = vi.fn().mockResolvedValue(true),
 }: {
   initial: AutomationToast[];
-  automations?: typeof due[];
+  automations?: (typeof due)[];
   onOpen?: (toast: AutomationToast) => void;
   onDone?: (automation: typeof due) => Promise<boolean>;
   onSnooze?: (automation: typeof due, minutes: number) => Promise<boolean>;
@@ -88,7 +88,9 @@ describe('the toast stack', () => {
 
   it('shows a reminder with Done, Snooze 15 min and Main chat, and keeps it', () => {
     render(<Harness initial={[makeToast('m1', reminder)]} />);
-    const toast = screen.getByRole('article', { name: 'Reminder Call the bank' });
+    const toast = screen.getByRole('article', {
+      name: 'Reminder Call the bank',
+    });
     expect(within(toast).getByText(/Reminder · /)).toBeVisible();
     expect(within(toast).getByText('Their cut-off is 3:00 PM.')).toBeVisible();
     expect(within(toast).getByRole('button', { name: /Done/ })).toBeVisible();
@@ -110,13 +112,17 @@ describe('the toast stack', () => {
 
   it('leaves a report by itself after eight seconds', () => {
     render(<Harness initial={[makeToast('m2', digest)]} />);
-    expect(screen.getByRole('article', { name: 'Inbox digest posted' })).toBeVisible();
+    expect(
+      screen.getByRole('article', { name: 'Inbox digest posted' }),
+    ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Show →' })).toBeVisible();
 
     act(() => {
       vi.advanceTimersByTime(TOAST_AUTO_DISMISS_MS - 1);
     });
-    expect(screen.getByRole('article', { name: 'Inbox digest posted' })).toBeVisible();
+    expect(
+      screen.getByRole('article', { name: 'Inbox digest posted' }),
+    ).toBeVisible();
     act(() => {
       vi.advanceTimersByTime(1);
     });
@@ -125,7 +131,9 @@ describe('the toast stack', () => {
 
   it('holds a quiet toast while the pointer is on it, then waits again', () => {
     render(<Harness initial={[makeToast('m3', note)]} />);
-    const toast = screen.getByRole('article', { name: 'Weekly review sent to Discord' });
+    const toast = screen.getByRole('article', {
+      name: 'Weekly review · Discord',
+    });
     expect(within(toast).getByRole('button', { name: 'Open →' })).toBeVisible();
 
     act(() => {
@@ -135,7 +143,9 @@ describe('the toast stack', () => {
     act(() => {
       vi.advanceTimersByTime(TOAST_AUTO_DISMISS_MS * 3);
     });
-    expect(screen.getByRole('article', { name: 'Weekly review sent to Discord' })).toBeVisible();
+    expect(
+      screen.getByRole('article', { name: 'Weekly review · Discord' }),
+    ).toBeVisible();
 
     fireEvent.mouseLeave(toast);
     act(() => {
@@ -152,7 +162,10 @@ describe('the toast stack', () => {
       ['3', 'Three'],
       ['4', 'Four'],
     ])
-      stack = pushToast(stack, makeToast(id, { ...digest, automationName: name }));
+      stack = pushToast(
+        stack,
+        makeToast(id, { ...digest, automationName: name }),
+      );
     render(<Harness initial={stack} />);
     const titles = screen
       .getAllByRole('heading', { level: 3 })
@@ -184,7 +197,11 @@ describe('the toast stack', () => {
     const onDone = vi.fn().mockResolvedValue(true);
     const onSnooze = vi.fn().mockResolvedValue(true);
     const { unmount } = render(
-      <Harness initial={[makeToast('m6', reminder)]} onDone={onDone} onSnooze={onSnooze} />,
+      <Harness
+        initial={[makeToast('m6', reminder)]}
+        onDone={onDone}
+        onSnooze={onSnooze}
+      />,
     );
     await user.click(screen.getByRole('button', { name: /Done/ }));
     expect(onDone).toHaveBeenCalledWith(due);
@@ -192,7 +209,11 @@ describe('the toast stack', () => {
     unmount();
 
     render(
-      <Harness initial={[makeToast('m7', reminder)]} onDone={onDone} onSnooze={onSnooze} />,
+      <Harness
+        initial={[makeToast('m7', reminder)]}
+        onDone={onDone}
+        onSnooze={onSnooze}
+      />,
     );
     await user.click(screen.getByRole('button', { name: /Snooze 15 min/ }));
     expect(onSnooze).toHaveBeenCalledWith(due, 15);

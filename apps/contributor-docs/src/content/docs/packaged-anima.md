@@ -9,6 +9,8 @@ Releases are built for **macOS on Apple Silicon** (`aarch64-apple-darwin`) and *
 
 ## Install
 
+For the per-user Windows x64 setup wizard, see the [native installation guide](https://github.com/G9000/AnimaOS/blob/main/docs/companion/installing.md). The following shell commands install the portable release.
+
 macOS:
 
 ```bash
@@ -40,12 +42,13 @@ Until `anima setup` has chosen a workspace, `anima`, `anima start` and `anima su
 | `anima quit`                                   | Stop everything, including the tray                                          |
 | `anima autostart on` / `off`                   | Start at login, or not                                                       |
 | `anima logs [-f]`                              | Recent output of the server log (`logs/anima.log`, last 200 lines)           |
-| `anima update`                                 | Install the latest release                                                   |
+| `anima check-update`                           | Ask the running supervisor to check for an update                            |
+| `anima update`                                 | Install the ready Windows package or fetch the latest portable release       |
 | `anima config get [key]` / `set <key> <value>` | Read or change `workspace`, `port`, `control-port`, `updates.check`          |
 | `anima run`                                    | Run the server in the foreground, with no tray and no supervision            |
 | `anima supervise [--background] [--no-tray]`   | Run the supervisor (what autostart launches)                                 |
 
-`stop`, `restart`, `quit` and `update` accept `--now` to skip waiting for running work.
+`stop`, `restart`, `quit` and portable `update` accept `--now` to skip waiting for running work. Windows setup always waits for work to finish.
 
 ## On-Disk Layout and Config
 
@@ -91,11 +94,13 @@ Because `ANIMA_SUPERVISOR_URL` is set, the daemon accepts only the configured or
 - **Stop** turns the server off. The tray icon stays, shows "Stopped", and has a Start item.
 - **Quit** exits everything, tray included. Anima returns at next login (if autostart is on) or when you run `anima`.
 
-Restart, Stop, Quit and Update wait for running tasks first ("Waiting for N tasks to finish"). While it waits, the console shows a button that skips the wait ("Stop now", "Restart now", "Quit now" or "Update now") next to **Cancel**, the tray offers **Cancel**, and on the CLI you use `--now`. While an update is downloading, Stop, Restart, Quit and Cancel abandon the download.
+Restart, Stop, Quit and Update wait for running tasks first. The tray and console offer **Cancel**. The console also offers an immediate action where the host supports it. Stop, Restart, Quit and Cancel can abandon update preparation before shutdown.
 
-The console's Restart, Stop, Quit and Update buttons work only in a console opened from the tray's **Open Console** or with `anima`. Those open it with a one-time code, valid for 15 seconds, which the console trades for a session: a browser-session cookie plus a token the console sends with each request. A console opened from a bookmark can show status but not act, and says where to open it from. Sessions last 12 hours and survive restarts. If the console says the launch link was already used, something else traded it first and may hold a session. Open Anima again. To end every session, quit Anima, delete `~/.animaos-swarm/admin-token`, and start it again. The code passes through the program that opens the browser and the browser's history, so a same-user process watching at the right moment can still take it.
+Choose **Open Console** from the tray or run `anima` once to sign in. The console exchanges a single-use code valid for 15 seconds for a signed HttpOnly cookie and a token in the console origin's local storage. Private reads and actions require both. A bookmark in the same browser profile works across restarts for 30 days. Anima renews the cookie during use, at most once per day under normal conditions. After a new sign-in, waiting tabs on the same origin automatically check access again. **Settings → System → Forget this browser** clears this profile's session.
 
-Agents need owner approval to run `anima stop|quit|restart|update|config|autostart|setup|start|supervise`, or any command that names `/api/system` (in any path spelling), the supervisor's actions, or its control port on any host spelling (`127.0.0.1:8788`, `127.1:8788`, `[::1]:8788`, or the port in `ANIMA_SUPERVISOR_URL`). Reading Anima's token, config or provider-key files, the `~/.animaos-swarm` folder as a whole, or a browser's profile and cookie stores (Chrome, Chromium, Edge, Brave, Firefox, Safari) also needs approval, even when nothing is sent anywhere. The supervisor hands the server its tokens as file paths, not values, so they don't show in the process list.
+If the console reports that a launch link was already used, something else traded it first and may hold a session. The code passes through the program that opens the browser and the browser's history, so a same-user process watching at the right moment can still take it. To end every session, quit Anima, delete `~/.animaos-swarm/admin-token`, and start it again.
+
+Agents need owner approval to run `anima stop|quit|restart|check-update|update|config|autostart|setup|start|supervise`, the Windows update helper, or any command that names `/api/system` (in any path spelling), the supervisor's actions, or its control port on any host spelling (`127.0.0.1:8788`, `127.1:8788`, `[::1]:8788`, or the port in `ANIMA_SUPERVISOR_URL`). Reading Anima's token, config or provider-key files, the `~/.animaos-swarm` folder as a whole, or a browser's profile and cookie stores (Chrome, Chromium, Edge, Brave, Firefox, Safari) also needs approval, even when nothing is sent anywhere. The supervisor hands the server its tokens as file paths, not values, so they don't show in the process list.
 
 ## Side by Side with `bun dev`
 
@@ -108,6 +113,16 @@ Agents need owner approval to run `anima stop|quit|restart|update|config|autosta
 Ports and credential-store items never collide. **Data does by default**: `tools/workspace-dev` points the dev daemon's control-plane file at `~/.animaos-swarm/data/control-plane.json`, which is the installed program's file, so `history.sqlite` and `memory.sqlite` beside it are shared too. If both could run against one folder, give the dev daemon its own `ANIMAOS_RS_CONTROL_PLANE_FILE` (and `ANIMAOS_RS_PROVIDER_KEYS_FILE`) or use `ANIMAOS_DEV_EPHEMERAL=1`. A Telegram bot can only be connected to one copy; the other shows "This bot is already connected somewhere else."
 
 ## Updating
+
+### Windows setup installations
+
+Signed Windows x64 builds use the matching `windows-preview` or `windows-stable` release. The supervisor checks at startup and every 15 minutes unless `updates.check` is false. It downloads and verifies the complete NSIS package before displaying **Restart to update**. **Remind me later** hides that version in the current browser for 24 hours. A manual check is available in Settings, the tray, or through `anima check-update`.
+
+The owner action includes the displayed version. The supervisor checks the installer again, waits for the drain to settle, then exits. A separate helper starts setup, verifies the new app and monitors startup. A failed launch triggers recovery from `run/windows-update-backup/`. A deliberate Stop or Quit leaves confirmation for the next start. Unsigned installations and custom store locations require manual upgrades.
+
+See [Windows update builds and recovery](https://github.com/G9000/AnimaOS/blob/main/tools/release/README.md#windows-update-builds) for the signing, publication and recovery procedures.
+
+### Portable releases
 
 Releases are published from tags, and installed copies update only from published releases, never from local builds. An update is offered only when the latest stable GitHub release has the archive for this platform plus its `.sha256` and `.minisig` files. Before anything is swapped in, the archive must match its published SHA-256 and a detached **minisign** signature that verifies against the public key compiled into the binary (`hosts/anima/release-key.pub`), and the signature's trusted comment must name that exact release so an older signed build cannot be republished under a newer tag.
 

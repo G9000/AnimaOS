@@ -1,4 +1,5 @@
 use super::*;
+use crate::schedules::delivery::DeliveryResult;
 
 /// A message sends in its turn this many times; past it, newer ones go first.
 const ATTEMPTS_IN_ORDER: u32 = 3;
@@ -93,7 +94,7 @@ impl ConnectorManager {
             .get(connector_id)
             .filter(|record| record.is_active())
             .ok_or(ConnectorManagerError::ConnectorNotFound)?;
-        if connector.approved_chat.is_none() {
+        if connector.approved_chat.is_none() || state.is_agent_paused(&connector.agent_id) {
             return Ok(None);
         }
         let Some(outbound) = state
@@ -231,18 +232,9 @@ impl ConnectorManager {
         claim: Option<DeliveryClaim>,
         token: &TelegramBotToken,
     ) -> Result<bool, ConnectorManagerError> {
-        let Some(claim) = claim else {
+        let Some(mut claim) = claim else {
             return Ok(false);
         };
-        // Final committed-identity check immediately before transport. Once the
-        // request starts, revocation cannot unsend it: settlement stays fenced.
-        {
-            let _mutation = self.mutation_lock.lock().await;
-            let state = self.state.read().await;
-            if !self.claim_is_current(&state, &claim) {
-                return Ok(false);
-            }
-        }
         let connector_id = claim.connector.id.clone();
         let chat_id = &claim
             .connector
@@ -250,34 +242,62 @@ impl ConnectorManager {
             .as_ref()
             .expect("claim has chat")
             .id;
-        let outbound = &claim.outbound;
-        let attempted_at_ms = now_ms();
-        // Persist an unknown attempt before the external effect. A crash or a
-        // failed settlement must never leave a durable successful-send claim.
+        let mut attempted_at_ms = now_ms();
+        // Write Sending to the outbox before dispatch. A lost response or crash
+        // must not put this report back into the automatic queue.
         {
             let _mutation = self.mutation_lock.lock().await;
-            let (undo, persist) = {
-                let mut state = self.state.write().await;
-                if !self.claim_is_current(&state, &claim) {
-                    return Ok(false);
-                }
-                let undo = state.record_reminder_delivery(
-                    &outbound.id,
+            let mut state = self.state.write().await;
+            if !self.claim_is_current(&state, &claim)
+                || state.is_agent_paused(&claim.connector.agent_id)
+            {
+                return Ok(false);
+            }
+            let id = &claim.outbound.id;
+            let evidence = state.delivery_for(id);
+            let scheduled = id.starts_with(&format!("telegram:{connector_id}:schedule:"));
+            let valid = !scheduled || evidence.is_some_and(|(schedule, event)| {
+                schedule.agent_id == claim.connector.agent_id && !schedule.needs_recipient_review() &&
+                matches!(&schedule.target, crate::schedules::ScheduleTarget::Connector { connector_id: saved, .. } if saved == &connector_id) &&
+                schedule.target.matches_recipient(&state, &schedule.agent_id) &&
+                event.recipient.as_ref() == schedule.target.recipient() &&
+                matches!(event.result, DeliveryResult::Queued | DeliveryResult::Failed)
+            });
+            if let Some((_, event)) = evidence {
+                attempted_at_ms =
+                    attempted_at_ms.max(event.attempted_at_ms.unwrap_or(0).saturating_add(1));
+            }
+            let mut sending = claim.outbound.clone();
+            sending.delivery_state = if valid {
+                sending.attempted_at_ms = Some(attempted_at_ms);
+                OutboundDeliveryState::Sending
+            } else {
+                OutboundDeliveryState::Suppressed
+            };
+            state.outbound.insert(id.clone(), sending.clone());
+            let undo = if valid {
+                state.record_reminder_delivery(
+                    id,
                     attempted_at_ms,
                     None,
-                    crate::schedules::delivery::DeliveryResult::Unknown,
+                    DeliveryResult::Sending,
                     Vec::new(),
-                );
-                let persist = undo.as_ref().map(|_| state.control_plane_persist_request());
-                (undo, persist)
+                )
+            } else {
+                state.cancel_queued_delivery(id, attempted_at_ms)
             };
-            if let Some(persist) = persist {
-                if persist.save().await.is_err() {
-                    self.state.write().await.undo_reminder_delivery(undo);
-                    return Err(ConnectorManagerError::Persistence);
-                }
+            if state.control_plane_persist_request().save().await.is_err() {
+                state.outbound.insert(id.clone(), claim.outbound.clone());
+                state.undo_reminder_delivery(undo);
+                return Err(ConnectorManagerError::Persistence);
             }
+            state.publish_delivery(id);
+            if !valid {
+                return Ok(true);
+            }
+            claim.outbound = sending;
         }
+        let outbound = &claim.outbound;
         let delivery = self
             .registry
             .telegram(token)
@@ -291,6 +311,14 @@ impl ConnectorManager {
         let (previous_connector_outbound, delivery_undo, persist) = {
             let mut state = self.state.write().await;
             if !self.claim_is_current(&state, &claim) {
+                if let Some(row) = state
+                    .outbound
+                    .get_mut(&outbound.id)
+                    .filter(|r| **r == *outbound)
+                {
+                    row.delivery_state = OutboundDeliveryState::Unconfirmed;
+                }
+                state.interrupt_delivery(&outbound.id);
                 if delivery.is_ok() {
                     tracing::warn!(connector_id = %connector_id, outbound_id = %outbound.id, "Telegram send succeeded after delivery authority changed; settlement is uncertain");
                 }
@@ -312,7 +340,7 @@ impl ConnectorManager {
                 &outbound.id,
                 attempted_at_ms,
                 Some(delivered_at_ms),
-                result,
+                result.clone(),
                 message_ids,
             );
             {
@@ -321,16 +349,14 @@ impl ConnectorManager {
                     .get_mut(&outbound.id)
                     .ok_or(ConnectorManagerError::ConnectorNotFound)?;
                 record.attempts = record.attempts.saturating_add(1);
-                match &delivery {
-                    Ok(_) => {
-                        record.delivery_state = OutboundDeliveryState::Delivered;
+                record.delivery_state = match result {
+                    DeliveryResult::Sent => {
                         record.delivered_at_ms = Some(delivered_at_ms);
+                        OutboundDeliveryState::Delivered
                     }
-                    Err(_) => {
-                        record.delivery_state = OutboundDeliveryState::Failed;
-                        record.delivered_at_ms = None;
-                    }
-                }
+                    DeliveryResult::Failed => OutboundDeliveryState::Failed,
+                    _ => OutboundDeliveryState::Unconfirmed,
+                };
             }
             if delivery.is_ok() {
                 compact_delivered_outbox(&mut state.outbound, &connector_id, delivered_at_ms);
@@ -345,6 +371,10 @@ impl ConnectorManager {
                 .retain(|_, record| record.connector_id != connector_id);
             state.outbound.extend(previous_connector_outbound);
             state.undo_reminder_delivery(delivery_undo);
+            if let Some(row) = state.outbound.get_mut(&outbound.id) {
+                row.delivery_state = OutboundDeliveryState::Unconfirmed;
+            }
+            state.interrupt_delivery(&outbound.id);
             drop(state);
             self.statuses
                 .lock()
@@ -352,6 +382,7 @@ impl ConnectorManager {
                 .insert(connector_id, ConnectorRuntimeStatus::Error);
             return Err(ConnectorManagerError::Persistence);
         }
+        self.state.read().await.publish_delivery(&outbound.id);
         match delivery {
             Ok(_) => {
                 self.refresh_operational_status(&connector_id).await;

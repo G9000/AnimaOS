@@ -48,11 +48,26 @@ await client.workspace.put({
 | `put(config)`                     | Save the workspace (`rootPath`, `companyName`, `mission`, optional `values`)            |
 | `validate(config)`                | Same body with `validateOnly`; reports `rootPathExists` without saving                  |
 | `inspect(rootPath)`               | Whether the folder holds an Anima `anima.yaml`, with a preview of its `agents`          |
-| `resume(rootPath)`                | Bring back the agents saved in that folder's `anima.yaml`                               |
+| `resume(rootPath, review)`        | Import the reviewed agent list using a new local access choice                               |
 | `bootstrap({ workspace, agent })` | Create the workspace, its first agent and the workspace steward in one call             |
 | `pickFolder()`                    | Open a native folder picker on the daemon's machine (`rootPath` is `null` if cancelled) |
 
-An existing folder can be used as a workspace: setup keeps its files and adds `anima.yaml`. If the folder already has one, `inspect()` reports it and `resume()` restores its saved agents.
+Setup keeps existing files and adds `anima.yaml`. When that file already exists, show the owner the requested tools, blocked actions and local name matches returned by `inspect()`. Ask for a local choice before importing.
+
+```typescript
+const preview = await client.workspace.inspect(rootPath);
+if (preview.found && preview.reviewRevision) {
+  // After the owner reviews preview.agents and chooses Ask before acting.
+  await client.workspace.resume(rootPath, {
+    access: 'ask',
+    reviewRevision: preview.reviewRevision,
+  });
+}
+```
+
+Choose `ask` to review changes, execution, network actions and delegation, `read_only` to keep only the listed inspection tools, or `allow` to allow routine actions. The console starts on `ask`. A file can restrict these choices through `deniedActions`. An empty or inspection-only tool list stays read-only. Same-name agents keep their local settings. Unrestricted and credentials never travel in the file.
+
+Older one-argument calls must be updated. If the folder contents or matching agents change, a stale review returns HTTP 409. Inspect again and show a fresh choice. A roster with no new agents also returns 409. Restarting the same profile uses its existing grants.
 
 ## Browse Files
 
@@ -111,7 +126,8 @@ console.log(capabilities.limitations);
 The daemon processes speech on an explicit owner request. Dictation returns draft text without creating a message or attachment.
 
 - **Check availability** with `client.voice.capabilities(agentId, sessionId)` or `client.voice.previewCapabilities()` before creating a chat. This reports the configured provider, availability and reason without loading a model.
-- **Local dictation** requires `ANIMAOS_STT_ENABLED=true`, `ANIMAOS_STT_PROVIDER=local`, a Python executable with faster-whisper and local model files. Pass an `audio/wav` blob to `client.voice.dictate(agentId, sessionId, operationId, wav, { language: 'en' })` or `client.voice.previewLocal(operationId, wav)` for a new draft. Omit the language for automatic detection. Each attempt needs a fresh UUID v4. A silent clip returns HTTP 422 with code `no_speech`. Cancel with `voice.cancel(agentId, sessionId, operationId)` or `voice.cancelPreview(operationId)`.
+- **Install Whisper Base** with `client.voice.installWhisper(true, { signal })` after the owner approves the 83 MB download. Use `client.voice.whisperStatus()` to inspect progress without downloading. A `managed` status means the daemon has manual transcription settings. A `ready` pack works offline, including after restart. Call `client.voice.checkLocal(operationId)` to load the model without recording.
+- **Local dictation** uses the installed `whisper-base` model or a manually configured `faster-whisper` worker. Pass an `audio/wav` blob to `client.voice.dictate(agentId, sessionId, operationId, wav, { language: 'en' })` or `client.voice.previewLocal(operationId, wav)` for a new draft. Omit the language for automatic detection. Each attempt needs a fresh UUID v4. A silent clip returns HTTP 422 with code `no_speech`. Cancel with `voice.cancel(agentId, sessionId, operationId)` or `voice.cancelPreview(operationId)`.
 - **Attachment transcription** uses `client.voice.transcribe(agentId, sessionId, { operationId, attachmentId, provider, consent: true })` with the configured provider. The OpenAI provider requires a server OpenAI Platform API key and transfers the recording to OpenAI.
 - **Ming 3.0** runs on the daemon computer with GPU acceleration when available. Check `client.speech.mingStatus()`. After approval, `client.speech.installMing(true)` downloads the model and audio.cpp runtime (about 1.8 GB). Use `client.speech.previewMing(operationId, 'US_Emma')` for the fixed sample or `client.speech.generateMing(agentId, sessionId, { operationId, messageId, text, voice: 'UK_Charlotte', consent: true })` for a saved reply. The SDK exports `MING_VOICES` and `isMingVoice`.
 - **Kokoro** runs on the CPU. Check `client.speech.kokoroStatus()`. After approval, `client.speech.installKokoro(true)` downloads the 95 MB pack. Use `client.speech.previewKokoro(operationId, 'af_heart')` for the fixed sample or `client.speech.generateKokoro(agentId, sessionId, { operationId, messageId, text, voice: 'bf_emma', consent: true })` for a saved reply. The SDK exports `KOKORO_VOICES` and `isKokoroVoice`.

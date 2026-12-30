@@ -21,6 +21,7 @@ struct Fake {
     exchanges: AtomicUsize,
     sends: AtomicUsize,
     refreshes: AtomicUsize,
+    cancel_on_refresh: std::sync::Mutex<Option<anima_core::CancelSignal>>,
     ambiguous: bool,
     gate: std::sync::Mutex<Option<Arc<Semaphore>>>,
     claim_path: std::sync::Mutex<Option<std::path::PathBuf>>,
@@ -70,6 +71,9 @@ impl MailTransport for Fake {
     }
     async fn refresh(&self, _: &OAuthConfig, _: &str) -> Result<GoogleOAuthTokens, MailError> {
         self.refreshes.fetch_add(1, Ordering::SeqCst);
+        if let Some(cancel) = self.cancel_on_refresh.lock().unwrap().take() {
+            cancel.cancel();
+        }
         Ok(tokens())
     }
     async fn account(&self, _: Provider, _: &str) -> Result<String, MailError> {
@@ -411,6 +415,184 @@ fn input() -> DraftInput {
         body: "Message".into(),
     }
 }
+
+async fn unrestricted_run(
+    state: &SharedDaemonState,
+    manager: &MailManager,
+    agent: &str,
+) -> RunLink {
+    use crate::permissions::PermissionMode;
+    let run = crate::agent_runs::test_support::ledger_run(&manager.runs, agent, "chat:mail").await;
+    let mut state = state.write().await;
+    state.live.runs().register(&run.run_id);
+    let mut config = state.agents[agent].config().clone();
+    PermissionMode::Unrestricted.store(&mut config);
+    state.restore_agent_config(agent, config);
+    PermissionMode::Unrestricted.apply(&mut state, agent, None, false);
+    run
+}
+
+async fn run_draft(manager: &MailManager, run: &RunLink, connector: &MailConnector) -> MailDraft {
+    manager
+        .create_draft_checked(
+            &run.agent_id,
+            &connector.id,
+            connector.provider,
+            input(),
+            Some(run),
+            |_| Ok(()),
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn unrestricted_mail_only_sends_the_creating_runs_draft_once() {
+    let (state, manager, fake, agent) = fixture(false).await;
+    let c = connect(&manager, &agent).await;
+    let run = unrestricted_run(&state, &manager, &agent).await;
+    let draft = run_draft(&manager, &run, &c).await;
+    let other =
+        crate::agent_runs::test_support::ledger_run(&manager.runs, &agent, "chat:other").await;
+    state.read().await.live.runs().register(&other.run_id);
+    let owner = manager
+        .create_draft(&agent, &c.id, Provider::Gmail, input())
+        .await
+        .unwrap();
+    assert!(manager.send_unrestricted(&run, &owner.id).await.is_err());
+    assert!(manager.send_unrestricted(&other, &draft.id).await.is_err());
+    let restored: MailDraft =
+        serde_json::from_value(serde_json::to_value(&draft).unwrap()).unwrap();
+    assert!(restored.origin.is_none());
+    let deleting = manager.runs.begin_agent_deletion(&agent);
+    assert!(manager.send_unrestricted(&run, &draft.id).await.is_err());
+    drop(deleting);
+    state
+        .write()
+        .await
+        .agent_lifecycle
+        .archived
+        .insert(agent.clone());
+    assert!(manager.send_unrestricted(&run, &draft.id).await.is_err());
+    state.write().await.agent_lifecycle.archived.remove(&agent);
+    assert_eq!(fake.sends.load(Ordering::SeqCst), 0);
+    let sent = manager.send_unrestricted(&run, &draft.id).await.unwrap();
+    assert_eq!(sent.state, DraftState::Sent);
+    assert!(manager.send_unrestricted(&run, &draft.id).await.is_err());
+    assert!(manager
+        .resolve(&agent, &c.id, Provider::Gmail, &draft.id, true)
+        .await
+        .is_err());
+    assert_eq!(fake.sends.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn unrestricted_mail_rechecks_live_run_after_refresh_before_claim() {
+    let (state, manager, fake, agent) = fixture(false).await;
+    let c = connect(&manager, &agent).await;
+    let run = unrestricted_run(&state, &manager, &agent).await;
+    let draft = run_draft(&manager, &run, &c).await;
+    manager
+        .credentials
+        .put(
+            &c.id,
+            GoogleOAuthTokens::new(
+                "expired".to_string().into(),
+                "old-refresh".to_string().into(),
+                0,
+            ),
+        )
+        .await
+        .unwrap();
+    let cancel = state
+        .read()
+        .await
+        .live
+        .runs()
+        .control(&run.run_id)
+        .unwrap()
+        .cancel;
+    *fake.cancel_on_refresh.lock().unwrap() = Some(cancel);
+    assert_eq!(
+        manager
+            .send_unrestricted(&run, &draft.id)
+            .await
+            .unwrap_err(),
+        MailError::Conflict
+    );
+    assert_eq!(fake.refreshes.load(Ordering::SeqCst), 1);
+    assert_eq!(fake.sends.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        state.read().await.mail_drafts[&draft.id].state,
+        DraftState::Pending
+    );
+}
+
+#[tokio::test]
+async fn unrestricted_mail_rechecks_the_level_after_a_downgrade() {
+    use crate::permissions::PermissionMode;
+    let (state, manager, fake, agent) = fixture(false).await;
+    let c = connect(&manager, &agent).await;
+    let run = unrestricted_run(&state, &manager, &agent).await;
+    let draft = run_draft(&manager, &run, &c).await;
+    {
+        let mut state = state.write().await;
+        let mut config = state.agents[&agent].config().clone();
+        PermissionMode::FullAccess.store(&mut config);
+        state.restore_agent_config(&agent, config);
+        PermissionMode::FullAccess.apply(&mut state, &agent, None, false);
+    }
+    assert!(manager.send_unrestricted(&run, &draft.id).await.is_err());
+    assert_eq!(fake.sends.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        state.read().await.mail_drafts[&draft.id].state,
+        DraftState::Pending
+    );
+}
+
+#[tokio::test]
+async fn unrestricted_mail_reconnect_invalidates_only_the_autonomous_grant() {
+    let (state, manager, fake, agent) = fixture(false).await;
+    let c = connect(&manager, &agent).await;
+    let run = unrestricted_run(&state, &manager, &agent).await;
+    let draft = run_draft(&manager, &run, &c).await;
+    let reconnected = connect(&manager, &agent).await;
+    assert_eq!(reconnected.id, c.id);
+    assert!(manager.send_unrestricted(&run, &draft.id).await.is_err());
+    assert_eq!(fake.sends.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        manager
+            .resolve(&agent, &c.id, Provider::Gmail, &draft.id, true)
+            .await
+            .unwrap()
+            .state,
+        DraftState::Sent
+    );
+}
+
+#[tokio::test]
+async fn unrestricted_generic_mail_keeps_unknown_terminal_without_enabling_auto_reply() {
+    let (state, manager, fake, _, agent) = generic_tests::fixture(true).await;
+    let setup = serde_json::from_value(generic_tests::setup_json(false)).unwrap();
+    let c = manager.connect_email(&agent, setup).await.unwrap();
+    let run = unrestricted_run(&state, &manager, &agent).await;
+    let draft = run_draft(&manager, &run, &c).await;
+    assert_eq!(
+        manager
+            .send_unrestricted(&run, &draft.id)
+            .await
+            .unwrap()
+            .state,
+        DraftState::Unknown
+    );
+    assert!(manager.send_unrestricted(&run, &draft.id).await.is_err());
+    assert!(manager
+        .resolve(&agent, &c.id, Provider::Email, &draft.id, true)
+        .await
+        .is_err());
+    assert_eq!(fake.sends.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn oauth_is_single_use_and_drafts_never_send_until_approval() {
     let (_state, m, f, agent) = fixture(false).await;
@@ -811,4 +993,110 @@ async fn send_transport_observes_durable_sending_claim() {
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(persisted["mailDrafts"][0]["state"], "sent");
     std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn unrestricted_owner_chat_dispatches_a_separate_email_action_exactly_once() {
+    use crate::agent_runs::{
+        action_receipts::RunActionJournal,
+        test_support::{gated_context, tool_input},
+        tool_scope,
+    };
+    use crate::tools::{account_action, catalog::RunToolCatalog};
+    use anima_core::{DataValue, ToolCall};
+
+    let (state, manager, fake, agent) = fixture(false).await;
+    connect(&manager, &agent).await;
+    let run = unrestricted_run(&state, &manager, &agent).await;
+    let (mut actor, cancel) = {
+        let mut guard = state.write().await;
+        guard.mail_manager = Some(manager.weak());
+        (
+            guard.get_agent(&agent).unwrap().state,
+            guard
+                .live
+                .runs()
+                .control(&run.run_id)
+                .unwrap()
+                .cancel
+                .clone(),
+        )
+    };
+    let original = actor.config.clone();
+    actor.config.tools = Some(tool_scope::select(
+        &original,
+        &[],
+        tool_scope::Scope {
+            owner_chat: true,
+            ..Default::default()
+        },
+    ));
+    assert!(actor.config.allows_tool(account_action::NAME));
+    let catalog = Arc::new(RunToolCatalog::new(
+        &state,
+        run.clone(),
+        cancel.clone(),
+        &original,
+        &actor,
+        None,
+    ));
+    let journal = RunActionJournal::new(
+        &state,
+        manager.runs.control_plane_transactions(),
+        run.clone(),
+        cancel.clone(),
+        None,
+    );
+    let context = gated_context(&manager.runs, &run, cancel)
+        .await
+        .with_standing_owner_turn(true)
+        .with_action_journal(journal)
+        .with_tool_catalog(Some(catalog))
+        .with_mail(Some(manager));
+    let execute = |id: &str, name: &str, fields: &[(&str, &str)]| {
+        context.clone().execute_tool(
+            actor.clone(),
+            tool_input(&agent, &run.session_id),
+            ToolCall {
+                id: id.into(),
+                name: name.into(),
+                args: fields
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), DataValue::String(v.to_string())))
+                    .collect(),
+            },
+        )
+    };
+    let draft = execute(
+        "prepare",
+        "mail_create_draft",
+        &[
+            ("provider", "gmail"),
+            ("to", "friend@example.test"),
+            ("subject", "Confirmation"),
+            ("body", "All set."),
+        ],
+    )
+    .await;
+    assert!(draft.error.is_none(), "{:?}", draft.error);
+    let id = state
+        .read()
+        .await
+        .mail_drafts
+        .values()
+        .next()
+        .unwrap()
+        .id
+        .clone();
+    assert!(draft.data.unwrap().text.contains(&id));
+    assert_eq!(fake.sends.load(Ordering::SeqCst), 0);
+    let args = [("action", "send_email"), ("change_id", id.as_str())];
+    let sent = execute("send", account_action::NAME, &args).await;
+    assert!(sent.error.is_none(), "{:?}", sent.error);
+    assert!(sent.data.unwrap().text.contains("provider accepted"));
+    let _ = execute("repeated-send", account_action::NAME, &args).await;
+    assert_eq!(fake.sends.load(Ordering::SeqCst), 1);
+    let guard = state.read().await;
+    assert_eq!(guard.mail_drafts[&id].state, DraftState::Sent);
+    assert!(guard.approvals.pending().is_empty());
 }

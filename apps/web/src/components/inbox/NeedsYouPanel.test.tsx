@@ -159,8 +159,12 @@ describe('NeedsYouPanel', () => {
     const user = userEvent.setup();
     const props = renderPanel();
     const list = screen.getByRole('list', { name: 'Waiting for you' });
-    expect(within(list).getByText('Plan: Lisbon trip')).toBeVisible();
+    expect(
+      within(list).getByRole('region', { name: 'Plan: Lisbon trip' }),
+    ).toBeVisible();
 
+    expect(within(list).getByText('Book the flight')).toBeVisible();
+    expect(within(list).getByRole('button', { name: 'Revise' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Start plan' }));
     expect(props.decideApproval).toHaveBeenCalledWith(approval, {
       decision: 'allow_once',
@@ -177,7 +181,7 @@ describe('NeedsYouPanel', () => {
         .fn()
         .mockResolvedValue('This approval is no longer waiting.'),
     });
-    await user.click(screen.getByRole('button', { name: 'Not now' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This approval is no longer waiting.',
     );

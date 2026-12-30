@@ -487,6 +487,7 @@ async fn revoked_delivery_credential_stops_worker_and_requires_replacement() {
                 assistant_message_id: "assistant-revoked".into(),
                 text: "cannot deliver".into(),
                 created_at_ms: super::now_ms(),
+                attempted_at_ms: None,
                 delivered_at_ms: None,
                 attempts: 0,
                 delivery_state: crate::connectors::OutboundDeliveryState::Pending,

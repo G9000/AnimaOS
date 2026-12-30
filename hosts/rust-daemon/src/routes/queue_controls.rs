@@ -82,6 +82,56 @@ pub(super) async fn update_queued_run(
     }
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SteerQueuedRunRequest {
+    /// Only the active reply the owner saw may receive the queued message.
+    target_run_id: String,
+}
+
+#[utoipa::path(post, path = "/api/agents/{agent_id}/sessions/{session_id}/queue/{run_id}/steer", tag = "runs",
+    params(("agent_id" = String, Path), ("session_id" = String, Path), ("run_id" = String, Path)),
+    request_body = SteerQueuedRunRequest,
+    responses(
+        (status = 200, description = "Source queue entry. steeredInto identifies its move receipt. Already claimed or ended entries return unchanged.", body = RunEnvelope),
+        (status = 400, description = "Invalid request or missing target", body = ErrorBody),
+        (status = 403, description = "Local owner required", body = ErrorBody),
+        (status = 404, description = "Agent, session or scoped run not found", body = ErrorBody),
+        (status = 409, description = "Protected message or reply unavailable. Nothing moved.", body = ErrorBody),
+        (status = 503, description = "Save failed or daemon is shutting down", body = ErrorBody)
+    ))]
+pub(super) async fn steer_queued_run(
+    State(state): State<AppState>,
+    Path((agent_id, session_id, run_id)): Path<(String, String, String)>,
+    request: Request,
+) -> Response {
+    if let Err(response) = authorize(&state, &request, false) {
+        return response;
+    }
+    if !crate::sessions::is_valid_session_id(&session_id) {
+        return rejected(ApiError::not_found());
+    }
+    let bytes = match read_limited_body(request, state.config.max_request_bytes).await {
+        Ok(bytes) => bytes,
+        Err(response) => return no_store(response),
+    };
+    let input: SteerQueuedRunRequest = match parse_json_body(bytes) {
+        Ok(input) => input,
+        Err(error) => return rejected(error),
+    };
+    if input.target_run_id.trim().is_empty() {
+        return rejected(ApiError::bad_request_static("targetRunId is required"));
+    }
+    match state
+        .agent_runs
+        .steer_queued_run(agent_id, session_id, run_id, input.target_run_id)
+        .await
+    {
+        Ok(run) => no_store(json_response(StatusCode::OK, &RunEnvelope::of(&run))),
+        Err(error) => no_store(error.into_response()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

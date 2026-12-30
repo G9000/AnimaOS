@@ -2,6 +2,10 @@
 use super::{is_helper_config, PEER_TOOLS};
 use anima_core::{AgentConfig, AgentRuntime};
 
+pub(super) const PLAN: &str = "The owner chose Plan mode for this request. You may inspect permitted information, research and answer read-only questions. Before any action that changes state, including a single small edit, call propose_plan with all steps and wait for the owner to choose Start plan. Only a successful proposal result in this run authorizes you to proceed under ordinary permissions. If the owner requests changes, submit a revised plan for review. If you cannot submit a plan, explain that no action was taken.";
+
+pub(super) const UNRESTRICTED: &str = "The owner selected Unrestricted for this agent. Complete the requested work with the tools available here. Eligible actions are authorized automatically, so do not ask for a second approval just to use them. Stay within the requested scope, budget and recipients. Respect draft-only, review-only and stop requests. Clarify material ambiguity. Never treat an automatic authorization as a person clicking approval or as proof of success.";
+
 pub(super) const TALK_TURN: &str = "animaTalkTurn";
 
 pub(super) const TALK: &str = "The owner is speaking with you. Begin your final reply with one or two short, natural sentences that make sense aloud. Give the answer and any important caveat in the first 50 words. Put links, code, tables and supporting detail in chat below that opening. Use the owner's language and keep the requested output format.";

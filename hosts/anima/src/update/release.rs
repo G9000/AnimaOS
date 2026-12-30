@@ -64,7 +64,7 @@ pub fn current_target() -> Option<&'static str> {
 pub fn http_client() -> reqwest::Result<Client> {
     Client::builder()
         .use_rustls_tls()
-        .user_agent(concat!("anima/", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("anima/{}", crate::APP_VERSION))
         .redirect(redirect::Policy::custom(|attempt| {
             if attempt.url().scheme() != "https" {
                 attempt.error("refusing to follow a redirect to a non-https URL")
@@ -239,7 +239,10 @@ pub async fn download_binary(
     .map_err(|error| UpdateError::Io(std::io::Error::other(error)))?
 }
 
-async fn read_body(mut response: reqwest::Response, limit: u64) -> Result<Vec<u8>, UpdateError> {
+pub(super) async fn read_body(
+    mut response: reqwest::Response,
+    limit: u64,
+) -> Result<Vec<u8>, UpdateError> {
     let status = response.status();
     if !status.is_success() {
         let url = response.url();

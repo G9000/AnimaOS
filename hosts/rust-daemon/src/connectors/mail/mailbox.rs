@@ -466,6 +466,7 @@ impl MailManager {
                                 id: commit_draft_id.clone(),
                                 connector_id: commit_id.clone(),
                                 legacy_review: None,
+                                origin: None,
                                 to: input.to,
                                 subject: input.subject,
                                 body: input.body,

@@ -107,6 +107,29 @@ fn crashed_shows_the_problem_and_start() {
 }
 
 #[test]
+fn windows_update_only_offers_a_restart_after_verification() {
+    let mut status = sample_status(ServerState::Running);
+    status.update.channel = Some("preview".into());
+    status.update.stage = Some("Verifying Windows update".into());
+    let checking = menu_model(&status);
+    assert!(!item(&checking, "check").enabled);
+    assert!(!ids(&checking).contains(&"update"));
+    status.update.available = Some("1.2.4-preview.9".into());
+    status.update.stage = None;
+    let ready = menu_model(&status);
+    assert_eq!(
+        item(&ready, "update").label,
+        "Restart to update to v1.2.4-preview.9"
+    );
+    assert_eq!(
+        item(&ready, "status").label,
+        "v1.2.4-preview.9 is ready to install"
+    );
+    status.pending = Some(Action::Update);
+    assert!(!item(&menu_model(&status), "update").enabled);
+}
+
+#[test]
 fn update_available_shows_update_label() {
     let mut status = sample_status(ServerState::Running);
     status.update.available = Some("0.2.1".to_string());

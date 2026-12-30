@@ -94,9 +94,7 @@ async fn telegram_reminder(
             agent_id.into(),
             "Remind me to call the bank".into(),
             ScheduleTrigger::Once { at_ms: now_ms() },
-            ScheduleTarget::Connector {
-                connector_id: connector_id.into(),
-            },
+            service.test_target(connector_id).await,
             true,
             None,
             Some(now_ms()),
@@ -343,7 +341,7 @@ async fn a_notice_that_could_not_be_saved_leaves_nothing_behind() {
 }
 
 #[tokio::test]
-async fn snoozing_a_reminder_whose_bot_was_removed_moves_it_to_the_main_chat() {
+async fn snoozing_a_reminder_with_a_removed_bot_requires_a_new_choice() {
     let (service, state, agent, manager, _) =
         fixture(vec![Step::Text(vec!["Call."]), Step::Text(vec!["Again."])]).await;
     let connector = telegram(&state, &manager, &agent).await;
@@ -351,17 +349,30 @@ async fn snoozing_a_reminder_whose_bot_was_removed_moves_it_to_the_main_chat() {
     assert_eq!(service.tick_at(now_ms()).await.unwrap(), 1);
     manager.delete(connector.id.clone()).await.unwrap();
 
-    let snoozed = service
-        .automations()
-        .snooze(&agent, &record.id, 15, now_ms(), None)
+    assert_eq!(
+        service
+            .automations()
+            .snooze(&agent, &record.id, 15, now_ms(), None)
+            .await,
+        Err(ScheduleError::TargetUnavailable)
+    );
+    assert!(!schedule(&state, &record.id).await.enabled);
+    let updated = service
+        .update(
+            &agent,
+            &record.id,
+            None,
+            None,
+            Some(ScheduleTarget::Workspace),
+            None,
+        )
         .await
         .unwrap();
-    assert!(snoozed.enabled);
-    assert_eq!(snoozed.target, ScheduleTarget::Workspace);
-    DaemonState::new()
-        .restore_control_plane_snapshot(state.read().await.control_plane_snapshot())
-        .expect("the daemon starts again after the snooze");
-
+    let snoozed = service
+        .automations()
+        .snooze(&agent, &updated.id, 15, now_ms(), None)
+        .await
+        .unwrap();
     assert_eq!(service.tick_at(snoozed.next_due_at_ms).await.unwrap(), 1);
     let main = messages_in(&state, &agent, MAIN_ROOM).await;
     assert_eq!(body(main.last().unwrap()), "Again.");
@@ -380,9 +391,7 @@ async fn telegram_repeating(
             ScheduleTrigger::Interval {
                 interval_ms: 60_000,
             },
-            ScheduleTarget::Connector {
-                connector_id: connector_id.into(),
-            },
+            service.test_target(connector_id).await,
             true,
             None,
             Some(now_ms()),
@@ -404,30 +413,28 @@ async fn removing_a_bot_keeps_its_reminders_and_says_what_changed() {
     manager.delete(connector.id.clone()).await.unwrap();
 
     let moved = schedule(&state, &reminder.id).await;
-    assert!(moved.enabled);
-    assert_eq!(moved.target, ScheduleTarget::Workspace);
+    assert!(!moved.enabled);
+    assert_eq!(moved.target, reminder.target);
     assert_eq!(moved.next_due_at_ms, reminder.next_due_at_ms);
     let off = schedule(&state, &repeating.id).await;
     assert!(!off.enabled);
     assert_eq!(schedule(&state, &unrelated.id).await, unrelated);
     let main = messages_in(&state, &agent, MAIN_ROOM).await;
     assert_eq!(main.len(), 1, "{main:?}");
-    let (here, now_off) = main[0]
+    assert!(main[0]
         .content
         .text
-        .split_once("These automations are now off")
-        .unwrap();
-    assert!(here.contains("- Remind me to call the bank"), "{here}");
-    assert!(now_off.contains("- Morning briefing"), "{now_off}");
+        .contains("- Remind me to call the bank"));
+    assert!(main[0].content.text.contains("- Morning briefing"));
+    assert!(main[0].content.text.contains("paused"));
     DaemonState::new()
         .restore_control_plane_snapshot(state.read().await.control_plane_snapshot())
         .expect("the removal restores");
 
-    // The reminder still comes, in the main chat.
+    // Neither automation silently moves to another destination.
     state.write().await.schedules.remove(&unrelated.id);
-    assert_eq!(service.tick_at(now_ms()).await.unwrap(), 1);
-    let main = messages_in(&state, &agent, MAIN_ROOM).await;
-    assert_eq!(body(&main[1]), "Call the bank now.");
+    assert_eq!(service.tick_at(now_ms()).await.unwrap(), 0);
+    assert_eq!(messages_in(&state, &agent, MAIN_ROOM).await.len(), 1);
     manager.shutdown().await;
 }
 
@@ -472,4 +479,319 @@ async fn an_earlier_failed_send_does_not_stop_later_telegram_automations() {
         assert_eq!(state.read().await.outbound.len(), usize::from(runs));
         manager.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn selecting_a_private_chat_never_implies_consent_to_a_group() {
+    let (service, state, agent, manager, _) = fixture(vec![]).await;
+    let connector = telegram(&state, &manager, &agent).await;
+    let autos = service.automations();
+    let private = service.test_target(&connector.id).await;
+    assert_eq!(
+        autos.telegram_target(&agent, None).await,
+        Some(private.clone())
+    );
+    let schedule = telegram_repeating(&service, &agent, &connector.id).await;
+    {
+        let mut guard = state.write().await;
+        let mut shared = guard.connectors[&connector.id].clone();
+        shared.id = "a-shared-connector".into();
+        shared.bot.id = "99".into();
+        let chat = shared.approved_chat.as_mut().unwrap();
+        chat.id = "-55".into();
+        chat.kind = TelegramChatKind::Group;
+        guard.connectors.insert(shared.id.clone(), shared);
+    }
+    assert!(autos.telegram_target(&agent, None).await.is_none());
+    assert!(autos.telegram_target(&agent, Some("-55")).await.is_none());
+    assert_eq!(
+        autos.telegram_target(&agent, Some("2")).await,
+        Some(private)
+    );
+    let shared = service.test_target("a-shared-connector").await;
+    let mut denied = shared.clone();
+    if let ScheduleTarget::Connector {
+        recipient: Some(recipient),
+        ..
+    } = &mut denied
+    {
+        recipient.allow_group = false;
+    }
+    let change = |target| AutomationPatch {
+        target: Some(target),
+        ..Default::default()
+    };
+    assert!(autos
+        .update(&agent, &schedule.id, change(denied), now_ms())
+        .await
+        .is_err());
+    assert!(autos
+        .update_from_agent(&agent, &schedule.id, change(shared.clone()), now_ms())
+        .await
+        .is_err());
+    let saved = autos
+        .update(&agent, &schedule.id, change(shared.clone()), now_ms())
+        .await
+        .unwrap();
+    assert_eq!(saved.target, shared);
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn changed_or_missing_recipients_pause_without_substitution_until_an_owner_rebinds() {
+    let (service, state, agent, manager, model) = fixture(vec![]).await;
+    let connector = telegram(&state, &manager, &agent).await;
+    let job = telegram_repeating(&service, &agent, &connector.id).await;
+    for (legacy, missing) in [(true, false), (true, true), (false, true)] {
+        let mut snapshot = state.read().await.control_plane_snapshot();
+        if legacy {
+            // An old connector-only schedule cannot inherit today's paired chat.
+            if let ScheduleTarget::Connector { recipient, .. } = &mut snapshot.schedules[0].target {
+                *recipient = None;
+            }
+        }
+        if missing {
+            snapshot.connectors.clear();
+        }
+        let mut restored = DaemonState::new();
+        restored.restore_control_plane_snapshot(snapshot).unwrap();
+        assert!(!restored.schedules[&job.id].enabled);
+        assert!(restored.schedules[&job.id].needs_recipient_review());
+    }
+
+    state
+        .write()
+        .await
+        .connectors
+        .get_mut(&connector.id)
+        .unwrap()
+        .approved_chat
+        .as_mut()
+        .unwrap()
+        .id = "300".into();
+    assert_eq!(service.tick_at(now_ms()).await.unwrap(), 0);
+    assert!(model.requests().is_empty());
+    let paused = schedule(&state, &job.id).await;
+    assert!(!paused.enabled);
+    assert_eq!(paused.target, job.target);
+    assert!(paused.needs_recipient_review());
+    assert!(state.read().await.outbound.is_empty());
+
+    // Even if the old chat returns, a blind resume must not clear the warning.
+    state
+        .write()
+        .await
+        .connectors
+        .get_mut(&connector.id)
+        .unwrap()
+        .approved_chat
+        .as_mut()
+        .unwrap()
+        .id = "2".into();
+    let autos = service.automations();
+    let resume = AutomationPatch {
+        enabled: Some(true),
+        ..Default::default()
+    };
+    assert!(autos
+        .update(&agent, &job.id, resume.clone(), now_ms())
+        .await
+        .is_err());
+    let rebound = autos
+        .update(
+            &agent,
+            &job.id,
+            AutomationPatch {
+                target: Some(job.target),
+                ..resume
+            },
+            now_ms(),
+        )
+        .await
+        .unwrap();
+    assert!(rebound.enabled && !rebound.needs_recipient_review());
+    manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn uncertain_attempts_survive_restart_and_only_one_confirmed_resend_can_queue() {
+    let (service, state, agent, manager, model) =
+        fixture(vec![Step::Text(vec!["Check in."])]).await;
+    let connector = telegram(&state, &manager, &agent).await;
+    let job = telegram_reminder(&service, &agent, &connector.id).await;
+    assert_eq!(service.tick_at(now_ms()).await.unwrap(), 1);
+    manager.shutdown().await;
+    let event = schedule(&state, &job.id)
+        .await
+        .latest_deliveries()
+        .remove(0);
+    let id = event.outbound_id.unwrap();
+    let attempted = now_ms();
+    {
+        let mut guard = state.write().await;
+        let row = guard.outbound.get_mut(&id).unwrap();
+        row.delivery_state = OutboundDeliveryState::Sending;
+        row.delivered_at_ms = None;
+        guard.record_reminder_delivery(
+            &id,
+            attempted,
+            None,
+            delivery::DeliveryResult::Sending,
+            vec![],
+        );
+        let mut recovered = DaemonState::new();
+        recovered
+            .restore_control_plane_snapshot(guard.control_plane_snapshot())
+            .unwrap();
+        assert_eq!(
+            recovered.outbound[&id].delivery_state,
+            OutboundDeliveryState::Unconfirmed
+        );
+        assert!(!recovered.outbound[&id].delivery_state.awaits_delivery());
+        assert_eq!(
+            recovered.schedules[&job.id].latest_deliveries()[0].result,
+            delivery::DeliveryResult::Unknown
+        );
+        guard.outbound.get_mut(&id).unwrap().delivery_state = OutboundDeliveryState::Unconfirmed;
+        guard.interrupt_delivery(&id);
+    }
+    let autos = service.automations();
+    let request = |time, confirm| ResendRequest {
+        occurrence_id: event.occurrence_id.clone(),
+        outbound_id: id.clone(),
+        attempted_at_ms: time,
+        accept_duplicate_risk: confirm,
+    };
+    assert!(autos
+        .resend(agent.clone(), job.id.clone(), request(attempted, false))
+        .await
+        .is_err());
+    assert!(autos
+        .resend(agent.clone(), job.id.clone(), request(attempted - 1, true))
+        .await
+        .is_err());
+    // A changed pairing on the same connector and an explicit owner rebind
+    // both invalidate the old route. Neither can redirect a saved payload.
+    state
+        .write()
+        .await
+        .connectors
+        .get_mut(&connector.id)
+        .unwrap()
+        .approved_chat
+        .as_mut()
+        .unwrap()
+        .id = "88".into();
+    assert!(autos
+        .resend(agent.clone(), job.id.clone(), request(attempted, true))
+        .await
+        .is_err());
+    let replacement = service.test_target(&connector.id).await;
+    let retarget = |target| AutomationPatch {
+        target: Some(target),
+        active_hours: Some(None),
+        ..Default::default()
+    };
+    autos
+        .update(&agent, &job.id, retarget(replacement), now_ms())
+        .await
+        .unwrap();
+    assert!(autos
+        .resend(agent.clone(), job.id.clone(), request(attempted, true))
+        .await
+        .is_err());
+    assert_eq!(
+        state.read().await.outbound[&id].delivery_state,
+        OutboundDeliveryState::Unconfirmed
+    );
+    state
+        .write()
+        .await
+        .connectors
+        .get_mut(&connector.id)
+        .unwrap()
+        .approved_chat
+        .as_mut()
+        .unwrap()
+        .id = "2".into();
+    autos
+        .update(&agent, &job.id, retarget(job.target.clone()), now_ms())
+        .await
+        .unwrap();
+    let queued = autos
+        .resend(agent.clone(), job.id.clone(), request(attempted, true))
+        .await
+        .unwrap();
+    assert_eq!(
+        queued.latest_deliveries()[0].result,
+        delivery::DeliveryResult::Queued
+    );
+    assert!(autos
+        .resend(agent.clone(), job.id.clone(), request(attempted, true))
+        .await
+        .is_err());
+    let guard = state.read().await;
+    assert_eq!(guard.outbound.len(), 1);
+    assert_eq!(
+        guard.outbound[&id].delivery_state,
+        OutboundDeliveryState::Pending
+    );
+    assert_eq!(model.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn a_confirmed_group_gets_its_own_report_and_a_missing_receipt_stops_retries() {
+    let (service, state, agent, manager, _) =
+        fixture(vec![Step::Text(vec!["The team digest."])]).await;
+    let connector = telegram(&state, &manager, &agent).await;
+    {
+        let mut guard = state.write().await;
+        let chat = guard
+            .connectors
+            .get_mut(&connector.id)
+            .unwrap()
+            .approved_chat
+            .as_mut()
+            .unwrap();
+        chat.id = "-90".into();
+        chat.kind = TelegramChatKind::Group;
+        chat.title = Some("Team".into());
+    }
+    let job = telegram_repeating(&service, &agent, &connector.id).await;
+    assert_eq!(service.tick_at(now_ms()).await.unwrap(), 1);
+    let cards = messages_in(&state, &agent, MAIN_ROOM).await;
+    assert_eq!(cards.len(), 1);
+    assert_eq!(body(&cards[0]), "The team digest.");
+    let event = schedule(&state, &job.id)
+        .await
+        .latest_deliveries()
+        .remove(0);
+    assert_eq!(event.result, delivery::DeliveryResult::Queued);
+    assert_eq!(event.destination_name.as_deref(), Some("Team"));
+    assert_eq!(event.recipient.as_ref().unwrap().chat_id, "-90");
+    assert_eq!(
+        meta(&cards[0], "occurrenceId"),
+        Some(&DataValue::String(event.occurrence_id))
+    );
+    // The synthetic Telegram transport returns success with no message IDs.
+    assert!(manager
+        .deliver_pending_once(connector.id.clone())
+        .await
+        .unwrap());
+    assert!(!manager
+        .deliver_pending_once(connector.id.clone())
+        .await
+        .unwrap());
+    let mut restored = DaemonState::new();
+    restored
+        .restore_control_plane_snapshot(state.read().await.control_plane_snapshot())
+        .unwrap();
+    let receipt = &restored.schedules[&job.id].latest_deliveries()[0];
+    assert_eq!(receipt.result, delivery::DeliveryResult::Unknown);
+    assert_eq!(receipt.recipient.as_ref(), job.target.recipient());
+    let row = &restored.outbound[event.outbound_id.as_ref().unwrap()];
+    assert_eq!(row.attempts, 1);
+    assert_eq!(row.delivery_state, OutboundDeliveryState::Unconfirmed);
+    assert!(!row.delivery_state.awaits_delivery());
+    manager.shutdown().await;
 }

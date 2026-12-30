@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Debug, Parser)]
-#[command(name = "anima", version, about = "Anima: your local agent runtime")]
+#[command(name = "anima", version = crate::APP_VERSION, about = "Anima: your local agent runtime")]
 pub struct Cli {
     /// No subcommand opens the console.
     #[command(subcommand)]
@@ -49,6 +49,19 @@ pub enum Command {
     /// Machine-readable packaging capabilities; never opens a profile.
     #[command(hide = true)]
     BuildInfo,
+    #[cfg(windows_installer)]
+    #[command(hide = true)]
+    VerifyInstaller { path: std::path::PathBuf },
+    #[cfg(windows_installer)]
+    #[command(hide = true)]
+    ApplyWindowsUpdate {
+        version: String,
+        digest: String,
+        parent: u32,
+    },
+    #[cfg(windows_installer)]
+    #[command(hide = true)]
+    RecoverWindowsUpdate,
     /// Run the server in the foreground.
     Run,
     /// Run the supervisor (tray, server lifecycle).
@@ -89,7 +102,9 @@ pub enum Command {
         #[arg(long, short)]
         follow: bool,
     },
-    /// Install the latest release.
+    /// Ask the running Anima app to check for updates.
+    CheckUpdate,
+    /// Install the latest release. Windows setup always waits for running work.
     Update {
         #[arg(long)]
         now: bool,

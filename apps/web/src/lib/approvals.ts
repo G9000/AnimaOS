@@ -165,6 +165,8 @@ export function approvalOutcome(approval: Approval): string {
     case 'denied':
       return resolution?.resolvedBy === 'timeout' ? 'Timed out' : 'Denied';
     case 'allowed':
+      if (resolution?.resolvedBy === 'unrestricted')
+        return 'Allowed by Unrestricted mode';
       if (resolution?.decision === 'allow_run')
         return 'Allowed exact repeats for that run';
       return resolution?.decision === 'allow_session'

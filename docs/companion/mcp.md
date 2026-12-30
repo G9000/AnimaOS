@@ -3,8 +3,8 @@
 ## Set up a connection from chat
 
 Starting a local stdio MCP process from chat requires an exact owner approval,
-including in Full access. The approval shows the saved executable, arguments and
-connection version. It runs with the daemon user's OS access. HTTP setup keeps
+including in Full access. Unrestricted authorizes each eligible launch automatically.
+The decision records the saved executable, arguments and connection version. It runs with the daemon user's OS access. HTTP setup keeps
 its ordinary connection approval policy.
 
 In a direct owner web/API chat, Anima can offer to configure MCP before any server is saved. Paste a **secret-free** server definition or give the server URL and ask Anima to set it up for the current agent. The native `manage_mcp` tool can list, configure, enable/disable, connect, discover, review, grant/revoke, disconnect, and remove the same connections shown in Connectors. It follows the existing Exec approval policy and records native action receipts.
@@ -18,6 +18,7 @@ The [agent's permission mode](runtime-capabilities.md#agent-permissions) control
 - **Read only** blocks MCP tools and chat setup.
 - **Operate** uses individually reviewed and granted tools and asks before execution.
 - **Full access** makes validated tools from enabled, connected servers available automatically.
+- **Unrestricted** also makes validated tools on enabled, connected servers available automatically. A local process can start without another prompt.
 - **Custom** uses the reviewed tools in the agent's grants. Allowing execution skips routine prompts for those tools. Denying execution blocks MCP calls.
 
 Agents without a saved permission mode keep their previous behavior. Free and legacy Custom with execution allowed use automatic access. Strict and legacy Custom with execution set to Ask use reviewed grants.

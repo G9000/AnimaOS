@@ -90,7 +90,11 @@ pub(crate) fn select(
         }
         if matches!(
             tool.name.as_str(),
-            "search_conversations" | "read_conversation_window" | "create_automation"
+            "search_conversations"
+                | "read_conversation_window"
+                | "create_automation"
+                | "desktop_observe"
+                | "desktop_act"
         ) {
             if let Some(current) = registry.descriptor(&tool.name) {
                 *tool = current;
@@ -181,6 +185,7 @@ pub(crate) fn select(
                 | "change_look"
                 | "set_agent_talk"
                 | "manage_mcp"
+                | crate::tools::account_action::NAME
                 | "manage_skill_runtime"
                 | "inspect_skill_source"
                 | "import_skill"
@@ -205,6 +210,23 @@ pub(crate) fn select(
             "list_results",
         ] {
             tools.push(registry.descriptor(name).expect("registered owner control"));
+        }
+        if !scope.peers
+            && !scope.delegated
+            && !scope.helper_completion
+            && !scope.workflow_job
+            && !scope.reminder_verification
+            && !super::is_helper_config(config)
+            && crate::permissions::PermissionMode::permits(
+                config,
+                crate::tools::account_action::NAME,
+            )
+        {
+            tools.push(
+                registry
+                    .descriptor(crate::tools::account_action::NAME)
+                    .unwrap(),
+            );
         }
         if scope.mcp_available {
             tools.push(registry.descriptor("manage_mcp").unwrap());
@@ -309,6 +331,8 @@ impl super::AgentRunCoordinator {
                     .is_some_and(|c| !c.cancel.is_cancelled())
         });
         let catalog = catalog.map(|weak| weak.upgrade());
+        let unrestricted = crate::permissions::PermissionMode::of(&agent.config)
+            == Some(crate::permissions::PermissionMode::Unrestricted);
         let mut tools: Vec<_> = ceiling.iter().map(|tool| {
             let same_grant = current.contains(tool) || (
                 crate::tools::handoff::participates(&tool.name)
@@ -323,8 +347,9 @@ impl super::AgentRunCoordinator {
                 id: "capabilities".into(), name: tool.name.clone(), args: Default::default(),
             });
             let approval = match verdict {
-                crate::approvals::Verdict::Allow if crate::tools::desktop::is_tool(&tool.name) => "ask",
-                crate::approvals::Verdict::Allow if matches!(tool.name.as_str(), "manage_skill_runtime" | "manage_skill_setup") => "ask",
+                crate::approvals::Verdict::Allow if !unrestricted && (crate::tools::desktop::is_tool(&tool.name)
+                    || crate::images::is_tool(&tool.name)
+                    || matches!(tool.name.as_str(), "manage_skill_runtime" | "manage_skill_setup")) => "ask",
                 crate::approvals::Verdict::Allow => "allow",
                 crate::approvals::Verdict::Ask => "ask",
                 crate::approvals::Verdict::Deny => "deny",
@@ -478,6 +503,71 @@ mod tests {
         let helper_tools = select(&helper, &[], Scope::default());
         for peer in crate::agent_runs::PEER_TOOLS {
             assert!(!names(&helper_tools).contains(&peer), "helper got {peer}");
+        }
+    }
+
+    #[test]
+    fn unrestricted_account_actions_require_both_a_connected_grant_and_a_direct_owner_chat() {
+        use crate::permissions::PermissionMode;
+        let registry = crate::tools::ToolRegistry::new();
+        let mut config = crate::agent_runs::test_support::companion_config("owner");
+        let direct = Scope {
+            owner_chat: true,
+            ..Scope::default()
+        };
+        let has_action = |agent: &AgentConfig, scope| {
+            names(&select(agent, &[], scope)).contains(&crate::tools::account_action::NAME)
+        };
+        PermissionMode::Unrestricted.store(&mut config);
+        config.tools = Some(
+            registry
+                .resolve_descriptors(["mail_list_messages"])
+                .unwrap(),
+        );
+        assert!(!has_action(&config, direct));
+        for source in crate::tools::account_action::SOURCES {
+            config.tools = Some(
+                registry
+                    .resolve_descriptors([*source, crate::tools::account_action::NAME])
+                    .unwrap(),
+            );
+            for mode in [
+                PermissionMode::ReadOnly,
+                PermissionMode::Custom,
+                PermissionMode::Operate,
+                PermissionMode::FullAccess,
+            ] {
+                mode.store(&mut config);
+                assert!(!has_action(&config, direct));
+            }
+            PermissionMode::Unrestricted.store(&mut config);
+            config.tools = Some(registry.resolve_descriptors([*source]).unwrap());
+            assert!(has_action(&config, direct));
+            for scope in [
+                Scope::default(),
+                Scope {
+                    peers: true,
+                    ..direct
+                },
+                Scope {
+                    delegated: true,
+                    ..direct
+                },
+                Scope {
+                    workflow_job: true,
+                    ..direct
+                },
+                Scope {
+                    helper_completion: true,
+                    ..direct
+                },
+                Scope {
+                    reminder_verification: true,
+                    ..direct
+                },
+            ] {
+                assert!(!has_action(&config, scope));
+            }
         }
     }
 

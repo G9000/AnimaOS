@@ -202,7 +202,9 @@ impl MaintenanceService {
         let (memory, registry, policy, config, adapter, slots, free) = {
             let guard = self.state.read().await;
             let runtime = guard.agents.get(agent_id).ok_or_else(ApiError::not_found)?;
-            if crate::agent_runs::is_helper_config(runtime.config()) {
+            if guard.is_agent_paused(agent_id)
+                || crate::agent_runs::is_helper_config(runtime.config())
+            {
                 return Err(conflict());
             }
             let policy = guard

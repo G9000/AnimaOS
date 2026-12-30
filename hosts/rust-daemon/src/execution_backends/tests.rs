@@ -47,6 +47,7 @@ fn permission_modes_only_activate_for_local_owner_and_never_override_operator_bl
     for mode in [
         PermissionMode::Operate,
         PermissionMode::FullAccess,
+        PermissionMode::Unrestricted,
         PermissionMode::Custom,
         PermissionMode::ReadOnly,
     ] {

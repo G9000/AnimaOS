@@ -49,6 +49,7 @@ export function localVoice(settings: VoiceSettings): LocalVoice | null {
   }
 }
 
+export const DEFAULT_DICTATION_ENGINE = 'local';
 export const DICTIONARY_LIMIT = 4096;
 export const SPEECH_LOCALES: Record<DictationLanguage, [string, string]> = {
   ar: ['Arabic', 'ar-SA'],
@@ -85,7 +86,7 @@ const DEFAULTS: VoiceSettings = {
   playbackEngine: 'ming',
   mingVoice: 'US_Emma',
   kokoroVoice: 'af_heart',
-  dictationEngine: 'auto',
+  dictationEngine: DEFAULT_DICTATION_ENGINE,
   language: 'auto',
   microphoneId: '',
   dictionary: '',
@@ -167,11 +168,12 @@ export function readVoiceSettings(): VoiceSettings {
         ? settings.kokoroVoice
         : DEFAULTS.kokoroVoice,
       dictationEngine:
+        settings.dictationEngine === 'auto' ||
         settings.dictationEngine === 'off' ||
         settings.dictationEngine === 'local' ||
         settings.dictationEngine === 'browser'
           ? settings.dictationEngine
-          : 'auto',
+          : DEFAULTS.dictationEngine,
       language:
         DICTATION_LANGUAGES.find((item) => item === settings.language) ??
         'auto',

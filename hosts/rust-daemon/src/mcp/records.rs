@@ -325,7 +325,7 @@ impl McpToolAccess {
             };
         }
         match state.autonomy_of(agent).mode {
-            AutonomyMode::Free => Self::Automatic,
+            AutonomyMode::Free | AutonomyMode::Unrestricted => Self::Automatic,
             AutonomyMode::Strict => Self::Review,
             AutonomyMode::Custom => match state.approvals.policy(agent).exec {
                 PolicyAction::Allow => Self::Automatic,

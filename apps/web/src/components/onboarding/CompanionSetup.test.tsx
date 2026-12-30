@@ -9,7 +9,11 @@ import {
 } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
-import { ChatGptClient, type ChatGptModelsSnapshot } from '@animaos/sdk';
+import {
+  ChatGptClient,
+  DaemonHttpError,
+  type ChatGptModelsSnapshot,
+} from '@animaos/sdk';
 import {
   afterEach,
   beforeEach,
@@ -356,9 +360,20 @@ describe('CompanionSetup', () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
     vi.mocked(daemon.inspectWorkspace).mockResolvedValue({
       found: true,
+      reviewRevision: 'v1',
       companyName: 'My workspace',
       mission: 'Continue my work',
-      agents: [{ name: 'Ari', provider: 'openai', model: 'gpt-test' }],
+      agents: [
+        {
+          name: 'Ari',
+          provider: 'openai',
+          model: 'gpt-test',
+          tools: ['read_file', 'bash'],
+          readOnly: false,
+          alreadyLocal: false,
+          deniedActions: [],
+        },
+      ],
       providerAvailable: true,
     });
     const resume = vi.spyOn(daemon, 'resumeWorkspace').mockResolvedValue({
@@ -385,7 +400,10 @@ describe('CompanionSetup', () => {
     expect(bootstrap).not.toHaveBeenCalled();
     await user.click(button('Resume workspace'));
     await waitFor(() =>
-      expect(resume).toHaveBeenCalledWith('/saved/workspace'),
+      expect(resume).toHaveBeenCalledWith('/saved/workspace', {
+        access: 'ask',
+        reviewRevision: 'v1',
+      }),
     );
     expect(created).toHaveBeenCalledWith(
       expect.objectContaining({ state: { id: 'ari' } }),
@@ -397,8 +415,19 @@ describe('CompanionSetup', () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
     vi.mocked(daemon.inspectWorkspace).mockResolvedValue({
       found: true,
+      reviewRevision: 'v1',
       companyName: 'Saved',
-      agents: [{ name: 'Ari', provider: 'openai', model: 'gpt-test' }],
+      agents: [
+        {
+          name: 'Ari',
+          provider: 'openai',
+          model: 'gpt-test',
+          tools: ['read_file', 'bash'],
+          readOnly: false,
+          alreadyLocal: false,
+          deniedActions: [],
+        },
+      ],
       providerAvailable: false,
     });
     const resume = vi.spyOn(daemon, 'resumeWorkspace').mockResolvedValue({
@@ -413,15 +442,173 @@ describe('CompanionSetup', () => {
       screen.getByText(/resume offline until you add the key/),
     ).toBeVisible();
     await user.click(button('Resume workspace'));
-    await waitFor(() => expect(resume).toHaveBeenCalledWith('/data/workspace'));
+    await waitFor(() =>
+      expect(resume).toHaveBeenCalledWith('/data/workspace', {
+        access: 'ask',
+        reviewRevision: 'v1',
+      }),
+    );
+  });
+
+  it('opens the new agent when the skipped local name uses different casing', async () => {
+    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
+    const common = {
+      provider: 'openai',
+      model: 'gpt-test',
+      tools: ['read_file'],
+      readOnly: true,
+      deniedActions: [],
+    };
+    vi.mocked(daemon.inspectWorkspace).mockResolvedValue({
+      found: true,
+      reviewRevision: 'mixed',
+      companyName: 'Mixed team',
+      providerAvailable: true,
+      agents: [
+        { ...common, name: 'ARI', alreadyLocal: true },
+        { ...common, name: 'Scout', alreadyLocal: false },
+      ],
+    });
+    const scout = { state: { id: 'new', name: 'Scout' } };
+    vi.spyOn(daemon, 'resumeWorkspace').mockResolvedValue({
+      agents: [{ state: { id: 'local', name: 'Ari' } }, scout],
+      skipped: ['ARI'],
+    } as never);
+    const created = vi.fn();
+    renderSetup({ onCreated: created });
+    const user = userEvent.setup();
+    await openExisting(user);
+    await user.click(button('Check folder'));
+    expect(await screen.findByText(/ARI already exists/)).toBeVisible();
+    await user.click(button('Resume workspace'));
+    await waitFor(() => expect(created).toHaveBeenCalledExactlyOnceWith(scout));
+  });
+
+  it('reviews the exact tools and resets trust when a different folder is selected', async () => {
+    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
+    vi.mocked(daemon.inspectWorkspace).mockResolvedValue({
+      found: true,
+      reviewRevision: 'folder-1',
+      companyName: 'Northwind',
+      providerAvailable: true,
+      agents: [
+        {
+          name: 'Ari',
+          model: 'test',
+          provider: 'openai',
+          alreadyLocal: false,
+          tools: ['bash', 'read_file'],
+          deniedActions: ['delegate'],
+          readOnly: false,
+        },
+      ],
+    });
+    const resume = vi.spyOn(daemon, 'resumeWorkspace').mockResolvedValue({
+      agents: [{ state: { id: 'ari' } }],
+      skipped: [],
+    } as never);
+    renderSetup();
+    const user = userEvent.setup();
+    await openExisting(user);
+    await user.click(button('Check folder'));
+    await user.click(await screen.findByText('Ari requests 2 tools'));
+    expect(screen.getByText('bash, read_file')).toBeVisible();
+    expect(screen.getByText(/Still blocked/)).toBeVisible();
+    expect(screen.queryByRole('radio', { name: /Unrestricted/ })).toBeNull();
+    await user.click(
+      screen.getByRole('radio', { name: /^Allow automatically/ }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Workspace folder' }),
+      '/other',
+    );
+    await user.click(button('Check folder'));
+    expect(
+      await screen.findByRole('radio', { name: /^Ask before acting/ }),
+    ).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: /^Read only/ }));
+    await user.click(button('Resume workspace'));
+    await waitFor(() =>
+      expect(resume).toHaveBeenCalledWith('/data/workspace/other', {
+        access: 'read_only',
+        reviewRevision: 'folder-1',
+      }),
+    );
+  });
+
+  it('requires a new review after a folder change invalidates consent', async () => {
+    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
+    const preview = {
+      found: true as const,
+      reviewRevision: 'original',
+      companyName: 'Northwind',
+      providerAvailable: true,
+      agents: [
+        {
+          name: 'Ari',
+          model: 'test',
+          provider: 'openai',
+          alreadyLocal: false,
+          tools: ['bash'],
+          deniedActions: [],
+          readOnly: false,
+        },
+      ],
+    };
+    vi.mocked(daemon.inspectWorkspace)
+      .mockResolvedValueOnce(preview)
+      .mockResolvedValue({ ...preview, reviewRevision: 'updated' });
+    const resume = vi
+      .spyOn(daemon, 'resumeWorkspace')
+      .mockRejectedValueOnce(
+        new DaemonHttpError(409, { error: 'Check the folder again.' }),
+      )
+      .mockResolvedValue({
+        agents: [{ state: { name: 'Ari', id: 'ari' } }],
+        skipped: [],
+      } as never);
+    renderSetup();
+    const user = userEvent.setup();
+    await openExisting(user);
+    await user.click(button('Check folder'));
+    await user.click(
+      await screen.findByRole('radio', { name: /^Allow automatically/ }),
+    );
+    await user.click(button('Resume workspace'));
+    expect(await screen.findByText('Check the folder again.')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Resume workspace' }),
+    ).toBeNull();
+    await user.click(button('Check folder'));
+    expect(
+      await screen.findByRole('radio', { name: /^Ask before acting/ }),
+    ).toBeChecked();
+    await user.click(button('Resume workspace'));
+    await waitFor(() =>
+      expect(resume).toHaveBeenLastCalledWith('/data/workspace', {
+        access: 'ask',
+        reviewRevision: 'updated',
+      }),
+    );
   });
 
   it('does not create a new companion from Enter while a saved workspace is previewed', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
     vi.mocked(daemon.inspectWorkspace).mockResolvedValue({
       found: true,
+      reviewRevision: 'v1',
       companyName: 'Saved',
-      agents: [{ name: 'Ari', provider: 'openai', model: 'gpt-test' }],
+      agents: [
+        {
+          name: 'Ari',
+          provider: 'openai',
+          model: 'gpt-test',
+          tools: ['read_file', 'bash'],
+          readOnly: false,
+          alreadyLocal: false,
+          deniedActions: [],
+        },
+      ],
       providerAvailable: true,
     });
     const bootstrap = vi.spyOn(daemon, 'bootstrapWorkspace');
@@ -843,6 +1030,44 @@ describe('CompanionSetup', () => {
     },
   );
 
+  it('requires a separate local risk acknowledgement before creating an Unrestricted agent', async () => {
+    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
+    const create = vi
+      .spyOn(daemon, 'bootstrapWorkspace')
+      .mockResolvedValue({ agent: { state: { id: 'main' } } } as never);
+    const bridge = createAgent({ allow: () => true });
+    renderSetup();
+    const user = userEvent.setup();
+    await start(user);
+    await openPermissions(user);
+    await user.click(screen.getByRole('radio', { name: /^Unrestricted/ }));
+    expect(button('Choose model')).toBeDisabled();
+    const confirm = () =>
+      screen.getByRole('checkbox', { name: /understand the risks/ });
+    expect(confirm()).not.toBeChecked();
+    expect(
+      bridge
+        .snapshot()
+        .map((entry) => entry.label)
+        .join(' '),
+    ).not.toMatch(/understand the risks/);
+    await user.click(confirm());
+    expect(button('Choose model')).toBeEnabled();
+    await user.click(screen.getByRole('radio', { name: /^Operate/ }));
+    await user.click(screen.getByRole('radio', { name: /^Unrestricted/ }));
+    expect(confirm()).not.toBeChecked();
+    await user.click(confirm());
+    await user.click(button('Choose model'));
+    await user.click(
+      await screen.findByRole('button', { name: 'Create workspace' }),
+    );
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0][0].agent).toMatchObject({
+      permissionMode: 'unrestricted',
+      confirmUnrestricted: true,
+    });
+  });
+
   it('carries custom permissions and a balanced personality into the new companion', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
     const create = vi
@@ -953,7 +1178,7 @@ describe('CompanionSetup', () => {
     const selections = within(
       screen.getByRole('radiogroup', { name: 'Permission mode' }),
     );
-    expect(selections.getAllByRole('radio')).toHaveLength(4);
+    expect(selections.getAllByRole('radio')).toHaveLength(5);
     expect(screen.queryByText(/Everything else on this computer/)).toBeNull();
     expect(
       selections.getByRole('radio', { name: /^Operate.*Recommended/ }),
@@ -1074,7 +1299,7 @@ describe('CompanionSetup form', () => {
       button('Open workspace'),
     ]);
     expect(button('Open workspace')).toHaveAccessibleDescription(
-      'Use your saved settings.',
+      'Review the folder and choose local permissions.',
     );
     await user.tab();
     expect(button('Set up Anima')).toHaveFocus();
@@ -1531,8 +1756,19 @@ describe('CompanionSetup first reply', () => {
     await toModel(user);
     vi.mocked(daemon.inspectWorkspace).mockResolvedValue({
       found: true,
+      reviewRevision: 'v1',
       companyName: 'Appeared',
-      agents: [{ name: 'Ari', provider: 'openai', model: 'gpt-test' }],
+      agents: [
+        {
+          name: 'Ari',
+          provider: 'openai',
+          model: 'gpt-test',
+          tools: ['read_file', 'bash'],
+          readOnly: false,
+          alreadyLocal: false,
+          deniedActions: [],
+        },
+      ],
       providerAvailable: true,
     });
     await user.click(button('Create workspace'));

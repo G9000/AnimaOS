@@ -81,6 +81,8 @@ export function decidedForSteps(
 /** What the owner said, in a few words. */
 export function decidedText(approval: Approval): string {
   const resolution = approval.resolution;
+  if (resolution?.resolvedBy === 'unrestricted')
+    return 'Allowed by Unrestricted mode';
   if (resolution?.resolvedBy === 'stop' || approval.status === 'stopped')
     return 'You stopped this';
   if (resolution?.resolvedBy === 'timeout' || approval.status === 'expired')

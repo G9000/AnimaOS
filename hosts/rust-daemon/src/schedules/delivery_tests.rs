@@ -24,6 +24,8 @@ fn event(result: DeliveryResult) -> DeliveryEvent {
         outbound_id: Some("outbound-1".into()),
         scheduled_at_ms: Some(70_000),
         channel: DeliveryChannel::Telegram,
+        recipient: None,
+        destination_name: None,
         attempted_at_ms: Some(72_000),
         completed_at_ms: Some(73_000),
         result,
@@ -191,4 +193,31 @@ fn reminder_telegram_results_require_complete_provider_send_acknowledgements() {
         DeliveryResult::Unknown,
         "an earlier chunk may already have been accepted"
     );
+}
+
+#[test]
+fn transitions_do_not_evict_the_receipts_for_the_visible_history_or_waiting_report() {
+    let mut record = fired();
+    let mut waiting = event(DeliveryResult::Queued);
+    waiting.occurrence_id = "waiting".into();
+    record.record_delivery_event(waiting);
+    for index in 0..120 {
+        for result in [
+            DeliveryResult::Queued,
+            DeliveryResult::Sending,
+            DeliveryResult::Sent,
+        ] {
+            let mut next = event(result);
+            next.occurrence_id = format!("report-{index}");
+            next.outbound_id = Some(format!("outbound-{index}"));
+            if next.result == DeliveryResult::Sent {
+                next.provider_message_ids.push(format!("message-{index}"));
+            }
+            record.record_delivery_event(next);
+        }
+    }
+    let receipts = record.latest_deliveries();
+    assert!(receipts.iter().any(|row| row.occurrence_id == "waiting"));
+    assert!(receipts.iter().take(50).all(DeliveryEvent::confirmed));
+    assert_eq!(receipts[49].occurrence_id, "report-70");
 }

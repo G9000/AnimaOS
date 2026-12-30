@@ -107,6 +107,11 @@ async fn approval(runs: &AgentRunCoordinator, witness: &ImageWitness) -> ImageOw
     );
     let proof = witness.resolve(&record).unwrap();
     runs.state.write().await.approvals.insert(record);
+    journal_image(runs, witness).await;
+    proof
+}
+
+async fn journal_image(runs: &AgentRunCoordinator, witness: &ImageWitness) {
     let journal = super::super::action_receipts::RunActionJournal::new(
         &runs.state,
         runs.control_plane_transactions(),
@@ -115,9 +120,20 @@ async fn approval(runs: &AgentRunCoordinator, witness: &ImageWitness) -> ImageOw
         None,
     );
     journal.begin(&witness.call).await.unwrap();
-    proof
 }
+
 async fn fixture() -> (
+    tempfile::TempDir,
+    AgentRunCoordinator,
+    RunLink,
+    tokio::sync::OwnedMutexGuard<()>,
+) {
+    fixture_with_access(None).await
+}
+
+async fn fixture_with_access(
+    mode: Option<crate::permissions::PermissionMode>,
+) -> (
     tempfile::TempDir,
     AgentRunCoordinator,
     RunLink,
@@ -158,11 +174,58 @@ async fn fixture() -> (
             })
             .collect(),
     );
+    if let Some(mode) = mode {
+        mode.store(&mut config);
+    }
     let agent = state.create_agent(config).unwrap().state.id;
+    if let Some(mode) = mode {
+        mode.apply(&mut state, &agent, None, true);
+    }
     let runs = AgentRunCoordinator::new(Arc::new(RwLock::new(state)), Arc::new(Semaphore::new(8)));
     let link = ledger_run(&runs, &agent, "chat:images").await;
     runs.state.read().await.live.runs().register(&link.run_id);
     (temp, runs, link, serial)
+}
+
+#[tokio::test]
+async fn unrestricted_image_dispatch_is_exact_and_revocation_stops_the_next_charge() {
+    use crate::permissions::PermissionMode;
+    let (_temp, runs, link, _serial) =
+        fixture_with_access(Some(PermissionMode::Unrestricted)).await;
+    let port = Arc::new(Port {
+        calls: AtomicUsize::new(0),
+        fail: false,
+    });
+    for (id, revoke) in [("authorized", false), ("revoked", true)] {
+        let witness = runs
+            .capture_image(&link, &call(id, "generate_image"))
+            .await
+            .unwrap();
+        let record = runs
+            .record_unrestricted_action(&link, &witness.call, &witness.approval_call())
+            .await
+            .unwrap();
+        assert_eq!(
+            record.resolution.as_ref().unwrap().resolved_by,
+            ResolvedBy::Unrestricted
+        );
+        let proof = witness.resolve(&record).unwrap();
+        journal_image(&runs, &witness).await;
+        if revoke {
+            let mut state = runs.state.write().await;
+            PermissionMode::FullAccess.apply(&mut state, &link.agent_id, None, false);
+        }
+        let result = runs
+            .execute_image(proof, CancelSignal::new(), provider(&port))
+            .await;
+        if revoke {
+            assert!(result.is_err_and(|message| message.contains("revoked")));
+        } else {
+            assert!(result.is_ok());
+        }
+        assert_eq!(port.calls.load(Ordering::SeqCst), 1);
+        assert!(runs.state.read().await.approvals.pending().is_empty());
+    }
 }
 
 #[tokio::test]

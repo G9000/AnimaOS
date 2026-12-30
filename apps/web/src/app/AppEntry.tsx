@@ -36,7 +36,12 @@ export function AppEntry() {
     );
   }
   ownerClaim ??= claimConsoleSession(window, (url, init) => globalThis.fetch(url, {
-    ...init, headers: { ...ownerApiKeyHeaders(), ...Object.fromEntries(new Headers(init?.headers).entries()) },
+    ...init,
+    headers: {
+      ...ownerApiKeyHeaders(),
+      ...Object.fromEntries(new Headers(init?.headers).entries()),
+      'x-anima-remember-browser': '1',
+    },
   }));
   return (
     <OwnerApiKeyGate sessionClaim={ownerClaim}>

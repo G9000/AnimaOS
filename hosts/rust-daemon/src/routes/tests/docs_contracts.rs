@@ -42,7 +42,24 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 403, "complete registered operation count");
+    assert_eq!(actual.len(), 410, "complete registered operation count");
+    let owner_flow_additions = [
+        (
+            "POST",
+            "/api/agents/{agent_id}/sessions/{session_id}/queue/{run_id}/steer",
+        ),
+        (
+            "POST",
+            "/api/agents/{agent_id}/schedules/{schedule_id}/resend",
+        ),
+        ("GET", "/api/agents/archived"),
+        ("GET", "/api/agents/{agent_id}/lifecycle"),
+        ("PUT", "/api/agents/{agent_id}/archive"),
+        ("POST", "/api/agents/{agent_id}/reset"),
+    ];
+    for (method, path) in owner_flow_additions {
+        assert!(actual.contains(&(method.to_string(), path.to_string())));
+    }
     let chat_goal_additions = [
         ("GET", "/api/agents/{agent_id}/goal-activity"),
         ("GET", "/api/agents/{agent_id}/sessions/{session_id}/goals"),
@@ -666,6 +683,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         ("POST", "/api/system/actions/{action}"),
         ("PUT", "/api/system/autostart"),
         ("POST", "/api/system/session"),
+        ("DELETE", "/api/system/session"),
     ];
     for (method, path) in system_additions {
         assert!(
@@ -783,6 +801,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
             .iter()
             .filter(|(method, path)| {
                 !publication_additions.contains(&(method.as_str(), path.as_str()))
+                    && !owner_flow_additions.contains(&(method.as_str(), path.as_str()))
                     && !chat_goal_additions.contains(&(method.as_str(), path.as_str()))
                     && !connected_account_additions.contains(&(method.as_str(), path.as_str()))
                     && !task_verification_additions.contains(&(method.as_str(), path.as_str()))
@@ -853,6 +872,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                 .contains(&(method.as_str(), path.as_str()))
                 && !connected_account_additions.contains(&(method.as_str(), path.as_str()))
                 && !task_verification_additions.contains(&(method.as_str(), path.as_str()))
+                && !owner_flow_additions.contains(&(method.as_str(), path.as_str()))
                 && !chat_goal_additions.contains(&(method.as_str(), path.as_str()))
                 && !image_additions.contains(&(method.as_str(), path.as_str()))
                 && !knowledge_additions.contains(&(method.as_str(), path.as_str()))

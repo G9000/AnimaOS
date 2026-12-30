@@ -125,6 +125,7 @@ impl DiscordManager {
             .runs
             .accept_run(
                 AcceptRun {
+                    plan: false,
                     outcome: None,
                     agent_id: agent,
                     session_id: session,

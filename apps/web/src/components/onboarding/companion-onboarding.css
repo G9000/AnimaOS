@@ -724,6 +724,33 @@ h2.onboarding__heading:focus,
   flex: none;
 }
 
+.ob-import-tools {
+  margin-block: var(--ph-space-2);
+  overflow-wrap: anywhere;
+  font: var(--ph-body);
+}
+
+.ob-import-tools summary {
+  cursor: pointer;
+  padding-block: var(--ph-space-2);
+}
+
+.ob-import-tools p {
+  color: var(--ph-muted);
+  margin: 0 0 var(--ph-space-2);
+}
+
+.ob-import-access {
+  margin: var(--ph-space-3) 0;
+  padding: 0;
+  border: 0;
+}
+
+.ob-import-access legend {
+  padding: 0;
+  font-weight: 560;
+}
+
 .ob-resume dl {
   margin: 0 0 var(--ph-space-3);
 }

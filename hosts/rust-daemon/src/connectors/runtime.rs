@@ -488,7 +488,13 @@ fn compact_delivered_outbox(
     let settled_at = |record: &TelegramOutboundRecord| match record.delivery_state {
         OutboundDeliveryState::Delivered => record.delivered_at_ms,
         OutboundDeliveryState::Suppressed => Some(record.created_at_ms),
-        OutboundDeliveryState::Pending | OutboundDeliveryState::Failed => None,
+        // Waiting for a send window must not consume the owner’s recovery time.
+        OutboundDeliveryState::Unconfirmed => {
+            Some(record.attempted_at_ms.unwrap_or(record.created_at_ms))
+        }
+        OutboundDeliveryState::Pending
+        | OutboundDeliveryState::Failed
+        | OutboundDeliveryState::Sending => None,
     };
     outbox.retain(|_, record| {
         record.connector_id != connector_id

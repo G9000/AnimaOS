@@ -65,7 +65,9 @@ it('reads nothing while offline, and nothing but the status without a mailbox', 
   view.rerender(<Drafts />);
   await waitFor(() => expect(api.mailStatus).toHaveBeenCalledTimes(3));
   expect(
-    await screen.findByText(/^No drafts\. An email Nova writes/),
+    await screen.findByText(
+      'No drafts. Ask Nova to save a draft here for review.',
+    ),
   ).toBeVisible();
   expect(api.mailDrafts).not.toHaveBeenCalled();
 });

@@ -81,6 +81,7 @@ describe('ConversationControls', () => {
       status: 'queued',
       queueOrder: 0,
       source: 'web',
+      plan: true,
     });
     const second = runFixture('second', {
       sessionId: 'room-7',
@@ -114,6 +115,7 @@ describe('ConversationControls', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Edit queued message 1' }),
     );
+    expect(screen.getByText('Plan · Review before changes')).toBeVisible();
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Edit waiting message 1' }),
       { target: { value: 'Changed waiting instruction' } },

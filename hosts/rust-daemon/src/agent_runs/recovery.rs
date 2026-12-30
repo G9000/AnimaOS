@@ -286,6 +286,9 @@ impl AgentRunCoordinator {
             }
             let (room, answers) = {
                 let state = self.state.read().await;
+                if state.is_agent_paused(&source.agent_id) {
+                    continue;
+                }
                 let Some(session) = state.sessions.get(&source.agent_id, &source.session_id) else {
                     continue;
                 };
@@ -297,6 +300,7 @@ impl AgentRunCoordinator {
             };
             let key = format!("recovery:{}", source.id);
             let request = AcceptRun {
+                plan: source.plan,
                 outcome: None,
                 agent_id: source.agent_id.clone(),
                 session_id: source.session_id.clone(),
@@ -381,6 +385,7 @@ impl AgentRunCoordinator {
         let text = continuation_prompt(&source, &answers);
         let key = format!("recovery:{}", source.id);
         let request = AcceptRun {
+            plan: source.plan,
             outcome: None,
             agent_id: agent.clone(),
             session_id: source.session_id.clone(),

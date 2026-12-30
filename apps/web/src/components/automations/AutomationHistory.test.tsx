@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Automation, AutomationRun } from '@animaos/sdk';
 
 import { daemon } from '../../lib/daemon-api';
+import { teamChat } from '../../test/automations';
 import { AutomationHistory } from './AutomationHistory';
 
 const schedule: Automation = {
@@ -53,8 +54,8 @@ function occurrence(overrides: Partial<AutomationRun> = {}): AutomationRun {
 type HistoryProps = Parameters<typeof AutomationHistory>[0];
 type PropsWithOnline = HistoryProps;
 
-function view(props: PropsWithOnline) {
-  return <AutomationHistory {...props} />;
+function view(input: PropsWithOnline) {
+  return <AutomationHistory {...input} />;
 }
 
 function props(overrides: Partial<PropsWithOnline> = {}): PropsWithOnline {
@@ -84,6 +85,56 @@ describe('AutomationHistory', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows the original audience and status beside each matching run', async () => {
+    vi.spyOn(daemon, 'automationHistory').mockResolvedValue([
+      occurrence({ id: 'run-early', outcome: 'spoke', errorCode: null }),
+      occurrence({ id: 'run-later', outcome: 'spoke', errorCode: null }),
+    ]);
+    const record = {
+      channel: 'telegram',
+      destinationName: 'Original team',
+      recipient: teamChat.target.recipient,
+      scheduledAtMs: 4,
+      attemptedAtMs: null,
+      completedAtMs: null,
+      outboundId: null,
+      providerMessageIds: [],
+    } as const;
+    render(
+      view(
+        props({
+          automation: {
+            ...schedule,
+            deliveries: [
+              {
+                ...record,
+                occurrenceId: 'run-later',
+                result: 'queued',
+                providerMessageIds: [],
+              },
+              {
+                ...record,
+                occurrenceId: 'run-early',
+                result: 'unknown',
+                attemptedAtMs: 10,
+                outboundId: 'old',
+                providerMessageIds: [],
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    expect(
+      await screen.findByText(
+        'Telegram · Original team · Group · -99 · Unconfirmed',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText('Telegram · Original team · Group · -99 · Queued'),
+    ).toBeVisible();
+    expect(screen.queryByText('Review delivery')).toBeNull();
+  });
   it('marks the interrupted occurrence for review and preserves its warning beside later success', async () => {
     vi.spyOn(daemon, 'automationHistory').mockResolvedValue([
       occurrence({
@@ -112,7 +163,9 @@ describe('AutomationHistory', () => {
     vi.spyOn(daemon, 'automationHistory').mockResolvedValue([occurrence()]);
 
     render(view(props({ onShowInChat })));
-    await user.click(await screen.findByRole('button', { name: 'Show in chat' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Show in chat' }),
+    );
 
     expect(onShowInChat).toHaveBeenCalledTimes(1);
     expect(onShowInChat).toHaveBeenCalledWith({
@@ -130,7 +183,9 @@ describe('AutomationHistory', () => {
 
     render(view(props()));
 
-    expect(await screen.findByText(/check what it did in the main chat/i)).toBeVisible();
+    expect(
+      await screen.findByText(/check what it did in the main chat/i),
+    ).toBeVisible();
     expect(screen.queryByText(/saved thread/i)).not.toBeInTheDocument();
   });
 

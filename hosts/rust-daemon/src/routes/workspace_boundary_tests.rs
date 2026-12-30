@@ -119,7 +119,10 @@ async fn rejects_private_store_workspace(operation: Operation, relation: Relatio
                 .is_err()
         }
         Operation::Resume => {
-            let body = serde_json::json!({ "rootPath": target });
+            let review = handle_inspect_workspace(target.to_str().unwrap(), &state)
+                .await
+                .unwrap();
+            let body = serde_json::json!({ "rootPath": target, "access": "ask", "reviewRevision": review.review_revision });
             handle_resume_workspace(serde_json::to_vec(&body).unwrap(), &state)
                 .await
                 .is_err()
@@ -345,7 +348,10 @@ async fn metadata_workspace_change(operation: Operation, excludes_metadata: bool
                 .is_ok()
         }
         Operation::Resume => {
-            let body = serde_json::json!({ "rootPath": target });
+            let review = handle_inspect_workspace(target.to_str().unwrap(), &state)
+                .await
+                .unwrap();
+            let body = serde_json::json!({ "rootPath": target, "access": "ask", "reviewRevision": review.review_revision });
             handle_resume_workspace(serde_json::to_vec(&body).unwrap(), &state)
                 .await
                 .is_ok()

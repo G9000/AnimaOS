@@ -68,6 +68,7 @@ pub(super) struct ConsoleSession {
 }
 
 #[utoipa::path(post, path = "/api/system/session", tag = "system",
+    params(("x-anima-remember-browser" = Option<String>, Header, description = "Set to 1 for a renewable 30-day browser cookie")),
     request_body = ConsoleSessionRequest,
     responses((status = 200, description = "A console session: its token, and its cookie in `Set-Cookie`", body = ConsoleSession), (status = 403, description = "Not an approved browser origin, or the code is not valid (`code: launch_code_expired` when it has expired)"), (status = 409, description = "The code was already used (`code: launch_code_spent`): someone else may have opened a session")))]
 pub(super) async fn open_console_session(
@@ -110,6 +111,13 @@ pub(super) async fn open_console_session(
         response.headers_mut().insert(header::SET_COOKIE, cookie);
     }
     response
+}
+
+#[utoipa::path(delete, path = "/api/system/session", tag = "system",
+    responses((status = 204, description = "Clear the browser's console cookie"), (status = 403, description = "Local owner required")))]
+pub(super) async fn forget_console_session(request: Request) -> Response {
+    let expired = super::http::console_set_cookie(request.headers(), "", Some(0));
+    no_store((StatusCode::NO_CONTENT, [(header::SET_COOKIE, expired)]).into_response())
 }
 
 #[utoipa::path(post, path = "/api/system/drain", tag = "system",
@@ -176,12 +184,14 @@ const ACTIONS: [&str; 7] = [
 ];
 
 /// Optional body of `POST /api/system/actions/{action}`.
-#[derive(Deserialize, utoipa::ToSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Default, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct ActionRequest {
-    /// Skip waiting for running work to finish.
+    /// Skip waiting where supported. Windows installer updates always drain.
     #[serde(default)]
     force: bool,
+    /// Only install the Windows update approved by the owner.
+    expected_version: Option<String>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -261,15 +271,20 @@ pub(super) async fn action(
         Ok(bytes) => bytes,
         Err(response) => return no_store(response),
     };
-    let force = if bytes.iter().all(u8::is_ascii_whitespace) {
-        false
+    let options = if bytes.iter().all(u8::is_ascii_whitespace) {
+        ActionRequest::default()
     } else {
         match parse_json_body::<ActionRequest>(bytes) {
-            Ok(body) => body.force,
+            Ok(body) => body,
             Err(rejection) => return no_store(rejection.into_response()),
         }
     };
-    relayed(state.supervisor.action(&action, force).await)
+    relayed(
+        state
+            .supervisor
+            .action(&action, options.force, options.expected_version)
+            .await,
+    )
 }
 
 /// Body of `PUT /api/system/autostart`.

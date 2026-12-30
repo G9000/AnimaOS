@@ -158,6 +158,8 @@ it('lists window access separately from terminal and browser controls', async ()
   render(<WorkspaceCapabilities online />);
   const group = await screen.findByRole('region', { name: 'Windows desktop' });
   expect(group).toHaveTextContent('desktop_observe');
+  expect(group).toHaveTextContent('Unrestricted');
+  expect(group).toHaveTextContent('window you select');
   expect(group).toHaveTextContent('Explicit Custom grant');
   expect(group).not.toHaveTextContent('read_file');
 });

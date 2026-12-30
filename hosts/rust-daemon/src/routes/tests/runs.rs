@@ -618,7 +618,7 @@ async fn outcome_replay_requires_the_original_definition_and_blocks_steering() {
     mixed["plan"] = json!(true);
     let invalid = app.clone().oneshot(send(mixed)).await.unwrap();
     assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
-    assert!(!state.read().await.plan_first_for(&agent, "chat:plans"));
+    assert!(state.read().await.runs.active_records().is_empty());
     assert!(model.requests().is_empty());
     let first = app.clone().oneshot(send(original.clone())).await.unwrap();
     assert_eq!(first.status(), StatusCode::ACCEPTED);
@@ -643,7 +643,7 @@ async fn outcome_replay_requires_the_original_definition_and_blocks_steering() {
         let response = app.clone().oneshot(send(body)).await.unwrap();
         assert_eq!(response.status(), StatusCode::CONFLICT);
     }
-    assert!(!state.read().await.plan_first_for(&agent, "chat:plans"));
+    assert!(!state.read().await.runs.get(&id).unwrap().plan);
     let replay = app.clone().oneshot(send(original.clone())).await.unwrap();
     assert_eq!(replay.status(), StatusCode::OK);
     assert_eq!(json_body(replay).await["run"]["id"], id);
@@ -659,7 +659,7 @@ async fn outcome_replay_requires_the_original_definition_and_blocks_steering() {
         .await
         .unwrap();
     assert_eq!(steer.status(), StatusCode::CONFLICT);
-    assert!(!state.read().await.plan_first_for(&agent, "chat:plans"));
+    assert!(!state.read().await.runs.get(&id).unwrap().plan);
     assert!(state
         .read()
         .await
@@ -750,6 +750,61 @@ async fn a_reused_key_returns_the_original_run_and_a_different_text_conflicts() 
             .count(),
         2
     );
+}
+
+#[tokio::test]
+async fn plan_belongs_to_the_accepted_input_even_after_a_rejected_or_later_do() {
+    let gate = Gate::new();
+    let model = ScriptedModel::gated(vec![], gate.clone());
+    let (app, state, agent) = app_with_chat(model.clone()).await;
+    let send = |key: &str, body| {
+        app.clone()
+            .oneshot(start_request(&agent, "chat:plans", Some(key), body))
+    };
+    let first = send("a", json!({"text":"hold"})).await.unwrap();
+    assert_eq!(first.status(), StatusCode::ACCEPTED);
+    gate.entered().await;
+    let plan = json_body(
+        send("b", json!({"text":"Plan B","plan":true,"mode":"steer"}))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let id = plan["run"]["id"].as_str().unwrap();
+    assert_eq!(plan["run"]["plan"], true);
+    assert_eq!(plan["run"]["status"], "queued");
+    assert!(plan.get("steer").is_none());
+    let refused = send(
+        "bad",
+        json!({"text":"invalid","skill":"missing","timeZone":"Asia/Tokyo"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(state.read().await.owner_time_zone.get(), None);
+    assert_eq!(
+        send("b", json!({"text":"Plan B"})).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    let last = json_body(send("c", json!({"text":"Do C"})).await.unwrap()).await;
+    assert!(state.read().await.runs.get(id).unwrap().plan);
+    gate.release();
+    gate.entered().await;
+    gate.release();
+    gate.entered().await;
+    gate.release();
+    wait_for(
+        &state,
+        last["run"]["id"].as_str().unwrap(),
+        RunStatus::Completed,
+    )
+    .await;
+    let modes = model
+        .requests()
+        .into_iter()
+        .map(|request| request.system.contains("The owner chose Plan mode"))
+        .collect::<Vec<_>>();
+    assert_eq!(modes, [false, true, false]);
 }
 
 #[tokio::test]
@@ -1755,7 +1810,11 @@ fn the_openapi_document_lists_the_session_run_routes_under_runs() {
         .get
         .as_ref()
         .expect("reading a run is documented");
-    for operation in [start, list, read] {
+    let steer = paths["/api/agents/{agent_id}/sessions/{session_id}/queue/{run_id}/steer"]
+        .post
+        .as_ref()
+        .expect("queue steering is documented");
+    for operation in [start, list, read, steer] {
         assert_eq!(operation.tags.as_deref(), Some(&["runs".to_string()][..]));
     }
     let start = serde_json::to_value(start).unwrap();
@@ -2193,6 +2252,98 @@ fn the_openapi_document_lists_the_stop_route_under_runs() {
             "stop documents {status}"
         );
     }
+}
+
+#[tokio::test]
+async fn queued_steer_is_an_atomic_move_even_with_simultaneous_clicks_and_a_lost_reply() {
+    let gate = Gate::new();
+    let model = ScriptedModel::gated(
+        vec![
+            Step::Tools(vec![crate::agent_runs::test_support::calculate_call(
+                "calc", "2+3",
+            )]),
+            Step::Text(vec!["Done."]),
+        ],
+        gate.clone(),
+    );
+    let (app, state, agent) = app_with_chat(model.clone()).await;
+    state.write().await.restore_agent_config(
+        &agent,
+        crate::agent_runs::test_support::companion_config("companion"),
+    );
+    let first = accept_message(&app, &agent, "active").await;
+    gate.entered().await;
+    let queued = accept_message(&app, &agent, "follow-up").await;
+    let steer = |source: &str, target: &str| {
+        let request = crate::routes::owner_test_support::authenticate(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/api/agents/{agent}/sessions/chat%3Aplans/queue/{source}/steer"
+                ))
+                .header("host", "127.0.0.1:8080")
+                .header("origin", OWNER_ORIGIN),
+        )
+        .header("content-type", "application/json")
+        .body(Body::from(json!({"targetRunId":target}).to_string()))
+        .unwrap();
+        app.clone().oneshot(request)
+    };
+    let already_running = json_body(steer(&first, &queued).await.unwrap()).await;
+    assert_eq!(already_running["run"]["status"], "running");
+    assert!(already_running["run"].get("steeredInto").is_none());
+    assert_eq!(
+        steer(&queued, "stale-target").await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        state.read().await.runs.get(&queued).unwrap().status,
+        RunStatus::Queued
+    );
+    let (one, two) = tokio::join!(steer(&queued, &first), steer(&queued, &first));
+    for response in [
+        one.unwrap(),
+        two.unwrap(),
+        steer(&queued, &first).await.unwrap(),
+    ] {
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let response = json_body(response).await;
+        assert_eq!(response["run"]["id"], queued);
+        assert_eq!(response["run"]["steeredInto"], first);
+    }
+    {
+        let locked = state.read().await;
+        let held = &locked.runs.get(&first).unwrap().pending_steers;
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].idempotency_key, "follow-up");
+    }
+    gate.release();
+    gate.entered().await;
+    gate.release();
+    wait_for(&state, &first, RunStatus::Completed).await;
+    let completed = json_body(steer(&first, &queued).await.unwrap()).await;
+    assert_eq!(completed["run"]["status"], "completed");
+    assert!(completed["run"].get("steeredInto").is_none());
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[1]
+            .messages
+            .iter()
+            .filter(|m| m.content.text == "follow-up")
+            .count(),
+        1
+    );
+    assert_eq!(
+        state
+            .read()
+            .await
+            .runs
+            .for_session(&agent, "chat:plans")
+            .len(),
+        2
+    );
 }
 
 #[tokio::test]

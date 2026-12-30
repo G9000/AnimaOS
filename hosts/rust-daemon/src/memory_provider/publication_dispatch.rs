@@ -41,6 +41,9 @@ impl PublicationService {
         let Some(state) = self.state.upgrade() else {
             return;
         };
+        if state.read().await.is_agent_paused(&item.admission.agent_id) {
+            return;
+        }
         let Some(manager) = state.read().await.mcp_manager.clone() else {
             return;
         };

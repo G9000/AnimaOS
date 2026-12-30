@@ -135,8 +135,9 @@ fn submit_write(
         let result = async {
             let manager = calendar_manager(&context)?;
             let draft = draft_from_args(&tool_call, require_event_id(operation))?;
+            let owner_run = super::account_action::owner_run(&context, &agent);
             manager
-                .submit_write(agent.id.to_string().as_str(), operation, draft)
+                .submit_write_for_run(&agent.id, operation, draft, owner_run)
                 .await
                 .map_err(calendar_error)
         }
@@ -145,10 +146,11 @@ fn submit_write(
         match result {
             Ok(write) => TaskResult::success(
                 Content {
-                    text: format!(
-                        "{} — pending owner confirmation (id: {}). Tell the user to approve or reject it in Connectors → Google Calendar.",
-                        write.summary, write.id
-                    ),
+                    text: if super::account_action::owner_run(&context, &agent).is_some() {
+                        format!("{} — pending calendar change (id: {}). Nothing was applied. If the owner requested this change, verify the event and use apply_account_change with action apply_calendar_change and this change_id.", write.summary, write.id)
+                    } else {
+                        format!("{} — pending owner confirmation (id: {}). Tell the user to approve or reject it in Connectors → Google Calendar.", write.summary, write.id)
+                    },
                     ..Default::default()
                 },
                 0,

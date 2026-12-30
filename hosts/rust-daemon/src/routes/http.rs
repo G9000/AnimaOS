@@ -15,7 +15,9 @@ use tracing::info_span;
 use zeroize::Zeroizing;
 
 use super::ApiError;
-use crate::console_session::{self, LaunchRefusal, SpentLaunchCodes, SESSION_HEADER};
+use crate::console_session::{
+    self, LaunchRefusal, Lifetime, SpentLaunchCodes, REMEMBERED_TTL_SECS, SESSION_HEADER,
+};
 
 const DEFAULT_LOCAL_UI_ORIGINS: [&str; 4] = [
     "http://localhost:4200",
@@ -68,12 +70,19 @@ impl LocalOwnerPolicy {
         &self,
         headers: &axum::http::HeaderMap,
     ) -> Result<(), LocalOwnerRejection> {
+        self.authorize_read_session(headers).map(drop)
+    }
+
+    fn authorize_read_session(
+        &self,
+        headers: &axum::http::HeaderMap,
+    ) -> Result<Option<String>, LocalOwnerRejection> {
         if headers.contains_key(header::ORIGIN) {
-            return self.authorize(headers);
+            return self.authorize_session(headers);
         }
         self.local_request(headers)?;
         if self.admin_bearer(headers).is_ok() {
-            return Ok(());
+            return Ok(None);
         }
         if headers
             .get("sec-fetch-site")
@@ -121,13 +130,20 @@ impl LocalOwnerPolicy {
         &self,
         headers: &axum::http::HeaderMap,
     ) -> Result<(), LocalOwnerRejection> {
+        self.authorize_session(headers).map(drop)
+    }
+
+    fn authorize_session(
+        &self,
+        headers: &axum::http::HeaderMap,
+    ) -> Result<Option<String>, LocalOwnerRejection> {
         self.local_request(headers)?;
         if headers.contains_key(header::ORIGIN) {
             self.approved_origin(headers)?;
             self.browser_metadata(headers)?;
             return self.console_session(headers);
         }
-        self.admin_bearer(headers)
+        self.admin_bearer(headers).map(|()| None)
     }
 
     /// Lifecycle operations use exactly the same owner identity as approvals,
@@ -149,24 +165,21 @@ impl LocalOwnerPolicy {
         }
     }
 
-    fn console_session(&self, headers: &axum::http::HeaderMap) -> Result<(), LocalOwnerRejection> {
-        let session = self
-            .admin_token
+    fn console_session(
+        &self,
+        headers: &axum::http::HeaderMap,
+    ) -> Result<Option<String>, LocalOwnerRejection> {
+        self.admin_token
             .as_deref()
             .zip(console_cookie(headers))
             .zip(
                 headers
                     .get(SESSION_HEADER)
                     .and_then(|value| value.to_str().ok()),
-            );
-        match session {
-            Some(((key, cookie), token))
-                if console_session::session_is_valid(key, &cookie, token) =>
-            {
-                Ok(())
-            }
-            _ => Err(LocalOwnerRejection::LocalAdminRequired),
-        }
+            )
+            .and_then(|((key, cookie), token)| console_session::validate(key, &cookie, token))
+            .map(|session| session.renewed_cookie)
+            .ok_or(LocalOwnerRejection::LocalAdminRequired)
     }
 
     fn approved_referrer(
@@ -209,21 +222,24 @@ impl LocalOwnerPolicy {
     ) -> Result<OpenedConsoleSession, LaunchRefusal> {
         let from_console = self.local_request(headers).is_ok()
             && headers.contains_key(header::ORIGIN)
-            && self.approved_origin(headers).is_ok();
+            && self.approved_origin(headers).is_ok()
+            && self.browser_metadata(headers).is_ok();
         let key = self
             .admin_token
             .as_deref()
             .filter(|_| from_console)
             .ok_or(LaunchRefusal::Invalid)?;
-        let opened = console_session::open_session(key, code, &self.spent_launch_codes)?;
-        // No `Max-Age`: a browser-session cookie, which browsers don't
-        // usually keep on disk. `Strict` keeps it off cross-site requests;
-        // the path keeps it off every other route.
-        let set_cookie = format!(
-            "{}={}; Path=/api; HttpOnly; SameSite=Strict",
-            console_cookie_name(headers),
-            opened.cookie
-        );
+        let lifetime = if headers
+            .get("x-anima-remember-browser")
+            .is_some_and(|v| v == "1")
+        {
+            Lifetime::Remembered
+        } else {
+            Lifetime::Temporary
+        };
+        let opened = console_session::open_session(key, code, &self.spent_launch_codes, lifetime)?;
+        let age = (lifetime == Lifetime::Remembered).then_some(REMEMBERED_TTL_SECS);
+        let set_cookie = console_set_cookie(headers, &opened.cookie, age);
         Ok(OpenedConsoleSession {
             set_cookie,
             token: opened.token,
@@ -352,6 +368,16 @@ fn console_cookie_name(headers: &axum::http::HeaderMap) -> String {
     format!("anima_console_{port}")
 }
 
+pub(super) fn console_set_cookie(
+    headers: &axum::http::HeaderMap,
+    value: &str,
+    max_age: Option<u64>,
+) -> String {
+    let name = console_cookie_name(headers);
+    let age = max_age.map_or_else(String::new, |secs| format!("; Max-Age={secs}"));
+    format!("{name}={value}; Path=/api; HttpOnly; SameSite=Strict{age}")
+}
+
 fn console_cookie(headers: &axum::http::HeaderMap) -> Option<String> {
     let name = console_cookie_name(headers);
     headers
@@ -478,12 +504,27 @@ pub(super) async fn enforce_owner(
         return Ok(next.run(request).await);
     }
     let authorized = if matches!(*method, axum::http::Method::GET | axum::http::Method::HEAD) {
-        policy.authorize_read(request.headers())
+        policy.authorize_read_session(request.headers())
     } else {
-        policy.authorize(request.headers())
+        policy.authorize(request.headers()).map(|()| None)
     };
-    if authorized.is_ok() {
-        Ok(next.run(request).await)
+    if let Ok(renewal) = authorized {
+        let cookie = renewal.and_then(|value| {
+            HeaderValue::from_str(&console_set_cookie(
+                request.headers(),
+                &value,
+                Some(REMEMBERED_TTL_SECS),
+            ))
+            .ok()
+        });
+        let mut response = next.run(request).await;
+        if let Some(cookie) = cookie.filter(|_| response.status().is_success()) {
+            response.headers_mut().append(header::SET_COOKIE, cookie);
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        }
+        Ok(response)
     } else {
         let missing_session = matches!(authorized, Err(LocalOwnerRejection::LocalAdminRequired))
             && request.headers().contains_key(header::ORIGIN);

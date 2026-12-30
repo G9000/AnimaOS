@@ -132,6 +132,7 @@ async fn failed_replacement_never_lets_old_worker_deliver_with_uncommitted_new_t
                 assistant_message_id: "replacement-race-assistant".into(),
                 text: "old worker response".into(),
                 created_at_ms: super::now_ms(),
+                attempted_at_ms: None,
                 delivered_at_ms: None,
                 attempts: 0,
                 delivery_state: crate::connectors::OutboundDeliveryState::Pending,
@@ -147,18 +148,23 @@ async fn failed_replacement_never_lets_old_worker_deliver_with_uncommitted_new_t
     std::fs::create_dir_all(&temporary).unwrap();
     let invalid_path = temporary.join("cannot-replace-directory");
     std::fs::create_dir(&invalid_path).unwrap();
-    state.write().await.set_control_plane_store(Some(
-        crate::control_plane_store::ControlPlaneStoreConfig::Json(invalid_path),
-    ));
     manager
         .start_worker(connector.id.clone(), old_token)
         .await
         .unwrap();
 
-    tokio::select! {
-        permit = worker_load_entered.acquire() => permit.unwrap().forget(),
-        permit = send_entered.acquire() => permit.unwrap().forget(),
-    }
+    use crate::sessions::test_support::within;
+    within("old worker claims delivery", async {
+        tokio::select! {
+            permit = worker_load_entered.acquire() => permit.unwrap().forget(),
+            permit = send_entered.acquire() => permit.unwrap().forget(),
+        }
+    })
+    .await;
+    // Fail replacement after the old worker has durably claimed its send.
+    state.write().await.set_control_plane_store(Some(
+        crate::control_plane_store::ControlPlaneStoreConfig::Json(invalid_path),
+    ));
     let replacing = {
         let manager = manager.clone();
         let connector_id = connector.id.clone();
@@ -171,12 +177,24 @@ async fn failed_replacement_never_lets_old_worker_deliver_with_uncommitted_new_t
                 .await
         })
     };
-    replacement_put_done.acquire().await.unwrap().forget();
-    send_entered.acquire().await.unwrap().forget();
+    within(
+        "replacement writes credential",
+        replacement_put_done.acquire(),
+    )
+    .await
+    .unwrap()
+    .forget();
+    within("old token enters transport", send_entered.acquire())
+        .await
+        .unwrap()
+        .forget();
     release_send.add_permits(1);
 
     assert_eq!(
-        replacing.await.unwrap().unwrap_err(),
+        within("replacement rolls back", replacing)
+            .await
+            .unwrap()
+            .unwrap_err(),
         super::ConnectorManagerError::Persistence
     );
     assert!(!transport.sent_tokens.lock().unwrap().is_empty());
@@ -860,6 +878,7 @@ async fn deletion_archives_completed_history_purges_pending_work_and_disables_sc
                     assistant_message_id: format!("assistant-{id}"),
                     text: id.into(),
                     created_at_ms: now,
+                    attempted_at_ms: None,
                     delivered_at_ms,
                     attempts: 1,
                     delivery_state,
@@ -880,6 +899,7 @@ async fn deletion_archives_completed_history_purges_pending_work_and_disables_sc
                 enabled: true,
                 target: ScheduleTarget::Connector {
                     connector_id: connector.id.clone(),
+                    recipient: None,
                 },
                 next_due_at_ms: now + 60_000,
                 last_fired: None,
@@ -925,6 +945,8 @@ fn outbox_compaction_removes_old_delivered_but_never_pending_or_failed() {
     let mut outbox = HashMap::new();
     for (id, state, delivered_at_ms) in [
         ("old", OutboundDeliveryState::Delivered, Some(1)),
+        ("old-uncertain", OutboundDeliveryState::Unconfirmed, None),
+        ("just-attempted", OutboundDeliveryState::Unconfirmed, None),
         ("recent", OutboundDeliveryState::Delivered, Some(now - 1)),
         ("pending", OutboundDeliveryState::Pending, None),
         ("failed", OutboundDeliveryState::Failed, None),
@@ -939,6 +961,11 @@ fn outbox_compaction_removes_old_delivered_but_never_pending_or_failed() {
                 assistant_message_id: format!("message-{id}"),
                 text: id.into(),
                 created_at_ms: 1,
+                attempted_at_ms: match id {
+                    "just-attempted" => Some(now - 1),
+                    "old-uncertain" => Some(1),
+                    _ => None,
+                },
                 delivered_at_ms,
                 attempts: 1,
                 delivery_state: state,
@@ -949,6 +976,8 @@ fn outbox_compaction_removes_old_delivered_but_never_pending_or_failed() {
 
     super::compact_delivered_outbox(&mut outbox, "connector", now);
     assert!(!outbox.contains_key("old"));
+    assert!(!outbox.contains_key("old-uncertain"));
+    assert!(outbox.contains_key("just-attempted"));
     assert!(outbox.contains_key("recent"));
     assert!(outbox.contains_key("pending"));
     assert!(outbox.contains_key("failed"));
@@ -974,6 +1003,7 @@ fn outbox_compaction_caps_only_the_selected_connector() {
                     assistant_message_id: format!("message-{id}"),
                     text: id,
                     created_at_ms: now - 1_000 + index,
+                    attempted_at_ms: None,
                     delivered_at_ms: Some(now - 1_000 + index),
                     attempts: 1,
                     delivery_state: OutboundDeliveryState::Delivered,
@@ -997,6 +1027,7 @@ fn outbox_compaction_caps_only_the_selected_connector() {
                 assistant_message_id: format!("message-{id}"),
                 text: id,
                 created_at_ms: now,
+                attempted_at_ms: None,
                 delivered_at_ms: None,
                 attempts: 1,
                 delivery_state: state,

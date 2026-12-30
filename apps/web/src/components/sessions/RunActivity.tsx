@@ -400,11 +400,12 @@ export function RunActivity({
         {/* Simple view: a waiting message is just the message. */}
         {showWork && (
           <div className="run-queued-meta">
-            <span>Queued</span>
+            <span>{run.plan ? 'Queued · Plan' : 'Queued'}</span>
             {/* Steering takes text only; a message with files or a skill
              *  waits its turn. */}
             {actions?.onSteerQueued &&
               !run.outcome &&
+              !run.plan &&
               run.input.text.trim() !== '' &&
               run.input.attachmentIds.length === 0 &&
               !run.input.skill &&

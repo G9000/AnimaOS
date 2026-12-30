@@ -122,6 +122,10 @@ impl FireLog {
             .collect()
     }
 
+    pub(crate) fn erase_agent(&mut self, id: &str) {
+        self.pending.retain(|fire| fire.agent_id != id);
+    }
+
     /// Drops the fires of agents not in `live`; returns how many.
     pub(crate) fn retain_agents(&mut self, live: &HashSet<String>) -> usize {
         let before = self.pending.len();

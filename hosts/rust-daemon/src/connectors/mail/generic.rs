@@ -419,13 +419,13 @@ impl MailManager {
         let expected = match decision {
             Decision::Automatic(generation) => Some(generation.as_str()),
             Decision::Reject => return Err(MailError::Conflict),
-            Decision::Approve => None,
+            Decision::Approve | Decision::Unrestricted(_) => None,
         };
         let shared = self.shared()?;
         let (account, generation, metadata) = {
             let state = shared.read().await;
             let r = Self::record(&state, agent, id, Provider::Email)?;
-            decision.pending(&state, r, draft_id)?;
+            decision.pending(&self.runs, &state, r, draft_id)?;
             self.email_send_allowed(r, expected)?;
             (
                 r.connector
@@ -445,7 +445,7 @@ impl MailManager {
                     return Err(MailError::Conflict);
                 }
                 self.email_send_allowed(r, expected)?;
-                decision.pending(state, r, draft_id)?;
+                decision.pending(&self.runs, state, r, draft_id)?;
                 Self::mark_sending(state, draft_id)
             })
             .await?;
@@ -457,7 +457,10 @@ impl MailManager {
             in_reply_to: metadata.0,
             automatic: metadata.1,
         };
-        let result = match Self::dispatch_guard(&shared, agent, Provider::Email, &claimed).await {
+        let result = match self
+            .dispatch_guard(&shared, agent, Provider::Email, &claimed, decision)
+            .await
+        {
             Err(e) => Err(e),
             Ok(guard) => {
                 let r = Self::record(&guard, agent, id, Provider::Email)?;

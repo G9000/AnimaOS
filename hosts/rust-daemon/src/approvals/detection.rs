@@ -478,6 +478,9 @@ const ANIMA_LIFECYCLE: &[&str] = &[
     "quit",
     "restart",
     "update",
+    "check-update",
+    "apply-windows-update",
+    "recover-windows-update",
     "config",
     "autostart",
     "setup",
@@ -494,7 +497,8 @@ fn anima_lifecycle_words(words: &[String]) -> bool {
     };
     let word = first.trim_matches(['\'', '"']).to_ascii_lowercase();
     let program = word.rsplit(['/', '\\']).next().unwrap_or(&word);
-    if program.strip_suffix(".exe").unwrap_or(program) != "anima" {
+    let name = program.strip_suffix(".exe").unwrap_or(program);
+    if !matches!(name, "anima" | "anima-update-helper") {
         return false;
     }
     words
@@ -1657,6 +1661,18 @@ mod tests {
                 Floor::Blocked("stops anima itself".to_string()),
             ),
             ("anima stop", Floor::Dangerous("controls anima itself")),
+            (
+                "anima check-update",
+                Floor::Dangerous("controls anima itself"),
+            ),
+            (
+                "anima-update-helper.exe recover-windows-update",
+                Floor::Dangerous("controls anima itself"),
+            ),
+            (
+                "anima-update-helper.exe apply-windows-update 0.1.1 hash 123",
+                Floor::Dangerous("controls anima itself"),
+            ),
             (
                 "anima update --now",
                 Floor::Dangerous("controls anima itself"),

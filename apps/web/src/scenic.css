@@ -3571,41 +3571,6 @@ details.settings-item > :not(summary) {
   padding-top: 12px;
   border-top: 1px solid rgb(var(--ink-rgb) / 0.1);
 }
-.settings-danger-confirm {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--ph-error) 38%, transparent);
-  background: color-mix(in srgb, var(--ph-error) 6%, transparent);
-}
-.settings-danger-confirm > div {
-  flex: 1;
-  min-width: 0;
-}
-.settings-danger-confirm strong {
-  font-size: 13px;
-  color: var(--color-ink);
-}
-.settings-danger-confirm p {
-  margin: 4px 0 0;
-  color: var(--color-ink-3);
-  font-size: 12px;
-  line-height: 1.55;
-}
-.settings-danger-confirm button {
-  flex: none;
-  min-height: var(--control-height);
-  border: 1px solid rgb(var(--ink-rgb) / 0.16);
-  padding: 5px 9px;
-  color: var(--color-ink-2);
-  font-size: 12px;
-}
-.settings-danger-confirm button:last-child {
-  border-color: color-mix(in srgb, var(--ph-error) 55%, transparent);
-  color: var(--color-danger);
-}
-
 .orb-style-backdrop[open] {
   position: fixed;
   inset: 0;
@@ -3776,12 +3741,6 @@ details.settings-item > :not(summary) {
 @media (max-width: 540px) {
   .orb-style-colors {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .settings-danger-confirm {
-    flex-wrap: wrap;
-  }
-  .settings-danger-confirm > div {
-    flex-basis: 100%;
   }
 }
 

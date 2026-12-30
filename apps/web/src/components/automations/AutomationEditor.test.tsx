@@ -1,4 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { createAgent } from '@ui-sdk/react/agent';
+import {
+  homeChannel,
+  privateChat,
+  teamChat,
+  automationFixture,
+} from '../../test/automations';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { daemon } from '../../lib/daemon-api';
@@ -12,12 +19,7 @@ describe('Discord automation destinations', () => {
     const save = vi.fn(async () => true);
     const user = userEvent.setup();
     render(
-      <AutomationEditor
-        automation={null}
-        telegramConnectorId={null}
-        onSave={save}
-        onCancel={() => {}}
-      />,
+      <AutomationEditor automation={null} onSave={save} onCancel={() => {}} />,
     );
     await user.type(screen.getByLabelText('Prompt'), 'Summarize the event');
     await user.click(screen.getByLabelText('Run when an event arrives'));
@@ -50,63 +52,95 @@ describe('Discord automation destinations', () => {
     );
     expect(screen.getByText(/Waits for an authenticated event/)).toBeVisible();
   });
-  it('saves the selected bot home through the generic connector target', async () => {
-    vi.spyOn(daemon, 'previewAutomation').mockResolvedValue([
-      Date.now() + 60_000,
-    ]);
+  it('requires separate owner confirmation for a shared Discord home', async () => {
     const save = vi.fn(async () => true);
     const user = userEvent.setup();
     render(
       <AutomationEditor
-        automation={null}
-        telegramConnectorId={null}
-        discordDestinations={[
-          { connectorId: 'dc-1', label: 'Nova · #home' },
-          { connectorId: 'dc-2', label: 'Other · #updates' },
-        ]}
+        automation={automationFixture('review')}
+        destinations={[homeChannel, privateChat]}
         onSave={save}
         onCancel={() => {}}
       />,
     );
-    await user.type(screen.getByLabelText('Prompt'), 'Daily progress');
-    await user.type(screen.getByLabelText('When'), 'every day at 9am');
-    await user.selectOptions(screen.getByLabelText('Runs in'), 'discord:dc-2');
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Create automation' }),
-      ).toBeEnabled(),
+    await user.click(screen.getByRole('radio', { name: homeChannel.label }));
+    const submit = screen.getByRole('button', { name: 'Save changes' });
+    expect(submit).toBeDisabled();
+    await user.click(
+      screen.getByRole('checkbox', { name: /Share every report/ }),
     );
-    await user.click(screen.getByRole('button', { name: 'Create automation' }));
+    await user.click(submit);
     expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        target: { type: 'connector', connectorId: 'dc-2' },
-      }),
+      expect.objectContaining({ target: homeChannel.target }),
     );
   });
-});
 
-describe('Automation destination wording', () => {
-  it('offers the main chat, with Telegram or a Discord note, and says the main chat always gets one', () => {
+  it('defaults to local delivery and clears shared consent on a new choice', async () => {
+    const user = userEvent.setup();
+    const save = vi.fn(async () => true);
+    const bridge = createAgent();
     render(
       <AutomationEditor
         automation={null}
-        telegramConnectorId="tg-1"
-        discordDestinations={[{ connectorId: 'dc-1', label: 'Nova · #home' }]}
-        onSave={vi.fn(async () => true)}
+        destinations={[teamChat, privateChat, homeChannel]}
+        onSave={save}
         onCancel={() => {}}
       />,
     );
-    const options = within(screen.getByLabelText('Runs in'))
-      .getAllByRole('option')
-      .map((option) => option.textContent);
-    expect(options).toEqual([
-      'Main chat',
-      'Main chat + Telegram',
-      'Discord #home (note in main chat)',
-    ]);
+    expect(screen.getByRole('radio', { name: 'Main chat only' })).toBeChecked();
+    expect(bridge.snapshot().map((item) => item.label)).toContain('Deliver to');
+    await user.click(screen.getByRole('radio', { name: teamChat.label }));
+    const consent = screen.getByRole('checkbox', {
+      name: /Share every report/,
+    });
     expect(
-      screen.getByText(/main chat always gets a card or a note/i),
-    ).toBeVisible();
-    expect(screen.queryByText(/its own thread/i)).toBeNull();
+      bridge
+        .snapshot()
+        .some((item) => item.label?.includes('Share every report')),
+    ).toBe(false);
+    await user.click(consent);
+    expect(consent).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: homeChannel.label }));
+    expect(
+      screen.getByRole('checkbox', { name: /Share every report/ }),
+    ).not.toBeChecked();
+    await user.click(screen.getByRole('radio', { name: privateChat.label }));
+    expect(
+      screen.queryByRole('checkbox', { name: /Share every report/ }),
+    ).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('does not substitute a new paired room for the old recipient while editing', async () => {
+    const save = vi.fn(async () => true);
+    const user = userEvent.setup();
+    const props = {
+      automation: automationFixture('review', { target: privateChat.target }),
+      onSave: save,
+      onCancel: () => {},
+    };
+    const { rerender } = render(
+      <AutomationEditor {...props} destinations={[privateChat]} />,
+    );
+    expect(
+      screen.getByRole('radio', { name: privateChat.label }),
+    ).toBeChecked();
+    const replacement = {
+      ...teamChat,
+      target: { ...teamChat.target, connectorId: 'tg-1' },
+    };
+    rerender(<AutomationEditor {...props} destinations={[replacement]} />);
+    const submit = screen.getByRole('button', { name: 'Save changes' });
+    expect(submit).toBeDisabled();
+    expect(screen.getByText(/saved recipient is unavailable/)).toBeVisible();
+    await user.click(screen.getByRole('radio', { name: replacement.label }));
+    expect(submit).toBeDisabled();
+    await user.click(
+      screen.getByRole('checkbox', { name: /Share every report/ }),
+    );
+    await user.click(submit);
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ target: replacement.target }),
+    );
   });
 });

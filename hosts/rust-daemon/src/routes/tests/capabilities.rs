@@ -90,6 +90,32 @@ async fn capability_inventory_matches_registered_tools_without_granting_access()
         .find(|tool| tool["name"] == "web_search")
         .unwrap();
     assert!(!search["requirements"].as_array().unwrap().is_empty());
+    let tools = value["tools"].as_array().unwrap();
+    let requirements = |name: &str| {
+        tools.iter().find(|tool| tool["name"] == name).unwrap()["requirements"].to_string()
+    };
+    for name in [
+        "desktop_act",
+        "desktop_observe",
+        "generate_image",
+        "edit_image",
+    ] {
+        let access = requirements(name);
+        assert!(
+            access.contains("Unrestricted") && access.contains("approval"),
+            "{name}: {access}"
+        );
+    }
+    for name in ["generate_image", "edit_image"] {
+        let image = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        let description = image["description"].as_str().unwrap();
+        assert!(description.contains("Unrestricted") && description.contains("API charges"));
+    }
+    let change = requirements(crate::tools::account_action::NAME);
+    for constraint in ["Unrestricted", "direct owner chat", "same run"] {
+        assert!(change.contains(constraint), "{change}");
+    }
+    assert!(requirements(crate::tools::PLAN_TOOL).contains("Start plan"));
 }
 
 #[tokio::test]

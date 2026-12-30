@@ -209,6 +209,11 @@ pub(crate) struct ControlPlaneSnapshot {
     pub(crate) version: u32,
     #[serde(default)]
     pub(crate) agents: Vec<AgentRuntimeSnapshot>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::state::agent_lifecycle::AgentLifecycle::is_empty"
+    )]
+    pub(crate) agent_lifecycle: Box<crate::state::agent_lifecycle::AgentLifecycle>,
     #[serde(default)]
     pub(crate) swarms: Vec<StoredSwarmSnapshot>,
     #[serde(default)]
@@ -861,6 +866,7 @@ impl ControlPlaneSnapshot {
         Self {
             version: CONTROL_PLANE_STORE_VERSION,
             execution_budgets: crate::execution_budgets::HostExecutionBudgets::default(),
+            agent_lifecycle: Box::default(),
             agents,
             swarms,
             connectors,

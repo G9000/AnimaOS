@@ -55,10 +55,9 @@ describe('isRetryableSendError', () => {
 });
 
 describe('useSessionSends', () => {
-  it('sends a spoken correction with its own key and leaves no Talk flag on recovery', async () => {
+  it('queues a spoken plan separately and never restores a live Talk permission', async () => {
     const start = vi.spyOn(daemon, 'startRun').mockResolvedValue({
-      run: runFixture('running', { status: 'running' }),
-      steer: { status: 'pending' },
+      run: runFixture('planned', { status: 'queued', plan: true }),
     });
     const onAccepted = vi.fn();
     const { result } = renderHook(() =>
@@ -78,7 +77,7 @@ describe('useSessionSends', () => {
       {
         text: 'text spoken-correction',
         spoken: true,
-        mode: 'steer',
+        mode: 'queue',
         plan: true,
         timeZone: expect.any(String),
       },
@@ -88,7 +87,29 @@ describe('useSessionSends', () => {
       JSON.parse(sessionStorage.getItem('animaos.pendingSends') ?? '[]')[0],
     ).not.toHaveProperty('spoken');
     await waitFor(() => expect(onAccepted).toHaveBeenCalledOnce());
-    expect(result.current.sends[0].steeringRunId).toBe('running');
+    expect(result.current.sends).toEqual([]);
+  });
+
+  it('restores a Plan input with its original key across reload and rejects malformed modes', () => {
+    const gate = deferred<Awaited<ReturnType<typeof daemon.startRun>>>();
+    const start = vi.spyOn(daemon, 'startRun').mockReturnValue(gate.promise);
+    const view = renderHook(() =>
+      useSessionSends({ onAccepted: vi.fn(), onFailed: vi.fn() }),
+    );
+    act(() => view.result.current.send({ ...message('plan'), plan: true }));
+    const [saved] = JSON.parse(sessionStorage.getItem('animaos.pendingSends')!);
+    expect(saved).toMatchObject({ key: 'plan', text: 'text plan', plan: true });
+    view.unmount();
+    sessionStorage.setItem(
+      'animaos.pendingSends',
+      JSON.stringify([saved, { ...saved, key: 'malformed', plan: 'true' }]),
+    );
+    const onRestore = vi.fn();
+    renderHook(() =>
+      useSessionSends({ onAccepted: vi.fn(), onFailed: vi.fn(), onRestore }),
+    );
+    expect(onRestore).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it('offers an outcome send for reload recovery with its exact scope and criteria, without dispatch', () => {

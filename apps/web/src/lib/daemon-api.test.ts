@@ -591,6 +591,7 @@ describe('daemon workspace requests', () => {
       new Response(
         JSON.stringify({
           found: true,
+          reviewRevision: 'v1',
           companyName: 'Acme',
           mission: 'Ship it',
           values: ['rigor', 'care'],
@@ -598,10 +599,22 @@ describe('daemon workspace requests', () => {
             {
               name: 'Anima',
               bio: 'A precise operator.',
+              tools: ['read_file', 'bash'],
+              readOnly: false,
+              alreadyLocal: false,
+              deniedActions: [],
               provider: 'anthropic',
               model: 'claude-sonnet-4',
             },
-            { name: 'Scout', provider: 'anthropic', model: 'claude-sonnet-4' },
+            {
+              name: 'Scout',
+              provider: 'anthropic',
+              model: 'claude-sonnet-4',
+              tools: ['read_file', 'bash'],
+              readOnly: false,
+              alreadyLocal: false,
+              deniedActions: [],
+            },
           ],
           providerAvailable: true,
         }),
@@ -627,9 +640,18 @@ describe('daemon workspace requests', () => {
       new Response(
         JSON.stringify({
           found: true,
+          reviewRevision: 'v1',
           companyName: 'Acme',
           agents: [
-            { name: 'Anima', provider: 'anthropic', model: 'claude-sonnet-4' },
+            {
+              name: 'Anima',
+              provider: 'anthropic',
+              model: 'claude-sonnet-4',
+              tools: ['read_file', 'bash'],
+              readOnly: false,
+              alreadyLocal: false,
+              deniedActions: [],
+            },
           ],
           providerAvailable: false,
         }),
@@ -683,13 +705,20 @@ describe('daemon workspace requests', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await daemon.resumeWorkspace('C:\\anima');
+    const result = await daemon.resumeWorkspace('C:\\anima', {
+      access: 'ask',
+      reviewRevision: 'v1',
+    });
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/workspace/resume',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ rootPath: 'C:\\anima' }),
+        body: JSON.stringify({
+          rootPath: 'C:\\anima',
+          access: 'ask',
+          reviewRevision: 'v1',
+        }),
       }),
     );
     expect(result.workspace.companyName).toBe('Acme');

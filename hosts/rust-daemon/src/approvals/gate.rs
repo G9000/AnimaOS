@@ -242,6 +242,7 @@ pub(crate) struct ApprovalGate {
     /// What the owner already said no to in this run.
     denied: DeniedCalls,
     repeats: RunApprovals,
+    plan: super::plan::PlanReview,
 }
 
 /// Calls the owner denied without a note, each with the number of messages
@@ -336,6 +337,7 @@ impl ApprovalGate {
         run: RunLink,
         source: RunSource,
         cancel: CancelSignal,
+        plan: super::plan::PlanReview,
     ) -> Self {
         Self {
             coordinator,
@@ -345,7 +347,57 @@ impl ApprovalGate {
             refusals: RefusalStreak::default(),
             denied: DeniedCalls::default(),
             repeats: RunApprovals::default(),
+            plan,
         }
+    }
+
+    pub(crate) fn plan_refusal(&self, call: &ToolCall) -> Option<TaskResult<Content>> {
+        (!self.plan.permits(&call.name)).then(|| {
+            TaskResult::error(
+                "Plan mode is read-only until the owner chooses Start plan. Use propose_plan to request review, even for a single change.",
+                0,
+            )
+        })
+    }
+
+    async fn review_plan(&self, agent: &AgentState, call: &ToolCall) -> (GateOutcome, Streak) {
+        if is_helper_config(&agent.config)
+            || self
+                .coordinator
+                .approval_verdict(agent, &self.run.session_id, call)
+                .await
+                == Verdict::Deny
+        {
+            return (
+                GateOutcome::Refuse(TaskResult::error(DENIED_BY_POLICY, 0)),
+                Streak::Counts,
+            );
+        }
+        if let Err(error) = self.plan.begin(call) {
+            return (
+                GateOutcome::Refuse(TaskResult::error(error, 0)),
+                Streak::Neutral,
+            );
+        }
+        // Never consult session grants, reusable rules or automatic approvals here.
+        let (outcome, streak, record) = Box::pin(self.ask_counted_record(agent, call, false)).await;
+        let started = matches!(outcome, GateOutcome::Approved(_))
+            && record
+                .is_some_and(|approval| approval.was_decided_as(ApprovalDecisionKind::AllowOnce))
+            && self
+                .coordinator
+                .approval_verdict(agent, &self.run.session_id, call)
+                .await
+                != Verdict::Deny
+            && !self.cancel.is_cancelled();
+        self.plan.finish(started);
+        if !started && matches!(outcome, GateOutcome::Approved(_)) {
+            return (
+                GateOutcome::Refuse(TaskResult::error(APPROVAL_LOST, 0)),
+                Streak::Neutral,
+            );
+        }
+        (outcome, streak)
     }
 
     /// Judges `call`, then appends the breaker note once the run has had
@@ -360,7 +412,13 @@ impl ApprovalGate {
         call: &ToolCall,
         binding: Option<&CommandBinding>,
     ) -> GateOutcome {
-        let (outcome, streak) = self.check_inner(agent, call, binding).await;
+        let (outcome, streak) = if let Some(refused) = self.plan_refusal(call) {
+            (GateOutcome::Refuse(refused), Streak::Counts)
+        } else if call.name == crate::tools::PLAN_TOOL && self.plan.waiting() {
+            self.review_plan(agent, call).await
+        } else {
+            self.check_inner(agent, call, binding).await
+        };
         self.finish_check(call, outcome, streak).await
     }
 
@@ -529,6 +587,9 @@ impl ApprovalGate {
         original: &ToolCall,
         redacted: &ToolCall,
     ) -> (GateOutcome, Option<ApprovalRequest>) {
+        if let Some(refused) = self.plan_refusal(original) {
+            return (GateOutcome::Refuse(refused), None);
+        }
         let (outcome, streak, record) = self.check_exact_inner(agent, original, redacted).await;
         (self.finish_check(original, outcome, streak).await, record)
     }
@@ -557,6 +618,18 @@ impl ApprovalGate {
                 Streak::Neutral,
                 None,
             );
+        }
+        if crate::permissions::PermissionMode::of(&agent.config)
+            == Some(crate::permissions::PermissionMode::Unrestricted)
+        {
+            return match self
+                .coordinator
+                .record_unrestricted_action(&self.run, original, redacted)
+                .await
+            {
+                Ok(record) => (GateOutcome::Approved(None), Streak::Resets, Some(record)),
+                Err(reason) => (GateOutcome::Refuse(reason), Streak::Counts, None),
+            };
         }
         let (outcome, streak, record) =
             Box::pin(self.ask_counted_record(agent, redacted, false)).await;
@@ -663,6 +736,18 @@ impl ApprovalGate {
             Err(refused) => return (GateOutcome::Refuse(refused), Streak::Neutral, None),
         };
         let settled = self.wait(pending, deadline).await;
+        if call.name == crate::tools::PLAN_TOOL
+            && self.plan.waiting()
+            && settled.as_ref().is_some_and(|approval| {
+                approval.was_decided_as(ApprovalDecisionKind::Deny)
+                    && approval
+                        .resolution
+                        .as_ref()
+                        .is_some_and(|resolution| resolution.note.is_none())
+            })
+        {
+            self.cancel.cancel();
+        }
         if settled.as_ref().is_some_and(|approval| {
             approval.status == ApprovalStatus::Denied
                 && approval

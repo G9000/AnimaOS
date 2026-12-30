@@ -50,7 +50,7 @@ export interface SessionSend {
   outcome?: OutcomeDefinition;
   /** One live Talk turn. A recovery draft must never restart the microphone. */
   spoken?: boolean;
-  /** Plan mode when this message was sent; not restored after a reload. */
+  /** The mode captured for this input, retained for an unchanged retry. */
   plan?: boolean;
   /** Telegram errors are scrubbed of bot tokens before they are shown. */
   telegram: boolean;
@@ -91,12 +91,13 @@ function laneOf(send: Pick<SessionSend, 'agentId' | 'sessionId'>): string {
 }
 
 /** Enough of an unaccepted send to offer it back in the recovery panel:
- *  never its mode, telegram flag, retry count, or steer state. */
+ *  no live Talk, connector, browser, retry or steering state. */
 export interface PersistedSend {
   /** Reused as the resend's Idempotency-Key, so it joins rather than
    *  doubles a request that did reach the daemon. */
   key: string;
   text: string;
+  plan?: boolean;
   /** The chat it belongs to (ViewHarness's chatKey). */
   conversation: string;
   createdAtMs: number;
@@ -169,6 +170,7 @@ function decodePersistedSend(value: unknown): PersistedSend | null {
     typeof item.key === 'string' &&
     item.key.length > 0 &&
     item.key.length <= 512 &&
+    (item.plan === undefined || typeof item.plan === 'boolean') &&
     typeof item.text === 'string' &&
     item.text.length <= 200_000 &&
     typeof item.conversation === 'string' &&
@@ -181,6 +183,7 @@ function decodePersistedSend(value: unknown): PersistedSend | null {
   const base: PersistedSend = {
     key: item.key,
     text: item.text,
+    ...(item.plan === true ? { plan: true } : {}),
     conversation: item.conversation,
     createdAtMs: item.createdAtMs as number,
   };
@@ -296,6 +299,7 @@ function toPersisted(send: SessionSend): PersistedSend {
   return {
     key: send.key,
     text: send.text,
+    ...(send.plan ? { plan: true } : {}),
     conversation: send.conversation,
     createdAtMs: send.createdAtMs,
     ...(send.skill ? { skill: send.skill } : {}),
@@ -376,6 +380,7 @@ export class SendQueue {
       ...this.sends,
       {
         ...input,
+        ...(input.plan ? { mode: 'queue' as const } : {}),
         ...(input.outcome
           ? {
               outcome: JSON.parse(

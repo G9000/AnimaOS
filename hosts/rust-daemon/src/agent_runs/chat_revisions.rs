@@ -112,6 +112,7 @@ impl AgentRunCoordinator {
             || record.parent_agent_id.is_some()
             || record.parent_run_id.is_some()
             || self.is_being_deleted(agent)
+            || state.is_agent_paused(agent)
             || state
                 .agents
                 .get(agent)

@@ -73,7 +73,7 @@ A goal has a title (up to 160 characters), an objective (up to 32 KiB) and a `ma
 
 ## Automations
 
-An automation is a prompt the daemon sends its agent on a trigger. It runs on its own, but whatever it says lands in the owner's main chat: a card there, a copy on Telegram when it targets the owner's Telegram chat, or, for a Discord post, a one-line note with a link to the post.
+An automation runs a prompt on a trigger. Reports stay in the owner's main chat by default. The owner can add an exact Telegram destination or choose a Discord home channel. The main chat shows the Telegram report or a note linking to the Discord conversation.
 
 ```typescript
 const automation = await client.automations.create(agentId, {
@@ -95,7 +95,7 @@ console.log(automation.id, new Date(automation.nextDueAtMs));
 | `cron` | `expression`, `timeZone` | Five fields, or `@hourly`, `@daily`, `@midnight`, `@weekly`, `@monthly`, `@yearly`, `@annually`; `L`, `W`, `#` and `?` are refused |
 | `once` | `atMs` | Fires once, then turns itself off |
 
-A time a daylight-saving jump skips does not fire that day, and a repeated time fires once. `activeHours` (`start` and `end` as `HH:MM`, `days` as 0 for Sunday to 6, `timeZone`) keeps fires inside a window; an `end` before `start` runs overnight, and a `once` automation takes none. `target` is `{ type: 'workspace' }` (the default, the main chat) or `{ type: 'connector', connectorId }`.
+A time a daylight-saving jump skips does not fire that day, and a repeated time fires once. `activeHours` (`start` and `end` as `HH:MM`, `days` as 0 for Sunday to 6, `timeZone`) keeps fires inside a window; an `end` before `start` runs overnight, and a `once` automation takes none. `target` defaults to `{ type: 'workspace' }` for local delivery.
 
 ### Methods
 
@@ -108,7 +108,8 @@ A time a daylight-saving jump skips does not fire that day, and a repeated time 
 | `remove(agentId, id)` | Delete. Fire records stay until the agent is deleted |
 | `runNow(agentId, id)` | Fire it now; its due time and switch stay, and the occurrence is recorded as manual |
 | `complete(agentId, id)` | Mark a one-time reminder done. It leaves the list a day later |
-| `snooze(agentId, id, minutes)` | Fire a one-time reminder again in 1 to 1440 minutes. If its connector was removed, it comes in the main chat |
+| `snooze(agentId, id, minutes)` | Fire a one-time reminder again in 1 to 1440 minutes after checking its saved destination |
+| `resend(agentId, id, input)` | Requeue one unconfirmed send after the owner accepts the risk of a duplicate. The prompt and tools do not run again |
 | `history(agentId, id, { limit? })` | Latest occurrences, newest first, at most 50 |
 | `preview({ trigger, activeHours? })` | The next fire times the daemon computes: three, or one for `once` |
 
@@ -128,6 +129,32 @@ An agent holding the `create_automation` tool can schedule its own future runs; 
 </Aside>
 
 `client.agents.schedules()`, `createSchedule()`, `updateSchedule()` and `removeSchedule()` call the same routes with a narrower type (interval and daily triggers only). Prefer `client.automations`.
+
+### Choose a recipient
+
+Read the connector and display its current chat name, type and ID to the owner. Use the exact IDs from that choice. For a private Telegram chat, the target looks like this.
+
+```typescript
+await client.automations.update(agentId, automationId, {
+  target: {
+    type: 'connector',
+    connectorId: 'telegram-1',
+    recipient: { botId: '123', chatId: '456', kind: 'private', allowGroup: false },
+  },
+});
+```
+
+Telegram groups, supergroups and channels use `group`, `supergroup` and `channel`. A Discord home uses `discordChannel` and the home channel ID as `chatId`. Supply `allowGroup: true` only after the owner confirms that audience. Pairing a connector does not grant this consent. An agent can select an approved private Telegram chat with `telegramChatId` and must specify it when several chats match.
+
+A changed or lost recipient pauses delivery. Older connector-only records require a fresh selection. Review `lastOutcome.errorCode === 'schedule_recipient_changed'`, save the exact target and enable the automation when ready. Changing recipients cancels reports waiting for delivery hours. A past one-time trigger also needs a new time.
+
+### Read the receipt before retrying
+
+Match `automationMessageMeta(message)?.occurrenceId` to an entry in `automation.deliveries`. Each entry shows the latest known state of that occurrence. Refresh after `automation.updated`. An external `sent` requires a provider acknowledgement for the complete message and does not prove that a person read it. A successful run, an older receipt or a missing entry cannot establish delivery.
+
+Wait for `queued` or `sending`. An uncertain request becomes `unknown` and automatic retries stop. Check the exact destination first. Only when the owner accepts the possibility of duplicate messages, pass that attempt's `occurrenceId`, `outboundId`, `attemptedAtMs` and `acceptDuplicateRisk: true` to `resend`. A changed, expired or already retried attempt is refused. If the response is lost, refresh the receipt before taking another action.
+
+For Telegram, the seven-day retention window for an unconfirmed copy starts at the send attempt. Time spent waiting for delivery hours does not count. The connector keeps at most 1,000 settled messages, so older copies may become unavailable sooner.
 
 ## Where Next
 

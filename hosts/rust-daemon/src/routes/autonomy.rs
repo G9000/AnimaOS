@@ -1,4 +1,4 @@
-//! How much an agent asks: Free, Strict or Custom, the opt-in smart check,
+//! Agent autonomy, the opt-in smart check,
 //! and the owner's own blocked commands. Every route requires the local
 //! owner and answers `Cache-Control: no-store`.
 use axum::extract::{Path, Request, State};
@@ -20,7 +20,7 @@ use crate::approvals::HELPERS_USE_COMPANION_APPROVALS;
 #[derive(Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct AutonomyResponse {
-    /// `free`, `strict` or `custom`.
+    /// `unrestricted` can only be enabled through the owner permission preset.
     mode: AutonomyMode,
     smart_check: bool,
     deny_patterns: Vec<String>,
@@ -101,6 +101,11 @@ pub(super) async fn put_autonomy(
         Ok(input) => input,
         Err(response_) => return response_,
     };
+    if input.mode == Some(AutonomyMode::Unrestricted) {
+        return rejected(ApiError::bad_request(
+            "Choose Unrestricted in Permissions and confirm the risks".to_string(),
+        ));
+    }
     if input.mode == Some(AutonomyMode::Custom) {
         return rejected(ApiError::bad_request(
             "Custom comes from choosing rules on the Permissions page".to_string(),

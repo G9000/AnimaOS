@@ -4,7 +4,7 @@ import { OwnerApiKeyGate } from './OwnerApiKeyGate';
 import { clearOwnerApiKey, ownerApiKeyHeaders } from '../lib/owner-api-key';
 import { LAUNCH_CODE_EXPIRED_WARNING, type ConsoleSessionClaim } from '../lib/console-session';
 
-afterEach(() => { clearOwnerApiKey(); vi.unstubAllGlobals(); });
+afterEach(() => { localStorage.clear(); clearOwnerApiKey(); vi.unstubAllGlobals(); });
 
 it('does not mount owner children until access is verified', async () => {
   let resolve!: (value: Response) => void;
@@ -39,9 +39,37 @@ it('verifies a submitted key before granting memory-only owner transport', async
 it('keeps forbidden local-owner access outside the workspace', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({}, { status: 403 })));
   render(<OwnerApiKeyGate><p>Owner workspace</p></OwnerApiKeyGate>);
-  expect(await screen.findByRole('alert')).toHaveTextContent('not approved as the local owner');
+  expect(await screen.findByText(/this tab will connect automatically/i)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByText('bun dev --console')).toBeInTheDocument();
   expect(screen.queryByText('Owner workspace')).not.toBeInTheDocument();
+});
+
+function changeBrowserSession(newValue: string | null) {
+  const key = 'anima.consoleSession';
+  if (newValue === null) localStorage.removeItem(key);
+  else localStorage.setItem(key, newValue);
+  fireEvent(window, new StorageEvent('storage', { key, newValue, storageArea: localStorage }));
+}
+
+it('rechecks the real session when another tab pairs and signs out when it is forgotten', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({}, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal('fetch', fetch);
+  render(<OwnerApiKeyGate><p>Owner workspace</p></OwnerApiKeyGate>);
+  await screen.findByText('bun dev --console');
+  changeBrowserSession('unverified');
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('Owner workspace')).not.toBeInTheDocument();
+  changeBrowserSession('paired');
+  expect(await screen.findByText('Owner workspace')).toBeInTheDocument();
+  expect(fetch.mock.calls[2][1].headers).toMatchObject({ 'x-anima-console-session': 'paired' });
+  changeBrowserSession(null);
+  expect(screen.queryByText('Owner workspace')).not.toBeInTheDocument();
+  expect(await screen.findByText('bun dev --console')).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
 
 it('explains an expired launch link before the owner workspace can mount', async () => {

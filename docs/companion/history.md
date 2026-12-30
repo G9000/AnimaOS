@@ -37,6 +37,15 @@ and browser-selection admissions retain their existing protections. The composer
 offers **Wait** to queue a separate turn and **Steer** to pass input to an active
 reply at its next supported checkpoint.
 
+Steering a waiting text message moves its latest saved wording once. If the
+message already started, Anima shows that run instead of sending it again. If
+the active reply ended first, the message keeps its place. Plan requests and
+messages with attachments, skills or completion checks keep a separate turn.
+
+Each accepted message keeps its own **Plan** or **Do** choice. Plan can inspect
+and answer questions. Changes wait for **Start plan**, even in Unrestricted
+mode. **Revise** keeps changes on hold and **Cancel** stops the request.
+
 `/compact` keeps the newest exchange by default. `/compact keep 3` keeps the three
 latest exchanges verbatim; `/compact focus project launch` emphasizes that topic
 in the summary while retaining decisions, open work and necessary continuity.

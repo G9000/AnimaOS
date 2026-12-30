@@ -7,11 +7,16 @@ import { ResumeCard } from './ResumeCard';
 
 const agent = (name: string) => ({
   name,
+  tools: ['read_file'],
+  readOnly: true,
+  alreadyLocal: false,
+  deniedActions: [],
   provider: 'moonshot',
   model: 'kimi-k2',
 });
 const PREVIEW: WorkspaceInspectFound = {
   found: true,
+  reviewRevision: 'review',
   companyName: 'Northwind Research',
   mission: 'Continuous equity research',
   values: ['cite sources'],
@@ -26,11 +31,22 @@ function setup(overrides: Partial<WorkspaceInspectFound> = {}) {
       preview={{ ...PREVIEW, ...overrides }}
       providerLabel={(id) => (id === 'moonshot' ? 'Moonshot' : id)}
       note={NOTE}
+      access="ask"
+      onAccessChange={() => undefined}
     />,
   );
 }
 
 describe('ResumeCard', () => {
+  it('explains why an all-local roster has no permissions to import', () => {
+    setup({ agents: [{ ...agent('Ari'), alreadyLocal: true }] });
+    expect(
+      screen.getByText(/All these agents are already on this device/),
+    ).toBeVisible();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
   it('names the workspace and every agent with its model', () => {
     setup();
     expect(

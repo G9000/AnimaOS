@@ -2,7 +2,9 @@
 
 Open **Connections → Search and account workflows**. Connect an account under Services first, then enable each source you want to keep searchable on this daemon. Enabling search never grants permission to send mail or change a calendar.
 
-Connecting an email account or Google Calendar also gives the agent its tools. It can list recent messages and events, save an email draft and propose a calendar event, change or removal. Drafts wait under **Work → Email drafts** and calendar changes under **Connections → Google → Google Calendar** until you approve them. Read only keeps just the two list tools. Disconnecting removes the tools.
+Connecting an email account or Google Calendar also gives the agent its tools. It can list recent messages and events, save an email draft and propose a calendar event, change or removal. By default, drafts wait under **Work → Email drafts** and calendar changes under **Connections → Google → Google Calendar** for your approval. Read only keeps just the two list tools. Disconnecting removes the tools.
+
+**Unrestricted** lets an agent send an email or apply a calendar change in a direct owner chat. Asking for a draft still creates a draft. Sending or applying a change takes a separate action that can use only a draft created in the same run on the same connected account. Older drafts, evidence-linked drafts and changes from other agents still need your review. Restarting or reconnecting ends automatic eligibility. Check the original account before repeating an unconfirmed action.
 
 Search covers Gmail, Outlook and IMAP inbox content, the files you selected for Google Drive, and your connected Google calendars. It searches the retained local index rather than your entire account. Each source shows its scope, indexed item count, last successful refresh and any error. Enabled sources refresh about every two minutes while the daemon is running; **Refresh account content** requests an earlier refresh.
 

@@ -14,7 +14,7 @@ impl Default for BlockedDelivery {
             inner: FakeTransport::default(),
             entered: Semaphore::new(0),
             release: Semaphore::new(0),
-            valid_receipt: AtomicBool::new(false),
+            valid_receipt: AtomicBool::new(true),
         }
     }
 }
@@ -42,16 +42,8 @@ impl TelegramTransport for BlockedDelivery {
         self.entered.add_permits(1);
         self.release.acquire().await.unwrap().forget();
         let result = self.inner.send_message(token, chat, text).await;
-        if result.is_ok() && self.valid_receipt.load(Ordering::SeqCst) {
-            Ok(vec![TelegramSentMessage {
-                message_id: "101".into(),
-                chat: TelegramChatMetadata {
-                    id: chat.into(),
-                    kind: TelegramChatKind::Private,
-                    title: None,
-                    username: None,
-                },
-            }])
+        if result.is_ok() && !self.valid_receipt.load(Ordering::SeqCst) {
+            Ok(Vec::new())
         } else {
             result
         }
@@ -96,6 +88,7 @@ async fn setup() -> (ConnectorManager, Arc<BlockedDelivery>, String) {
                 assistant_message_id: id.into(),
                 text: text.into(),
                 created_at_ms: time,
+                attempted_at_ms: None,
                 delivered_at_ms: None,
                 attempts: 0,
                 delivery_state: OutboundDeliveryState::Pending,
@@ -132,8 +125,8 @@ async fn reminder_transport_journals_sent_rejected_ambiguous_and_missing_receipt
             .store(mode == "rejected", Ordering::SeqCst);
         transport
             .inner
-            .remaining_send_failures
-            .store(usize::from(mode == "ambiguous"), Ordering::SeqCst);
+            .uncertain_send
+            .store(mode == "ambiguous", Ordering::SeqCst);
         {
             let mut state = manager.state.write().await;
             let agent = state.outbound["first"].agent_id.clone();
@@ -149,6 +142,8 @@ async fn reminder_transport_journals_sent_rejected_ambiguous_and_missing_receipt
                 outbound_id: Some("first".into()),
                 scheduled_at_ms: Some(9),
                 channel: DeliveryChannel::Telegram,
+                recipient: None,
+                destination_name: None,
                 attempted_at_ms: None,
                 completed_at_ms: None,
                 result: DeliveryResult::Unknown,
@@ -161,14 +156,14 @@ async fn reminder_transport_journals_sent_rejected_ambiguous_and_missing_receipt
             .await
             .unwrap()
             .forget();
-        // In-flight attempts already have durable unknown evidence.
+        // In-flight attempts are durably fenced before the transport starts.
         assert_eq!(
             manager.state.read().await.schedules["reminder"]
                 .delivery_events
                 .last()
                 .unwrap()
                 .result,
-            DeliveryResult::Unknown
+            DeliveryResult::Sending
         );
         transport.release.add_permits(1);
         let _ = within("reminder settlement", delivering).await.unwrap();
@@ -189,6 +184,12 @@ async fn reminder_transport_journals_sent_rejected_ambiguous_and_missing_receipt
         assert!(!status.receipt_verified);
         if mode == "sent" {
             assert_eq!(event.provider_message_ids, vec!["101"]);
+        } else if matches!(mode, "ambiguous" | "missing") {
+            let row = &state.outbound["first"];
+            assert_eq!(row.delivery_state, OutboundDeliveryState::Unconfirmed);
+            assert_eq!(row.attempted_at_ms, event.attempted_at_ms);
+            assert!(row.delivered_at_ms.is_none());
+            assert!(!row.delivery_state.awaits_delivery());
         }
         drop(state);
         manager.shutdown().await;
@@ -217,6 +218,8 @@ async fn reminder_success_with_failed_settlement_save_remains_unconfirmed() {
             outbound_id: Some("first".into()),
             scheduled_at_ms: Some(70_000),
             channel: DeliveryChannel::Telegram,
+            recipient: None,
+            destination_name: None,
             attempted_at_ms: None,
             completed_at_ms: None,
             result: DeliveryResult::Unknown,
@@ -245,6 +248,10 @@ async fn reminder_success_with_failed_settlement_save_remains_unconfirmed() {
         Err(super::super::ConnectorManagerError::Persistence)
     );
     let state = manager.state.read().await;
+    assert_eq!(
+        state.outbound["first"].delivery_state,
+        OutboundDeliveryState::Unconfirmed
+    );
     let status = ReminderStatus::from_record(&state.schedules["reminder"], super::super::now_ms());
     assert_eq!(status.status, "delivery_unconfirmed");
     assert!(status
@@ -386,6 +393,10 @@ async fn replacement_generation_rejects_stale_delivery_settlement() {
         .unwrap());
     let state = manager.state.read().await;
     assert_eq!(state.outbound["first"].attempts, 0);
+    assert_eq!(
+        state.outbound["first"].delivery_state,
+        OutboundDeliveryState::Unconfirmed
+    );
     assert_eq!(state.connectors[&id].bot.id, "42");
     drop(state);
     manager.shutdown().await;
@@ -395,12 +406,17 @@ async fn replacement_generation_rejects_stale_delivery_settlement() {
 async fn delivery_claim_survives_lifecycle_save_rollback_without_overwriting_restoration() {
     for replacing in [false, true] {
         let (manager, transport, id) = setup().await;
-        let before = manager.state.read().await.outbound.clone();
+        let mut expected = manager.state.read().await.outbound.clone();
         let delivering = send(&manager, &id);
         within("send entered", transport.entered.acquire())
             .await
             .unwrap()
             .forget();
+        let attempted = manager.state.read().await.outbound["first"].attempted_at_ms;
+        assert!(attempted.is_some());
+        let first = expected.get_mut("first").unwrap();
+        first.attempted_at_ms = attempted;
+        first.delivery_state = OutboundDeliveryState::Unconfirmed;
         let gate = manager
             .state
             .write()
@@ -438,7 +454,7 @@ async fn delivery_claim_survives_lifecycle_save_rollback_without_overwriting_res
             .await
             .unwrap()
             .unwrap());
-        assert_eq!(manager.state.read().await.outbound, before);
+        assert_eq!(manager.state.read().await.outbound, expected);
         assert!(manager.state.read().await.connectors[&id].is_active());
         manager.shutdown().await;
     }

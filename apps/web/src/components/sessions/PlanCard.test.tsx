@@ -1,3 +1,4 @@
+import { createAgent } from '@ui-sdk/react/agent';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -44,9 +45,15 @@ describe('plan approvals', () => {
       screen.getByRole('region', { name: 'Plan: Lisbon trip, May 14–19' }),
     ).toBeVisible();
     expect(screen.getByText('Book the flight you pick')).toBeVisible();
-    expect(screen.getByText('Asks first')).toBeVisible();
+    expect(screen.getByText('May ask again')).toBeVisible();
     expect(screen.getByText('about 6 min · ~$0.40')).toBeVisible();
 
+    expect(screen.queryByText('Don’t ask for plans')).toBeNull();
+    expect(screen.getByText(/current permissions apply/)).toBeVisible();
+    const agent = createAgent({ allow: () => true });
+    expect(agent.snapshot().some((entry) => entry.label === 'Start plan')).toBe(
+      false,
+    );
     await user.click(screen.getByRole('button', { name: 'Start plan' }));
     expect(onDecide).toHaveBeenCalledWith(lisbon, { decision: 'allow_once' });
     expect(await screen.findByRole('status')).toHaveTextContent('Plan started');
@@ -59,7 +66,7 @@ describe('plan approvals', () => {
     expect(
       screen.queryByRole('button', { name: 'Don’t ask for plans' }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Change it' }));
+    await user.click(screen.getByRole('button', { name: 'Revise' }));
     const send = screen.getByRole('button', { name: 'Send changes' });
     expect(send).toBeDisabled();
     await user.type(
@@ -73,14 +80,28 @@ describe('plan approvals', () => {
     });
   });
 
-  it('falls back to the plain approval when the plan was cut short', () => {
+  it('cancels without asking the model to revise', async () => {
+    const onDecide = vi.fn().mockResolvedValue(null);
+    render(<ApprovalCard approval={lisbon} onDecide={onDecide} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onDecide).toHaveBeenCalledExactlyOnceWith(lisbon, {
+      decision: 'deny',
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Plan cancelled',
+    );
+  });
+
+  it('cannot start a truncated plan or grant it a reusable permission', () => {
     render(
       <ApprovalCard
-        approval={{ ...lisbon, arguments: '{"title":"Lisbon","steps":[' }}
+        approval={{ ...lisbon, argumentsTruncated: true }}
+        onDecide={vi.fn()}
+        canPersist
       />,
     );
-    expect(
-      screen.getByRole('region', { name: 'Approval needed: propose_plan' }),
-    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Start plan' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Revise' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /allow/i })).toBeNull();
   });
 });

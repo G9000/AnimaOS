@@ -35,6 +35,7 @@ pub(crate) fn authenticate(mut request: Builder) -> Builder {
         ADMIN_TOKEN,
         &crate::console_session::launch_code(ADMIN_TOKEN),
         &crate::console_session::SpentLaunchCodes::default(),
+        crate::console_session::Lifetime::Temporary,
     )
     .expect("fixture launch code is valid");
     request

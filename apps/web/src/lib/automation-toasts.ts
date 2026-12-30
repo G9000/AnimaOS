@@ -1,6 +1,5 @@
 import type { AutomationMessageMeta } from '@animaos/sdk';
 
-
 function clock(ms: number): string {
   return new Date(ms).toLocaleTimeString([], {
     hour: '2-digit',
@@ -105,7 +104,7 @@ export function toastText(toast: AutomationToast): ToastText {
   if (meta.kind === 'automationNote')
     return {
       label: null,
-      title: `${meta.automationName} sent to Discord`,
+      title: `${meta.automationName} · Discord`,
       detail: `${meta.destinationLabel} · ${time}`,
       // Without a thread to open, the note in the main chat is all there is.
       action: meta.destinationSessionId ? 'Open' : 'Show',

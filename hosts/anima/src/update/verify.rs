@@ -54,11 +54,7 @@ pub fn verify(
         .filter(|hex| hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or(UpdateError::Checksum)?
         .to_ascii_lowercase();
-    let actual: String = Sha256::digest(archive)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    if actual != expected {
+    if sha256_hex(archive) != expected {
         return Err(UpdateError::Checksum);
     }
 
@@ -76,6 +72,13 @@ pub fn verify(
         });
     }
     Ok(())
+}
+
+pub(super) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Take the `anima` (`anima.exe` on Windows) binary out of a release archive: a

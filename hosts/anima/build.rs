@@ -11,6 +11,27 @@ const BUNDLE_IDENTIFIER: &str = "dev.animaos.anima";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rustc-check-cfg=cfg(windows_installer)");
+    if env::var("TARGET").as_deref() == Ok("x86_64-pc-windows-msvc")
+        && env::var_os("CARGO_FEATURE_NATIVE_INSTALL").is_some()
+    {
+        println!("cargo:rustc-cfg=windows_installer");
+        println!("cargo:rerun-if-env-changed=ANIMA_WINDOWS_VERSION");
+        if let Ok(value) = env::var("ANIMA_WINDOWS_VERSION") {
+            let (base, preview) = value
+                .split_once("-preview.")
+                .map_or((value.as_str(), None), |(base, n)| (base, Some(n)));
+            assert!(
+                base.split('.').count() == 3
+                    && base
+                        .split('.')
+                        .all(|s| s.parse::<u16>().is_ok_and(|v| v.to_string() == s))
+                    && preview.is_none_or(|s| s.parse::<u64>().is_ok_and(|v| v.to_string() == s)),
+                "Invalid Windows installer version"
+            );
+            println!("cargo:rustc-env=ANIMA_WINDOWS_VERSION={value}");
+        }
+    }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;
     }

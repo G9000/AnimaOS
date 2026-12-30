@@ -516,6 +516,7 @@ pub(crate) async fn add_chat(coordinator: &AgentRunCoordinator, agent_id: &str, 
 /// A web message to queue whose text is its key.
 pub(crate) fn accept(agent_id: &str, session_id: &str, key: &str) -> AcceptRun {
     AcceptRun {
+        plan: false,
         outcome: None,
         attachment_ids: Vec::new(),
         agent_id: agent_id.into(),
@@ -630,10 +631,8 @@ pub(crate) async fn gated_context(
     run: &RunLink,
     cancel: CancelSignal,
 ) -> ToolExecutionContext {
-    coordinator
-        .state
-        .read()
-        .await
+    let state = coordinator.state.read().await;
+    state
         .tool_execution_context()
         .with_team(coordinator.clone(), false)
         .with_run_link(Some(run.clone()))
@@ -643,6 +642,9 @@ pub(crate) async fn gated_context(
             run.clone(),
             RunSource::Web,
             cancel,
+            crate::approvals::plan::PlanReview::new(
+                state.runs.get(&run.run_id).is_some_and(|r| r.plan),
+            ),
         )))
 }
 

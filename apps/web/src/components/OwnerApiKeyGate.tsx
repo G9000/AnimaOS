@@ -1,5 +1,10 @@
 import { ConsoleEntry } from './ConsoleEntry';
-import { consoleSessionHeaders, type ConsoleSessionClaim } from '../lib/console-session';
+import {
+  CONSOLE_SESSION_STORAGE_KEY,
+  CONSOLE_SIGNED_OUT,
+  consoleSessionHeaders,
+  type ConsoleSessionClaim,
+} from '../lib/console-session';
 import {
   useCallback,
   useEffect,
@@ -68,11 +73,7 @@ export function OwnerApiKeyGate({ children, sessionClaim }: { children: ReactNod
         } else if (status === 403) {
           clearOwnerApiKey();
           setPhase('approval');
-          setError(
-            claim?.kind === 'refused'
-              ? claim.warning
-              : 'This browser is not approved as the local owner. Open Anima again to sign in to this tab.',
-          );
+          setError(claim?.kind === 'refused' ? claim.warning : null);
         } else {
           setPhase('unavailable');
           setError(
@@ -92,19 +93,38 @@ export function OwnerApiKeyGate({ children, sessionClaim }: { children: ReactNod
       });
   }, [sessionClaim]);
 
-  const startVerify = (suppliedKey?: string) => {
+  const startVerify = useCallback((suppliedKey?: string) => {
     setBusy(true);
     setError(null);
     void verify(suppliedKey);
-  };
+  }, [verify]);
 
   useEffect(() => {
+    const signOut = () => {
+      version.current += 1;
+      active.current?.abort();
+      clearOwnerApiKey();
+      setKey('');
+      setError(null);
+      setBusy(false);
+      setPhase('approval');
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== CONSOLE_SESSION_STORAGE_KEY) return;
+      if (event.storageArea !== window.localStorage) return;
+      if (event.newValue === null) signOut();
+      else startVerify();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(CONSOLE_SIGNED_OUT, signOut);
     void verify();
     return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(CONSOLE_SIGNED_OUT, signOut);
       version.current += 1;
       active.current?.abort();
     };
-  }, [verify]);
+  }, [startVerify, verify]);
 
   if (phase === 'ready') return <>{children}</>;
   return (
@@ -146,8 +166,9 @@ export function OwnerApiKeyGate({ children, sessionClaim }: { children: ReactNod
       {phase === 'approval' && (
         <p>
           {import.meta.env.DEV ? <>
-            Keep <code>bun dev</code> running, then run <code>bun dev --console</code> in another terminal to open a signed-in tab.
-          </> : 'Choose Open Console from the Anima tray menu to open a signed-in tab.'}
+            With <code>bun dev</code> running, run <code>bun dev --console</code> in another terminal.
+          </> : 'Choose Open Console from the Anima tray menu.'}{' '}
+          This tab will connect automatically when you sign in with this browser.
         </p>
       )}
       {(phase === 'approval' || phase === 'unavailable') && (

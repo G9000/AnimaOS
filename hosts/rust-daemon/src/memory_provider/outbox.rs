@@ -344,6 +344,46 @@ impl PublicationStore {
         rows.map(|row| decode(&row?, self.limits)).collect()
     }
 
+    pub(crate) fn erase_local(
+        &self,
+        agent: &str,
+        private_ids: Option<&[String]>,
+    ) -> Result<(), OutboxError> {
+        let mut connection = self.connection.lock().map_err(|_| OutboxError::Poisoned)?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let selected = {
+            let mut stmt = tx.prepare(
+                "SELECT publication_id, state, json_extract(body, '$.admission.local_id')
+                 FROM publications WHERE agent_id=?",
+            )?;
+            let mut rows = stmt.query([agent])?;
+            let mut ids = Vec::new();
+            while let Some(row) = rows.next()? {
+                let source: String = row.get(2)?;
+                if private_ids.is_some_and(|entries| entries.binary_search(&source).is_err()) {
+                    continue;
+                }
+                if row.get::<_, String>(1)? == "sending" {
+                    return Err(OutboxError::TargetBusy);
+                }
+                ids.push(row.get::<_, String>(0)?);
+            }
+            ids
+        };
+        for publication in selected {
+            tx.execute(
+                "DELETE FROM publication_mappings WHERE agent_id=? AND publication_id=?",
+                params![agent, publication],
+            )?;
+            tx.execute(
+                "DELETE FROM publications WHERE agent_id=? AND publication_id=?",
+                params![agent, publication],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Counts retained status rows without loading any selected text or receipt payloads.
     pub(crate) fn counts(
         &self,

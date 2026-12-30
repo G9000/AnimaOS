@@ -4,11 +4,16 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   DaemonHttpError,
   type AutomationCardMeta,
+  type AutomationDelivery,
   type AutomationNoteMeta,
 } from '@animaos/sdk';
 
 import type { AutomationCardActions } from '../../lib/automation-cards';
-import { automationFixture } from '../../test/automations';
+import {
+  automationFixture,
+  privateChat,
+  teamChat,
+} from '../../test/automations';
 import { AutomationMessageCard } from './AutomationMessageCard';
 
 const FIRED = Date.UTC(2026, 9, 21, 14, 0);
@@ -68,10 +73,14 @@ describe('a due reminder card', () => {
     const user = userEvent.setup();
     const card = actions();
     render(<AutomationMessageCard meta={reminder} actions={card} />);
-    const article = screen.getByRole('article', { name: 'Reminder Call the bank' });
+    const article = screen.getByRole('article', {
+      name: 'Reminder Call the bank',
+    });
 
     expect(within(article).getByText('Needs you')).toBeVisible();
-    expect(within(article).getByText('Their cut-off is 3:00 PM.')).toBeVisible();
+    expect(
+      within(article).getByText('Their cut-off is 3:00 PM.'),
+    ).toBeVisible();
     expect(article).toHaveAttribute('data-state', 'due');
 
     await user.click(within(article).getByRole('button', { name: /Done/ }));
@@ -99,7 +108,7 @@ describe('a due reminder card', () => {
     ).toBeNull();
   });
 
-  it('mentions Telegram only when a copy went there', () => {
+  it('shows an unconfirmed Telegram copy when a receipt is missing', () => {
     const { rerender } = render(
       <AutomationMessageCard meta={reminder} actions={actions()} />,
     );
@@ -110,7 +119,7 @@ describe('a due reminder card', () => {
         actions={actions()}
       />,
     );
-    expect(screen.getByText(/Also sent to Telegram/i)).toBeVisible();
+    expect(screen.getByText(/Telegram · Unconfirmed/)).toBeVisible();
   });
 
   it('shows the daemon message when it refuses, and allows another try', async () => {
@@ -133,9 +142,16 @@ describe('a due reminder card', () => {
   });
 
   it('disables the answers while the daemon is offline', () => {
-    render(<AutomationMessageCard meta={reminder} actions={actions({ online: false })} />);
+    render(
+      <AutomationMessageCard
+        meta={reminder}
+        actions={actions({ online: false })}
+      />,
+    );
     expect(screen.getByRole('button', { name: /Done/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Snooze 15 min/ })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: /Snooze 15 min/ }),
+    ).toBeDisabled();
   });
 });
 
@@ -153,9 +169,13 @@ describe('a reminder card after it was answered', () => {
         actions={actions({ automations: [snoozed] })}
       />,
     );
-    const article = screen.getByRole('article', { name: 'Reminder Call the bank' });
+    const article = screen.getByRole('article', {
+      name: 'Reminder Call the bank',
+    });
     expect(article).toHaveAttribute('data-state', 'snoozed');
-    expect(within(article).getByText(/Snoozed until .* · pops up again then/)).toBeVisible();
+    expect(
+      within(article).getByText(/Snoozed until .* · pops up again then/),
+    ).toBeVisible();
     expect(within(article).queryByRole('button')).toBeNull();
     expect(within(article).queryByText('Needs you')).toBeNull();
   });
@@ -168,9 +188,14 @@ describe('a reminder card after it was answered', () => {
       doneAtMs: FIRED + 240_000,
     });
     render(
-      <AutomationMessageCard meta={reminder} actions={actions({ automations: [done] })} />,
+      <AutomationMessageCard
+        meta={reminder}
+        actions={actions({ automations: [done] })}
+      />,
     );
-    const article = screen.getByRole('article', { name: 'Reminder Call the bank' });
+    const article = screen.getByRole('article', {
+      name: 'Reminder Call the bank',
+    });
     expect(article).toHaveAttribute('data-state', 'done');
     expect(within(article).getByText(/^Done at /)).toBeVisible();
     expect(within(article).queryByRole('button')).toBeNull();
@@ -178,9 +203,14 @@ describe('a reminder card after it was answered', () => {
 
   it('reads as cleared, without actions, once the daemon removed the reminder', () => {
     render(
-      <AutomationMessageCard meta={reminder} actions={actions({ automations: [] })} />,
+      <AutomationMessageCard
+        meta={reminder}
+        actions={actions({ automations: [] })}
+      />,
     );
-    const article = screen.getByRole('article', { name: 'Reminder Call the bank' });
+    const article = screen.getByRole('article', {
+      name: 'Reminder Call the bank',
+    });
     expect(article).toHaveAttribute('data-state', 'gone');
     expect(within(article).queryByRole('button')).toBeNull();
   });
@@ -210,21 +240,42 @@ describe('a report card', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Edit automation' }));
     expect(onEditAutomation).toHaveBeenCalledWith(watch);
-    rerender(<AutomationMessageCard meta={report} actions={{ ...card, online: false }} />);
-    expect(screen.getByRole('button', { name: 'Edit automation' })).toBeDisabled();
-    rerender(<AutomationMessageCard meta={report} actions={{ ...card, automations: [] }} />);
-    expect(screen.queryByRole('button', { name: 'Edit automation' })).toBeNull();
+    rerender(
+      <AutomationMessageCard
+        meta={report}
+        actions={{ ...card, online: false }}
+      />,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Edit automation' }),
+    ).toBeDisabled();
+    rerender(
+      <AutomationMessageCard
+        meta={report}
+        actions={{ ...card, automations: [] }}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Edit automation' }),
+    ).toBeNull();
   });
   it('shows the name, its trigger, and the body', () => {
     const daily = automationFixture('brief', {
       trigger: { type: 'daily', hour: 9, minute: 0, timeZone: 'UTC' },
     });
     render(
-      <AutomationMessageCard meta={report} actions={actions({ automations: [daily] })} />,
+      <AutomationMessageCard
+        meta={report}
+        actions={actions({ automations: [daily] })}
+      />,
     );
-    const article = screen.getByRole('article', { name: 'Automation Morning brief' });
+    const article = screen.getByRole('article', {
+      name: 'Automation Morning brief',
+    });
     expect(within(article).getByText('Morning brief')).toBeVisible();
-    expect(within(article).getByText(/^Automation · daily at 09:00/)).toBeVisible();
+    expect(
+      within(article).getByText(/^Automation · daily at 09:00/),
+    ).toBeVisible();
     expect(
       within(article).getByText('Light day. The bank call is at 2:00 PM.'),
     ).toBeVisible();
@@ -238,7 +289,10 @@ describe('a report card', () => {
   });
 
   it('shows text as text with invisible characters made visible', () => {
-    const sneaky = { ...report, automationName: `Brief${String.fromCodePoint(0x202e)}` };
+    const sneaky = {
+      ...report,
+      automationName: `Brief${String.fromCodePoint(0x202e)}`,
+    };
     render(<AutomationMessageCard meta={sneaky} />);
     expect(screen.getByText('Brief⟨U+202E⟩')).toBeVisible();
   });
@@ -251,9 +305,16 @@ describe('a Discord note', () => {
       trigger: { type: 'interval', intervalMs: 3_600_000 },
     });
     const onEditAutomation = vi.fn();
-    render(<AutomationMessageCard meta={note} actions={actions({ automations: [watch], onEditAutomation })} />);
-    expect(screen.queryByRole('button', { name: 'Edit automation' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: /Show what/ }));
+    render(
+      <AutomationMessageCard
+        meta={note}
+        actions={actions({ automations: [watch], onEditAutomation })}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Edit automation' }),
+    ).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Show report from/ }));
     await user.click(screen.getByRole('button', { name: 'Edit automation' }));
     expect(onEditAutomation).toHaveBeenCalledWith(watch);
   });
@@ -261,17 +322,17 @@ describe('a Discord note', () => {
     const user = userEvent.setup();
     render(<AutomationMessageCard meta={note} actions={actions()} />);
 
-    expect(screen.getByText(/Weekly review went to Discord · #home/)).toBeVisible();
+    expect(screen.getByText(/Weekly review · Discord · #home/)).toBeVisible();
     expect(screen.queryByText('The whole review, as sent.')).toBeNull();
     const toggle = screen.getByRole('button', {
-      name: 'Show what Weekly review sent',
+      name: 'Show report from Weekly review',
     });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
     await user.click(toggle);
     expect(screen.getByText('The whole review, as sent.')).toBeVisible();
     expect(
-      screen.getByRole('button', { name: 'Hide what Weekly review sent' }),
+      screen.getByRole('button', { name: 'Hide report from Weekly review' }),
     ).toHaveAttribute('aria-expanded', 'true');
   });
 
@@ -280,7 +341,10 @@ describe('a Discord note', () => {
     const card = actions();
     render(<AutomationMessageCard meta={note} actions={card} />);
     await user.click(screen.getByRole('button', { name: 'Open thread' }));
-    expect(card.onOpenSession).toHaveBeenCalledWith('discord:home', 'message-9');
+    expect(card.onOpenSession).toHaveBeenCalledWith(
+      'discord:home',
+      'message-9',
+    );
   });
 
   it('hides Open thread without a destination session', () => {
@@ -289,6 +353,96 @@ describe('a Discord note', () => {
     void destinationMessageId;
     render(<AutomationMessageCard meta={bare} actions={actions()} />);
     expect(screen.queryByRole('button', { name: 'Open thread' })).toBeNull();
-    expect(screen.getByText(/Weekly review went to Discord/)).toBeVisible();
+    expect(screen.getByText(/Weekly review · Discord/)).toBeVisible();
+  });
+});
+
+describe('per-occurrence delivery receipts', () => {
+  const meta = {
+    ...reminder,
+    delivery: 'telegram',
+    occurrenceId: 'run1',
+  } as const;
+  const receipt: AutomationDelivery = {
+    occurrenceId: 'run1',
+    channel: 'telegram',
+    outboundId: 'message1',
+    scheduledAtMs: FIRED,
+    attemptedAtMs: FIRED + 10,
+    completedAtMs: FIRED + 12,
+    providerMessageIds: [],
+    recipient: privateChat.target.recipient,
+    result: 'unknown',
+  };
+
+  function card(event: Partial<AutomationDelivery>, onResend = vi.fn()) {
+    const current = {
+      ...due,
+      target: privateChat.target,
+      deliveries: [{ ...receipt, ...event }],
+    };
+    return (
+      <AutomationMessageCard
+        meta={meta}
+        actions={actions({ automations: [current], onResend })}
+      />
+    );
+  }
+
+  it('matches by occurrence and requires a provider receipt to say Sent', () => {
+    const { rerender } = render(card({ result: 'queued' }));
+    expect(screen.getByText(/Private · 22 · Queued/)).toBeVisible();
+    rerender(card({ result: 'sending' }));
+    expect(screen.getByText(/Private · 22 · Sending/)).toBeVisible();
+    rerender(card({ result: 'sent' }));
+    expect(screen.getByText(/Private · 22 · Unconfirmed/)).toBeVisible();
+    rerender(card({ result: 'sent', providerMessageIds: ['100'] }));
+    expect(screen.getByText(/Private · 22 · Sent/)).toBeVisible();
+    rerender(
+      card({
+        result: 'sent',
+        occurrenceId: 'other',
+        providerMessageIds: ['100'],
+      }),
+    );
+    expect(screen.getByText(/Telegram · Unconfirmed/)).toBeVisible();
+    rerender(card({ result: 'failed' }));
+    expect(screen.getByText(/Private · 22 · Failed/)).toBeVisible();
+  });
+
+  it('keeps the original audience visible but removes resend after a change of target', () => {
+    const changed = { ...due, target: teamChat.target, deliveries: [receipt] };
+    render(
+      <AutomationMessageCard
+        meta={meta}
+        actions={actions({ automations: [changed], onResend: vi.fn() })}
+      />,
+    );
+    expect(screen.getByText(/Private · 22 · Unconfirmed/)).toBeVisible();
+    expect(screen.queryByText('Review delivery')).toBeNull();
+  });
+
+  it('requires an explicit duplicate-risk confirmation bound to one uncertain attempt', async () => {
+    const user = userEvent.setup();
+    const resend = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(card({}, resend));
+    await user.click(screen.getByRole('button', { name: 'Review delivery' }));
+    expect(screen.getByText(/may have arrived/)).toBeVisible();
+    expect(resend).not.toHaveBeenCalled();
+    rerender(card({ attemptedAtMs: FIRED + 99 }, resend));
+    expect(screen.queryByText('Send again anyway')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Review delivery' }));
+    await user.click(screen.getByRole('button', { name: 'Send again anyway' }));
+    expect(resend).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'rem' }),
+      {
+        occurrenceId: 'run1',
+        outboundId: 'message1',
+        attemptedAtMs: FIRED + 99,
+        acceptDuplicateRisk: true,
+      },
+    );
+    rerender(card({ result: 'queued' }, resend));
+    expect(screen.queryByText('Review delivery')).toBeNull();
   });
 });

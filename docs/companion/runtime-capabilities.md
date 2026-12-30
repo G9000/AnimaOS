@@ -35,9 +35,14 @@ Choose a mode during setup or in an agent's Permissions settings. The daemon sav
 | Read only         | Inspect files, search, read pages and answer questions. No file edits, program launches or delegation.                                                                                      |
 | Operate (default) | Edit files, write scripts and use programs or the browser. The agent asks before commands, browser actions and delegation unless an owner rule already covers the action.                   |
 | Full access       | Run programs as your OS user, interact with websites, and use available integrations and agents without routine prompts. Select this only for agents you trust with your files and network. |
+| Unrestricted      | Work without routine or sensitive-action prompts, including during automations. This can delete files, send data outside your device or incur charges. |
 | Custom            | Select tools and choose Allow, Ask or Deny for changes, execution, network use and delegation.                                                                                              |
 
-On a normal local installation, Operate and Full access can run supported programs without an environment setting. Custom requires the relevant tools and approval policy. See [execution defaults](runtime-security.md#execution-defaults) for restrictions and the scope of host access.
+**Use Unrestricted at your own risk.** Choose it for one agent in Permissions, acknowledge the risk and save. You can also choose it while setting up a new agent. To turn it off, let active runs finish or stop them, then choose another mode and save. This choice stays on the current installation. Opening a project on another installation requires a new review. Existing agents keep their saved settings.
+
+In Do, the agent can run eligible actions without waiting for a click. Plan still waits for your decision before it changes anything. Explicit command blocks, operator limits and the scope of each connection still apply. You must still choose a window to share and select a destination for reports. Giving an agent permission to act never confirms that a provider received a message. Check the recorded outcome.
+
+On a normal local installation, Operate, Full access and Unrestricted can run supported programs without an environment setting. Custom requires the relevant tools and approval policy. See [execution defaults](runtime-security.md#execution-defaults) for restrictions and the scope of host access.
 
 ## Deferred tool discovery
 
@@ -127,7 +132,7 @@ accepts `action`, `slug`, `hash`, optional exact `command`, workspace-relative
   runtime. Use an explicit script interpreter or an approved `chmod` step when
   an imported script has no executable permission.
 
-Prepare and run require fresh exact owner approval even in Free. Commands have
+Prepare and run require fresh exact owner approval even in Free. Unrestricted grants each eligible step automatically. Commands have
 the daemon user's OS and network access. Dependency isolation does not confine
 arbitrary filesystem or external-service effects. Ambient account credentials
 and user configuration are not inherited. The source/work/home/config state,
@@ -169,7 +174,7 @@ After Keep, `load_skill` returns the approved package hash and reviewed file lis
 - `run` executes an approved relative `.py` entrypoint in that snapshot. Use the
   package's actual preflight and record its exact arguments and native exit code.
 
-Prepare and run each require an exact owner approval even in Free. They use
+Prepare and run each require an exact owner approval even in Free. Unrestricted grants each eligible step automatically. They use
 local OS execution with the daemon user's access; a venv isolates dependencies,
 not filesystem or network access. The general host-shell gate stays separate.
 Ambient account credentials, user homes and Python/pip configuration are not

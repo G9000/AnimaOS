@@ -205,6 +205,10 @@ pub fn run_action(action: Action, now: bool) -> io::Result<ExitCode> {
             return Ok(ExitCode::FAILURE);
         }
     };
+    if action == Action::CheckUpdate {
+        println!("Update check requested. Use `anima status` to see the result.");
+        return Ok(ExitCode::SUCCESS);
+    }
     follow(&paths, &cfg, client, action, status)
 }
 
@@ -252,6 +256,19 @@ fn follow(
         thread::sleep(PROGRESS_INTERVAL);
         status = match client.status() {
             Ok(status) => status,
+            // The setup wizard refuses to run until every anima.exe, including this CLI, exits.
+            #[cfg(windows_installer)]
+            Err(error) if action == Action::Update && status.update.channel.is_some() => {
+                progress.clear();
+                if !crate::update::windows::handoff_started(
+                    paths,
+                    status.update.available.as_deref(),
+                ) {
+                    return Err(error);
+                }
+                println!("{}", finished_text(action));
+                return Ok(ExitCode::SUCCESS);
+            }
             // An update restarts Anima: follow it once it answers again.
             Err(_) if action == Action::Update => match reconnect(paths, cfg, &mut progress) {
                 Some((again, status)) => {

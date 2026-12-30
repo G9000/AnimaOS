@@ -302,6 +302,12 @@ pub(crate) struct RunRecord {
     archived_result: Option<Box<serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) outcome: Option<anima_core::outcomes::RunOutcome>,
+    /// Frozen at acceptance. Approval to start a plan never transfers to a new run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) plan: bool,
+    /// Terminal queue receipt. The live turn owns this input after a move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) steered_into: Option<String>,
     pub(crate) id: String,
     pub(crate) agent_id: String,
     pub(crate) session_id: String,
@@ -434,6 +440,8 @@ impl RunRecord {
         Self {
             id: format!("run_{}", uuid::Uuid::new_v4()),
             archived_result: None,
+            plan: false,
+            steered_into: None,
             outcome: None,
             agent_id: start.agent_id,
             session_id: start.session_id,

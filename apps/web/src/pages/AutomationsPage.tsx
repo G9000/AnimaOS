@@ -36,6 +36,11 @@ import {
   localTimeZone,
 } from '../lib/automations';
 import { revealInvisible } from '../lib/skills';
+import {
+  needsRecipient,
+  NO_DESTINATIONS,
+  type AutomationDestination,
+} from '../lib/automation-destinations';
 
 export interface AutomationsPageProps {
   view: AutomationsView;
@@ -44,9 +49,7 @@ export interface AutomationsPageProps {
   /** `LiveState.automationsVersion`, so an open history reads again. */
   version: number;
   online: boolean;
-  /** The companion's Telegram connector with an approved chat, if any. */
-  telegramConnectorId: string | null;
-  discordDestinations?: { connectorId: string; label: string }[];
+  destinations?: readonly AutomationDestination[];
   /** An automation to open in the editor ("Edit automation" in a check-in). */
   focusId?: string | null;
   onFocusHandled?: () => void;
@@ -57,19 +60,18 @@ export interface AutomationsPageProps {
 }
 
 const DESTINATIONS: Record<
-  Exclude<DestinationChip['kind'], 'discord'>,
+  Exclude<DestinationChip['kind'], 'discord' | 'telegram'>,
   string
 > = {
   main: 'your main chat',
   origin: 'the chat it was made in',
-  telegram: 'Telegram',
   note: 'a note in your main chat',
-  connector: 'a connected channel',
+  connector: 'a recipient that needs review',
 };
 
 function destination(chip: DestinationChip): string {
-  return chip.kind === 'discord'
-    ? `Discord ${revealInvisible(chip.label).text}`
+  return 'label' in chip
+    ? revealInvisible(chip.label).text
     : DESTINATIONS[chip.kind];
 }
 
@@ -84,8 +86,7 @@ export function AutomationsPage({
   agentName,
   version,
   online,
-  telegramConnectorId,
-  discordDestinations = [],
+  destinations = NO_DESTINATIONS,
   focusId = null,
   onFocusHandled,
   onShowInChat,
@@ -145,8 +146,7 @@ export function AutomationsPage({
     <AutomationEditor
       key={automation?.id ?? 'new'}
       automation={automation}
-      telegramConnectorId={telegramConnectorId}
-      discordDestinations={discordDestinations}
+      destinations={destinations}
       onSave={(draft) => save(automation, draft)}
       onCancel={() => setEditing(null)}
     />
@@ -164,7 +164,6 @@ export function AutomationsPage({
     ...groups.repeating,
     ...groups.upcoming,
   ];
-  const chipContext = { telegramConnectorId, discordDestinations };
 
   const row = (automation: Automation, finished = false) => {
     // Names and prompts can be the companion's: invisible
@@ -174,7 +173,11 @@ export function AutomationsPage({
     const interrupted = isInterrupted(automation);
     const failures = automation.counters.consecutiveFailures;
     const plain = !finished && !automation.goalCheck;
-    const places = destinationChips(automation, chipContext).map(destination);
+    const chips = destinationChips(automation, destinations);
+    const reviewRecipient =
+      needsRecipient(automation) ||
+      chips.some((item) => item.kind === 'connector');
+    const places = chips.map(destination);
     const next = finished
       ? automation.doneAtMs != null
         ? `Done at ${formatWhen(automation.doneAtMs)}${automation.removesAtMs != null ? ` · clears ${formatWhen(automation.removesAtMs)}` : ''}`
@@ -201,7 +204,9 @@ export function AutomationsPage({
         title={name}
         className="automation-row"
         value={
-          interrupted ? (
+          reviewRecipient ? (
+            <span className="settings-late">Choose a recipient</span>
+          ) : interrupted ? (
             <span className="settings-late">Needs you to check it</span>
           ) : failures > 0 ? (
             <span className="settings-late">
@@ -220,7 +225,7 @@ export function AutomationsPage({
             <Switch
               label={name}
               checked={automation.enabled}
-              disabled={!online}
+              disabled={!online || (reviewRecipient && !automation.enabled)}
               agentConfirmation="Turn this automation on or off."
               onChange={(enabled) => void view.setEnabled(automation, enabled)}
             />
@@ -242,8 +247,16 @@ export function AutomationsPage({
                 {automation.lastOutcome &&
                   !interrupted &&
                   ` Last time: ${OUTCOME_LABELS[automation.lastOutcome.status]}.`}
-                {places.length > 0 && ` Goes to ${places.join(' and ')}.`}
+                {!reviewRecipient &&
+                  places.length > 0 &&
+                  ` Goes to ${places.join(' and ')}.`}
               </p>
+              {reviewRecipient && (
+                <p className="automation-problem">
+                  The saved recipient is unavailable. Choose a destination
+                  before running this automation again.
+                </p>
+              )}
               {automation.activeHours && (
                 <p>Only {describeActiveHours(automation.activeHours)}.</p>
               )}
@@ -299,7 +312,9 @@ export function AutomationsPage({
                       <button
                         type="button"
                         className="ui-button"
-                        disabled={!online || automation.running}
+                        disabled={
+                          !online || automation.running || reviewRecipient
+                        }
                         onClick={() => void view.runNow(automation)}
                       >
                         Run now
@@ -313,6 +328,16 @@ export function AutomationsPage({
                         Change
                       </button>
                     </>
+                  )}
+                  {!plain && reviewRecipient && !automation.goalCheck && (
+                    <Button
+                      type="button"
+                      className="ui-button"
+                      disabled={!online}
+                      onClick={() => setEditing(automation.id)}
+                    >
+                      Choose recipient
+                    </Button>
                   )}
                   {!plain && (
                     <button
@@ -353,6 +378,7 @@ export function AutomationsPage({
                   automation={automation}
                   version={version}
                   online={online}
+                  onResend={view.resend}
                   onClose={() => setHistoryId(null)}
                   onShowInChat={onShowInChat}
                 />

@@ -470,6 +470,8 @@ fn parse_fallbacks(requests: Option<Vec<ModelChoiceRequest>>) -> Option<Vec<Mode
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AgentConfigRequest {
+    #[serde(default)]
+    pub(crate) confirm_unrestricted: bool,
     pub(crate) permission_mode: Option<PermissionMode>,
     pub(crate) permission_policy: Option<ApprovalPolicy>,
     pub(crate) name: Option<String>,
@@ -492,6 +494,8 @@ pub(crate) struct AgentConfigRequest {
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AgentUpdateRequest {
+    #[serde(default)]
+    pub(crate) confirm_unrestricted: bool,
     pub(crate) permission_mode: Option<PermissionMode>,
     pub(crate) permission_policy: Option<ApprovalPolicy>,
     pub(crate) name: Option<String>,
@@ -513,6 +517,7 @@ impl AgentUpdateRequest {
             self.permission_mode,
             self.permission_policy,
             self.tools.is_some(),
+            self.confirm_unrestricted,
         )?;
         let name = self
             .name
@@ -638,7 +643,12 @@ fn preset_tools(mode: Option<PermissionMode>) -> Option<Vec<ToolDescriptorReques
 impl AgentConfigRequest {
     pub(crate) fn into_owner_config(mut self) -> Result<AgentConfig, &'static str> {
         let mode = self.permission_mode.take();
-        PermissionMode::validate(mode, self.permission_policy.take(), self.tools.is_some())?;
+        PermissionMode::validate(
+            mode,
+            self.permission_policy.take(),
+            self.tools.is_some(),
+            std::mem::take(&mut self.confirm_unrestricted),
+        )?;
         self.tools = preset_tools(mode).or(self.tools);
         let mut config = self.into_domain()?;
         if let Some(mode) = mode {
@@ -651,7 +661,10 @@ impl AgentConfigRequest {
     }
 
     pub(crate) fn into_domain(self) -> Result<AgentConfig, &'static str> {
-        if self.permission_mode.is_some() || self.permission_policy.is_some() {
+        if self.permission_mode.is_some()
+            || self.permission_policy.is_some()
+            || self.confirm_unrestricted
+        {
             return Err("Only standalone agents can select permissions");
         }
         Ok(AgentConfig {

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { automationFixture } from '../test/automations';
+import {
+  automationFixture,
+  homeChannel,
+  privateChat,
+} from '../test/automations';
 import {
   destinationChips,
-  discordChannelLabel,
   findAutomationMessage,
   groupAutomations,
   reminderNeedsYou,
@@ -134,10 +137,7 @@ describe('groupAutomations', () => {
 });
 
 describe('destinationChips', () => {
-  const context = {
-    telegramConnectorId: 'tg-1',
-    discordDestinations: [{ connectorId: 'dc-1', label: 'Nova · #home' }],
-  };
+  const context = [privateChat, homeChannel];
 
   it('shows the main chat for the workspace target', () => {
     expect(
@@ -147,7 +147,7 @@ describe('destinationChips', () => {
 
   it('adds Telegram for the Telegram connector', () => {
     const telegram = automationFixture('b', {
-      target: { type: 'connector', connectorId: 'tg-1' },
+      target: privateChat.target,
     });
     expect(destinationChips(telegram, context).map((c) => c.kind)).toEqual([
       'main',
@@ -157,27 +157,31 @@ describe('destinationChips', () => {
 
   it('names the Discord channel and notes the main chat', () => {
     const discord = automationFixture('c', {
-      target: { type: 'connector', connectorId: 'dc-1' },
+      target: homeChannel.target,
     });
     expect(destinationChips(discord, context)).toEqual([
-      { kind: 'discord', label: '#home' },
+      { kind: 'discord', label: homeChannel.label },
       { kind: 'note' },
     ]);
   });
 
-  it('keeps the main chat for a connector it cannot name', () => {
+  it('does not name a destination for an unbound connector', () => {
     const unknown = automationFixture('d', {
       target: { type: 'connector', connectorId: 'gone' },
     });
     expect(destinationChips(unknown, context).map((c) => c.kind)).toEqual([
-      'main',
       'connector',
     ]);
   });
 
-  it('reads the channel off a bot label', () => {
-    expect(discordChannelLabel('Nova · #home')).toBe('#home');
-    expect(discordChannelLabel('#home')).toBe('#home');
+  it('does not reuse a bot label after the paired room changes', () => {
+    const changed = {
+      ...privateChat.target,
+      recipient: { ...privateChat.target.recipient, chatId: '99' },
+    };
+    expect(
+      destinationChips(automationFixture('e', { target: changed }), context),
+    ).toEqual([{ kind: 'connector' }]);
   });
 });
 

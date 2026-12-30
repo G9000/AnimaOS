@@ -43,8 +43,15 @@ pub fn describe(status: &SupervisorStatus) -> Vec<String> {
     if let Some(problem) = &status.workspace_problem {
         lines.push(format!("Workspace problem: {problem}"));
     }
-    if let Some(version) = &status.update.available {
+    if let Some(stage) = &status.update.stage {
+        lines.push(stage.clone());
+    } else if let Some(version) = &status.update.available {
         lines.push(format!("Update available: v{version}"));
+    } else if let Some(channel) = &status.update.channel {
+        lines.push(format!("Update channel: {channel}"));
+    }
+    if let Some(error) = &status.update.last_error {
+        lines.push(format!("Update: {error}"));
     }
     lines
 }

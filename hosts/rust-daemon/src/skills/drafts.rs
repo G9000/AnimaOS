@@ -359,7 +359,12 @@ impl SkillService {
         decided_by: Option<String>,
         expected: Option<SkillDraft>,
     ) -> Result<ApprovedDraft, SkillError> {
-        let automatic = decided_by.as_deref() == Some(super::ledger::AUTONOMY_FREE_DECIDER);
+        let automatic = matches!(
+            decided_by.as_deref(),
+            Some(
+                super::ledger::AUTONOMY_FREE_DECIDER | super::ledger::AUTONOMY_UNRESTRICTED_DECIDER
+            )
+        );
         if let Some(body) = &approval.body {
             validate_body(body).map_err(SkillError::invalid)?;
         }

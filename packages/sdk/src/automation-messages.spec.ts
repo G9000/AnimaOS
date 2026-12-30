@@ -60,7 +60,9 @@ describe('automationMessageMeta', () => {
 
   it('treats other delivery values on a card as the main chat', () => {
     expect(
-      automationMessageMeta({ metadata: { ...card, delivery: 'carrier-pigeon' } }),
+      automationMessageMeta({
+        metadata: { ...card, delivery: 'carrier-pigeon' },
+      }),
     ).toMatchObject({ delivery: 'main' });
     expect(
       automationMessageMeta({ metadata: { ...card, reminder: 'yes' } }),
@@ -97,4 +99,15 @@ describe('automationMessageMeta', () => {
       }),
     ).toBeNull();
   });
+});
+
+it('preserves the occurrence and destination for a live receipt lookup', () => {
+  for (const meta of [card, note]) {
+    const metadata = {
+      ...meta,
+      occurrenceId: 'occurrence-1',
+      destinationLabel: 'My chat',
+    };
+    expect(automationMessageMeta({ metadata })).toEqual(metadata);
+  }
 });

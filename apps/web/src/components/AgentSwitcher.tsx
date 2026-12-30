@@ -101,6 +101,7 @@ export function AgentSwitcher({
   const chatsId = useId();
   const agentsId = useId();
   const look = presenceLook(presence, appearanceAccent);
+  const unrestricted = agent.permissionMode === 'unrestricted';
   const pick = (action: () => void) => () => {
     menu.close();
     action();
@@ -139,7 +140,7 @@ export function AgentSwitcher({
         {...menu.triggerProps}
         type="button"
         className="agent-switch-trigger"
-        aria-label={`${agent.name}, menu`}
+        aria-label={`${agent.name}${unrestricted ? ', Unrestricted' : ''}, menu`}
       >
         <AgentAvatar
           id={agent.id}
@@ -154,8 +155,15 @@ export function AgentSwitcher({
           <span
             className={`agent-switch-status${online ? '' : ' is-offline'}${busy ? ' is-busy' : ''}`}
             role="status"
-            title={status}
+            title={
+              unrestricted
+                ? 'Unrestricted · Change in Settings → Permissions'
+                : status
+            }
           >
+            {unrestricted && (
+              <strong className="agent-unrestricted">Unrestricted · </strong>
+            )}
             {status}
           </span>
         </span>

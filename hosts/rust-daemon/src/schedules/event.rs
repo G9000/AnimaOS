@@ -96,6 +96,10 @@ fn stale(item: &EventOccurrence, schedules: &HashMap<String, ScheduledPromptReco
 }
 
 impl EventRegistry {
+    pub(crate) fn erase_agent(&mut self, agent_id: &str) {
+        self.occurrences.retain(|event| event.agent_id != agent_id);
+    }
+
     pub(crate) fn snapshot(&self) -> Vec<EventOccurrence> {
         self.occurrences.clone()
     }

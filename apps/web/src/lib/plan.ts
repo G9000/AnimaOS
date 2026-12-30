@@ -1,10 +1,9 @@
-/** The tool the agent calls to show its plan before a bigger job; it waits
- *  for the owner like any approval. */
+/** The tool that presents a proposal to the owner. */
 export const PLAN_TOOL = 'propose_plan';
 
 export interface PlanStep {
   action: string;
-  /** The step will ask the owner again before it acts. */
+  /** The model expects an additional permission prompt for this step. */
   asksFirst: boolean;
 }
 

@@ -26,12 +26,18 @@ export const PERMISSION_MODES: readonly {
     value: 'full_access',
     label: 'Full access',
     summary:
-      'Run programs with your computer account’s permissions and network access. Use the browser, other agents and all available tools on connected MCP servers without routine approvals.',
+      'Run programs with your computer account’s permissions and network access. Use the browser, other agents and all available tools on connected MCP servers without routine approvals. Still ask before sensitive actions.',
   },
   {
     value: 'custom',
     label: 'Custom',
     summary: 'Choose individual tools and when to ask for approval.',
+  },
+  {
+    value: 'unrestricted',
+    label: 'Unrestricted',
+    summary:
+      'Act without approval prompts, including hard-to-undo commands, paid tools and desktop actions in a window you share.',
   },
 ];
 
@@ -227,11 +233,13 @@ export function deriveAccessProfile(
   return 'custom';
 }
 
-/** Every agent stands on its own; with none picked, the oldest one opens. */
+/** The oldest companion opens by default. The system Steward requires an explicit choice. */
 export function selectDefaultAgent(
   agents: readonly AgentDetail[],
 ): AgentDetail | null {
-  const standalone = agents.filter((agent) => agent.workspaceRole !== 'helper');
+  const standalone = agents.filter(
+    (agent) => agent.workspaceRole !== 'helper' && !agent.isSteward,
+  );
   if (standalone.length === 0) {
     return null;
   }

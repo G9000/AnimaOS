@@ -26,6 +26,73 @@ pub(crate) struct OutcomeUndo {
 }
 
 impl DaemonState {
+    pub(crate) fn publish_delivery(&self, outbound_id: &str) {
+        if let Some((schedule, _)) = self.delivery_for(outbound_id) {
+            self.publish_automation_updated(&schedule.agent_id, &schedule.id, false);
+        }
+    }
+
+    pub(crate) fn delivery_for(
+        &self,
+        outbound_id: &str,
+    ) -> Option<(&ScheduledPromptRecord, &DeliveryEvent)> {
+        self.schedules.values().find_map(|schedule| {
+            schedule
+                .delivery_events
+                .iter()
+                .rev()
+                .find(|e| e.outbound_id.as_deref() == Some(outbound_id))
+                .map(|event| (schedule, event))
+        })
+    }
+
+    pub(crate) fn cancel_queued_delivery(
+        &mut self,
+        outbound_id: &str,
+        now: u64,
+    ) -> Option<DeliveryUndo> {
+        let (schedule, event) = self.delivery_for(outbound_id)?;
+        if !matches!(
+            event.result,
+            DeliveryResult::Queued | DeliveryResult::Failed
+        ) {
+            return None;
+        }
+        let schedule_id = schedule.id.clone();
+        let mut event = event.clone();
+        event.result = if event.provider_message_ids.is_empty() {
+            DeliveryResult::Failed
+        } else {
+            DeliveryResult::Unknown
+        };
+        event.completed_at_ms = Some(now);
+        let schedule = self.schedules.get_mut(&schedule_id)?;
+        let before = schedule.delivery_events.clone();
+        schedule.record_delivery_event(event);
+        Some(DeliveryUndo {
+            schedule_id,
+            before,
+            after: schedule.delivery_events.clone(),
+        })
+    }
+
+    pub(crate) fn interrupt_delivery(&mut self, outbound_id: &str) {
+        for schedule in self.schedules.values_mut() {
+            if let Some(event) = schedule
+                .delivery_events
+                .iter_mut()
+                .rev()
+                .find(|e| e.outbound_id.as_deref() == Some(outbound_id))
+            {
+                if event.result == DeliveryResult::Sending {
+                    event.result = DeliveryResult::Unknown;
+                }
+                break;
+            }
+        }
+        self.publish_delivery(outbound_id);
+    }
+
     /// Append transport evidence using the durable outbox correlation, even
     /// when a newer occurrence has since run. Never infer identity from text.
     pub(crate) fn record_reminder_delivery(
@@ -114,18 +181,20 @@ impl DaemonState {
             .get(schedule_id)
             .map(|schedule| match &schedule.target {
                 crate::schedules::ScheduleTarget::Workspace => DeliveryChannel::Workspace,
-                crate::schedules::ScheduleTarget::Connector { connector_id }
+                crate::schedules::ScheduleTarget::Connector { connector_id, .. }
                     if self.discord_connectors.contains_key(connector_id) =>
                 {
                     DeliveryChannel::Discord
                 }
-                crate::schedules::ScheduleTarget::Connector { connector_id }
+                crate::schedules::ScheduleTarget::Connector { connector_id, .. }
                     if self.connectors.contains_key(connector_id) =>
                 {
                     DeliveryChannel::Telegram
                 }
                 _ => DeliveryChannel::Unknown,
             })?;
+        let saved = self.schedules.get(schedule_id)?;
+        let destination_name = saved.target.destination_name(self, &saved.agent_id);
         let schedule = self.schedules.get_mut(schedule_id)?;
         let previous = schedule.clone();
         let actor = run.as_ref().map(|(id, _)| id.clone());
@@ -168,6 +237,8 @@ impl DaemonState {
                 outbound_id: None,
                 scheduled_at_ms: fired.scheduled_at_ms,
                 channel,
+                recipient: schedule.target.recipient().cloned(),
+                destination_name,
                 attempted_at_ms: None,
                 completed_at_ms: Some(finished_at_ms),
                 result: if outcome.status == crate::schedules::ScheduleOutcomeStatus::Failed {
@@ -186,6 +257,9 @@ impl DaemonState {
                 .is_some_and(|check| check.watch.is_some());
         let failure = outcome.status == crate::schedules::ScheduleOutcomeStatus::Failed;
         let error_code = outcome.error_code.clone();
+        if error_code.as_deref() == Some("schedule_recipient_changed") {
+            schedule.enabled = false;
+        }
         schedule.last_safe_outcome = Some(outcome);
         let streak = schedule.counters.consecutive_failures;
         let mut notice = crate::schedules::failure::Notice::default();
@@ -223,9 +297,11 @@ impl DaemonState {
                 event.channel = channel;
                 event.outbound_id = Some(id.clone());
                 event.completed_at_ms = None;
-                event.result = DeliveryResult::Unknown;
+                event.result = DeliveryResult::Queued;
             } else {
                 event.channel = DeliveryChannel::Workspace;
+                event.recipient = None;
+                event.destination_name = None;
                 event.attempted_at_ms = event.completed_at_ms;
                 event.result = DeliveryResult::Sent;
             }
@@ -286,7 +362,7 @@ impl DaemonState {
             self.schedule_fires.undo(fire);
         }
         if let Some(schedule) = self.schedules.get_mut(&undo.previous.id) {
-            if undo.previous.goal_check.is_some() {
+            if undo.previous.goal_check.is_some() || schedule.needs_recipient_review() {
                 schedule.enabled = undo.previous.enabled;
             }
             schedule.last_safe_outcome = undo.previous.last_safe_outcome;
@@ -405,6 +481,8 @@ mod tests {
             outbound_id: Some("outbound".into()),
             scheduled_at_ms: Some(10_000),
             channel: DeliveryChannel::Telegram,
+            recipient: None,
+            destination_name: None,
             attempted_at_ms: Some(11_000),
             completed_at_ms: None,
             result: DeliveryResult::Unknown,

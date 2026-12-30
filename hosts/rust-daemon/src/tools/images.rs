@@ -2,8 +2,8 @@ use super::*;
 
 pub(super) fn register(registry: &mut ToolRegistry) {
     for (name,description) in [
-        ("generate_image","Create one image from a prompt. Requires an explicit owner review before sending the prompt to OpenAI and incurring API charges. Saves a new local version beside this chat. Uses the saved OpenAI API key, not a ChatGPT subscription. Never claim visual inspection from the saved result."),
-        ("edit_image","Edit exactly one PNG, JPEG or WebP image attached to the current owner message. Ask the owner to attach/select an image if none or several are attached. Requires exact owner review of the prompt, input image and OpenAI API charges. Saves a new version and preserves the original. No paths, source URLs, consent flags or model-supplied attachment IDs are accepted.")
+        ("generate_image","Create one image from a prompt. Sending the prompt to OpenAI incurs API charges. The owner reviews the exact request unless Unrestricted grants automatic approval. Saves a new local version beside this chat. Uses the saved OpenAI API key, not a ChatGPT subscription. Never claim visual inspection from the saved result."),
+        ("edit_image","Edit exactly one PNG, JPEG or WebP image attached to the current owner message. Ask the owner to attach/select an image if none or several are attached. The prompt and input image go to OpenAI and incur API charges. The owner reviews the exact request unless Unrestricted grants automatic approval. Saves a new version and preserves the original. No paths, source URLs, consent flags or model-supplied attachment IDs are accepted.")
     ] {
         let mut schema=object_parameters(vec![required_parameter("prompt",non_blank_string_parameter("Complete image creation or edit instruction, at most 2048 UTF-8 bytes"))]);
         schema.insert("additionalProperties".into(),DataValue::Bool(false));
@@ -33,7 +33,7 @@ fn execute(
             );
         };
         if approval.witness.call != call {
-            return TaskResult::error("Image request changed after owner review", 0);
+            return TaskResult::error("Image request changed after approval", 0);
         }
         let provider = match coordinator.image_provider(&approval).await {
             Ok(provider) => provider,

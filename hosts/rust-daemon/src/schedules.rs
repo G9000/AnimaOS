@@ -32,6 +32,11 @@ mod failure_tests;
 pub(crate) mod goal_checks;
 pub(crate) mod history;
 mod main_chat;
+mod recipient;
+mod resend;
+use recipient::validate_target;
+pub(crate) use recipient::{RecipientKind, ScheduleRecipient};
+pub(crate) use resend::ResendRequest;
 #[cfg(test)]
 mod main_chat_tests;
 pub(crate) mod numeric_watch;
@@ -147,6 +152,8 @@ pub(crate) enum ScheduleTarget {
     Connector {
         #[serde(rename = "connectorId")]
         connector_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recipient: Option<ScheduleRecipient>,
     },
 }
 
@@ -426,6 +433,25 @@ impl SchedulerService {
     }
 
     #[cfg(test)]
+    async fn test_target(&self, id: &str) -> ScheduleTarget {
+        let state = self.inner.state.read().await;
+        let recipient = state
+            .connectors
+            .get(id)
+            .and_then(ScheduleRecipient::telegram)
+            .or_else(|| {
+                state
+                    .discord_connectors
+                    .get(id)
+                    .and_then(ScheduleRecipient::discord)
+            });
+        ScheduleTarget::Connector {
+            connector_id: id.to_owned(),
+            recipient,
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) async fn tick_at(&self, now: u64) -> Result<usize, ScheduleError> {
         let result = Self::tick_inner(&self.inner, now).await;
         drain_jobs(&self.inner).await;
@@ -490,6 +516,9 @@ impl SchedulerService {
                 .schedules
                 .values()
                 .filter_map(|item| {
+                    if state.is_agent_paused(&item.agent_id) {
+                        return None;
+                    }
                     if item.enabled
                         && item
                             .goal_check
@@ -628,6 +657,11 @@ async fn claim_manual(
     let _transaction = inner.runs.control_plane_transaction().await;
     let (claimed, previous, persist) = {
         let mut state = inner.state.write().await;
+        if state.is_agent_paused(agent_id) {
+            return Err(ScheduleError::Conflict(
+                "Restore this agent or finish its reset before running an automation",
+            ));
+        }
         if let Some(source) = source {
             source.validate(&state, agent_id)?;
             if !SchedulerTrigger::source_is_active(&state, agent_id, source.link()) {
@@ -652,6 +686,10 @@ async fn claim_manual(
             .filter(|record| record.agent_id == agent_id)
             .cloned()
             .ok_or(ScheduleError::NotFound)?;
+        if previous.needs_recipient_review() {
+            return Err(ScheduleError::TargetUnavailable);
+        }
+        validate_target(&state, agent_id, &previous.target)?;
         if unresolved_occurrence(&previous) {
             return Err(ScheduleError::Conflict(AUTOMATION_ALREADY_RUNNING));
         }
@@ -820,7 +858,8 @@ async fn claim_due(
             .schedules
             .get(id)
             .filter(|item| {
-                item.enabled
+                !state.is_agent_paused(&item.agent_id)
+                    && item.enabled
                     && (item
                         .goal_check
                         .as_ref()
@@ -840,7 +879,11 @@ async fn claim_due(
             return Ok(None);
         }
         let previous_events = state.automation_events.clone();
-        let claim = if claimed.goal_check.as_ref().is_some_and(|check| {
+        let claim = if claimed.target.recipient_changed(&state, &claimed.agent_id) {
+            claimed.pause_for_recipient(now);
+            state.automation_events.discard_pending(id);
+            false
+        } else if claimed.goal_check.as_ref().is_some_and(|check| {
             !check.current(&state, &claimed.agent_id) || check.claimed_checks >= check.max_checks
         }) {
             claimed.enabled = false;
@@ -974,7 +1017,7 @@ fn report_chat(
 
 /// Adds the destination chat's card (or, for a Discord post, its note and the copy
 /// in that channel's session) to the running commit. Nothing when there is no
-/// main chat yet, no reply, a silent reply, or the target is a Telegram group.
+/// main chat yet, no reply, or a silent reply.
 fn stage_main_chat_posts(
     state: &mut crate::state::DaemonState,
     record: &ScheduledPromptRecord,
@@ -1103,7 +1146,7 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
     let mut telegram_via_main = false;
     let mut telegram_chat = None;
     let discord_connection = match &record.target {
-        ScheduleTarget::Connector { connector_id } => inner
+        ScheduleTarget::Connector { connector_id, .. } => inner
             .state
             .read()
             .await
@@ -1120,9 +1163,14 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
             RunRoom::Stable(crate::sessions::schedule_room_id(&record.id))
         }
         (ScheduleTarget::Connector { .. }, Some(connector)) => {
-            let home = (connector.is_active() && connector.agent_id == record.agent_id)
-                .then(|| connector.home_destination())
-                .flatten();
+            let home = (connector.is_active()
+                && connector.agent_id == record.agent_id
+                && record
+                    .target
+                    .recipient()
+                    .is_some_and(|r| Some(r) == ScheduleRecipient::discord(&connector).as_ref()))
+            .then(|| connector.home_destination())
+            .flatten();
             let Some(home) = home else {
                 let _ = record_outcome(
                     inner,
@@ -1139,7 +1187,7 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
             // Scheduled prompts retain their own history; only their output goes home.
             RunRoom::Stable(crate::sessions::schedule_room_id(&record.id))
         }
-        (ScheduleTarget::Connector { connector_id }, None) => {
+        (ScheduleTarget::Connector { connector_id, .. }, None) => {
             let connector = {
                 let state = inner.state.read().await;
                 state
@@ -1147,6 +1195,9 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                     .get(connector_id)
                     .filter(|connector| {
                         connector.agent_id == record.agent_id
+                            && record.target.recipient().is_some_and(|r| {
+                                Some(r) == ScheduleRecipient::telegram(connector).as_ref()
+                            })
                             && connector.is_active()
                             && connector.approved_chat.is_some()
                     })
@@ -1175,18 +1226,12 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                 .await;
                 return;
             };
-            // The owner's private chat is part of the main chat: the run keeps
-            // its own room, the card goes to the main chat, and Telegram gets
-            // the copy.
-            let private = connector
-                .approved_chat
-                .as_ref()
-                .is_some_and(|chat| chat.kind == crate::connectors::TelegramChatKind::Private);
+            // Run separately from the audience and leave the owner a receipt in the main chat.
             telegram_chat = connector
                 .approved_chat
                 .as_ref()
                 .map(|chat| (connector.bot.id.clone(), chat.id.clone()));
-            if private && main_chat.is_some() {
+            if main_chat.is_some() {
                 telegram_via_main = true;
                 RunRoom::Stable(crate::sessions::schedule_room_id(&record.id))
             } else if record.delivery_hours.is_some() {
@@ -1260,8 +1305,9 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
             move |state, outcome| {
                 let result = &outcome.result;
                 let status = checkin_outcome_status(outcome);
-                if !state.schedules.contains_key(&schedule_id) {
-                    return Err(ApiError::not_found());
+                let current_schedule = state.schedules.get(&schedule_id).ok_or_else(ApiError::not_found)?;
+                if current_schedule.target != target || !target.matches_recipient(state, &card_record.agent_id) {
+                    return Err(ApiError::conflict("Automation recipient changed during this run"));
                 }
                 if must_speak
                     && status == ScheduleOutcomeStatus::Failed
@@ -1393,14 +1439,19 @@ async fn execute_claimed(inner: &Arc<SchedulerInner>, record: ScheduledPromptRec
                             Some(ScheduledOutbound::Telegram(item)) => {
                                 event.outbound_id = Some(item.id.clone());
                                 event.channel = delivery::DeliveryChannel::Telegram;
+                                event.result = delivery::DeliveryResult::Queued;
                                 event.completed_at_ms = None;
                             }
                             Some(ScheduledOutbound::Discord(item)) => {
                                 event.outbound_id = Some(item.id.clone());
                                 event.channel = delivery::DeliveryChannel::Discord;
+                                event.result = delivery::DeliveryResult::Queued;
                                 event.completed_at_ms = None;
                             }
-                            None if queued.is_some() => event.completed_at_ms = None,
+                            None if queued.is_some() => {
+                                event.completed_at_ms = None;
+                                event.result = delivery::DeliveryResult::Queued;
+                            },
                             None if matches!(target, ScheduleTarget::Workspace)
                                 && reports
                                 && outcome.reply_message_id.is_some() =>
@@ -1470,6 +1521,9 @@ pub(crate) const FINISHED_ONCE_RETENTION_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// When retention starts for a settled goal check or finished one-time reminder.
 pub(crate) fn finished_at_for_removal(record: &ScheduledPromptRecord) -> Option<u64> {
+    if record.needs_recipient_review() {
+        return None;
+    }
     if record.goal_check.is_some() {
         return (!record.enabled && !unresolved_occurrence(record)).then_some(record.updated_at_ms);
     }
@@ -1557,6 +1611,15 @@ async fn record_outcome(
             .get(id)
             .map(|record| record.agent_id.clone())
             .ok_or(ScheduleError::NotFound)?;
+        let error_code = if state
+            .schedules
+            .get(id)
+            .is_some_and(|s| s.target.recipient_changed(&state, &s.agent_id))
+        {
+            Some("schedule_recipient_changed")
+        } else {
+            error_code
+        };
         let run = run_key
             .and_then(|key| state.runs.find_by_idempotency_key(&agent_id, key, 0))
             .map(|run| (run.id.clone(), run.session_id.clone()));
@@ -1678,34 +1741,6 @@ fn validate_prompt(prompt: &str) -> Result<(), ScheduleError> {
 
 fn validate_trigger(trigger: &ScheduleTrigger) -> Result<(), ScheduleError> {
     timing::validate_stored_trigger(trigger).map_err(ScheduleError::Rejected)
-}
-
-fn validate_target(
-    state: &crate::state::DaemonState,
-    agent_id: &str,
-    target: &ScheduleTarget,
-    enabled: bool,
-) -> Result<(), ScheduleError> {
-    if let ScheduleTarget::Connector { connector_id } = target {
-        if let Some(connector) = state.connectors.get(connector_id) {
-            if connector.agent_id != agent_id
-                || connector.deleted_at_ms.is_some()
-                || (enabled && !connector.is_active())
-            {
-                return Err(ScheduleError::TargetUnavailable);
-            }
-        } else {
-            let connector = state
-                .discord_connectors
-                .get(connector_id)
-                .filter(|item| item.agent_id == agent_id && item.deleted_at_ms.is_none())
-                .ok_or(ScheduleError::TargetUnavailable)?;
-            if enabled && (!connector.is_active() || connector.home_destination().is_none()) {
-                return Err(ScheduleError::TargetUnavailable);
-            }
-        }
-    }
-    Ok(())
 }
 
 fn next_schedule_id(now: u64) -> String {
@@ -2710,7 +2745,7 @@ pub(crate) mod tests {
                 agent_id.clone(),
                 "Check status".into(),
                 ScheduleTrigger::Interval { interval_ms: 1_000 },
-                ScheduleTarget::Connector { connector_id },
+                service.test_target(&connector_id).await,
                 true,
                 None,
                 Some(2),
@@ -2765,9 +2800,7 @@ pub(crate) mod tests {
                 agent_id.clone(),
                 "Check status".into(),
                 ScheduleTrigger::Interval { interval_ms: 1_000 },
-                ScheduleTarget::Connector {
-                    connector_id: connector.id.clone(),
-                },
+                service.test_target(&connector.id).await,
                 true,
                 None,
                 Some(2),

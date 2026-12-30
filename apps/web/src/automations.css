@@ -59,6 +59,52 @@
   border-radius: var(--panel-radius);
   padding: 8px;
 }
+.automation-destinations [data-slot='radio-group'] {
+  display: grid;
+  gap: 8px;
+}
+.automation-destinations label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.automation-destinations .automation-share {
+  color: var(--ph-warning);
+}
+.automation-destinations :is([data-slot='radio'], [data-slot='checkbox']) {
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  place-items: center;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: var(--control-radius);
+}
+.automation-destinations [data-slot='radio'] {
+  border-radius: 50%;
+}
+.automation-destinations [data-slot='radio-indicator'] {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ph-action);
+}
+.automation-destinations [data-slot='checkbox-indicator'] {
+  display: flex;
+}
+.automation-destinations
+  :is([data-slot='radio'], [data-slot='checkbox']):focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 3px;
+}
 .automation-fieldset legend,
 .automation-check {
   color: var(--color-ink-2);
@@ -74,6 +120,10 @@
   color: var(--color-danger);
   font-size: 13px;
 }
+.automation-preview p {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .automation-preview ul,
 .automation-history-list {
   display: flex;
@@ -83,8 +133,13 @@
   font-size: 13px;
 }
 @media (max-width: 560px) {
-  :root .scenic-shell.friendly-shell .settings-window.settings-view
-    .automations-page :is(.automation-row, .workflow-row) > details > summary {
+  :root
+    .scenic-shell.friendly-shell
+    .settings-window.settings-view
+    .automations-page
+    :is(.automation-row, .workflow-row)
+    > details
+    > summary {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     row-gap: 2px;
@@ -251,6 +306,26 @@
 .automation-card-primary:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.automation-delivery,
+.automation-delivery-review {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  color: var(--color-ink-2);
+  font-size: 13px;
+}
+.automation-delivery[data-delivery='Failed'] {
+  color: var(--color-danger);
+}
+.automation-delivery[data-delivery='Unconfirmed'] {
+  color: var(--ph-warning);
+}
+.automation-delivery-review p {
+  flex-basis: 100%;
+  margin: 0;
 }
 .automation-card-also {
   display: inline-flex;

@@ -412,6 +412,7 @@ mod tests {
             token,
             &crate::console_session::launch_code(token),
             &crate::console_session::SpentLaunchCodes::default(),
+            crate::console_session::Lifetime::Temporary,
         )
         .expect("fixture launch code is valid");
         Request::builder()

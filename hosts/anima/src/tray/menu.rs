@@ -65,9 +65,17 @@ pub fn menu_model(status: &SupervisorStatus) -> Vec<MenuItemModel> {
             MenuItemModel::new("stop", "Stop", true)
         },
         MenuItemModel::new("restart", "Restart", true),
-        match &status.update.available {
-            Some(version) => MenuItemModel::new("update", format!("Update to v{version}"), true),
-            None => MenuItemModel::new("check", "Check for updates", true),
+        match (&status.update.stage, &status.update.available) {
+            (Some(stage), _) => MenuItemModel::new("check", format!("{stage}…"), false),
+            (_, Some(version)) if status.update.channel.is_some() => MenuItemModel::new(
+                "update",
+                format!("Restart to update to v{version}"),
+                status.pending.is_none(),
+            ),
+            (_, Some(version)) => {
+                MenuItemModel::new("update", format!("Update to v{version}"), true)
+            }
+            _ => MenuItemModel::new("check", "Check for updates", true),
         },
     ];
     // Why the last update or check did not go through.
@@ -98,6 +106,9 @@ fn status_line(status: &SupervisorStatus) -> String {
     }
     match &status.state {
         ServerState::Running => {
+            if let (Some(_), Some(version)) = (&status.update.channel, &status.update.available) {
+                return format!("v{version} is ready to install");
+            }
             let mut line = format!("Running · v{}", status.version);
             match status.connectors {
                 Some(1) => line.push_str(" · 1 connector"),

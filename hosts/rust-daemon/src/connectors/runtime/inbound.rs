@@ -25,6 +25,9 @@ impl ConnectorManager {
                 .get(&connector_id)
                 .cloned()
                 .ok_or(ConnectorManagerError::ConnectorNotFound)?;
+            if state.is_agent_paused(&previous_connector.agent_id) {
+                return Ok(());
+            }
             if !previous_connector.is_active() {
                 return Err(ConnectorManagerError::ConnectorNotFound);
             }
@@ -221,7 +224,7 @@ impl ConnectorManager {
             }
             return Err(ConnectorManagerError::PendingPairingNotFound);
         }
-        let (previous, updated, persist) = {
+        let (previous, updated, detached, persist) = {
             let mut state = self.state.write().await;
             let previous = state
                 .connectors
@@ -249,20 +252,35 @@ impl ConnectorManager {
             connector.pending_pairing = None;
             connector.updated_at_ms = now_ms();
             let updated = connector.clone();
+            let detached = (previous.approved_chat.is_some()
+                && crate::schedules::ScheduleRecipient::telegram(&previous)
+                    != crate::schedules::ScheduleRecipient::telegram(&updated))
+            .then(|| {
+                crate::schedules::failure::detach_connector(
+                    &mut state,
+                    &connector_id,
+                    "Telegram",
+                    now_ms(),
+                )
+            });
             let persist = state.control_plane_persist_request();
-            (previous, updated, persist)
+            (previous, updated, detached, persist)
         };
         if persist.save().await.is_err() {
-            self.state
-                .write()
-                .await
-                .connectors
-                .insert(connector_id.clone(), previous);
+            let mut state = self.state.write().await;
+            state.connectors.insert(connector_id.clone(), previous);
+            if let Some(detached) = detached {
+                detached.rollback(&mut state);
+            }
+            drop(state);
             self.statuses
                 .lock()
                 .await
                 .insert(connector_id, ConnectorRuntimeStatus::Error);
             return Err(ConnectorManagerError::Persistence);
+        }
+        if let Some(detached) = detached {
+            detached.publish(&*self.state.read().await);
         }
         self.statuses
             .lock()

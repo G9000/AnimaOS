@@ -192,6 +192,11 @@
   }
 }
 
+.agent-unrestricted {
+  color: var(--ph-warning);
+  font-weight: 600;
+}
+
 .agent-switch-status {
   overflow: hidden;
   color: var(--ph-muted);

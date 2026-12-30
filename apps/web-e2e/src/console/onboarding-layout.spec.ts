@@ -111,7 +111,18 @@ test('the saved workspace and its actions stay reachable by keyboard on a phone'
       json: {
         found: true,
         companyName: 'Studio',
-        agents: [{ name: 'Ari', provider: 'openai', model: 'local-model' }],
+        reviewRevision: 'review',
+        agents: [
+          {
+            name: 'Ari',
+            provider: 'openai',
+            model: 'local-model',
+            tools: ['read_file', 'bash'],
+            readOnly: false,
+            deniedActions: [],
+            alreadyLocal: false,
+          },
+        ],
         providerAvailable: false,
       },
     }),
@@ -128,6 +139,14 @@ test('the saved workspace and its actions stay reachable by keyboard on a phone'
   await expect(preview).toBeFocused();
   await expect(preview).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Tab');
+  await expect(page.getByText('Ari requests 2 tools')).toBeFocused();
+  await page.keyboard.press('Tab');
+  const ask = page.getByRole('radio', { name: /^Ask before acting/ });
+  await expect(ask).toBeChecked();
+  await expect(ask).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('radio', { name: /^Read only/ })).toBeChecked();
+  await page.keyboard.press('Tab');
   await expect(button('Back')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(button('Resume workspace')).toBeFocused();
@@ -136,6 +155,44 @@ test('the saved workspace and its actions stay reachable by keyboard on a phone'
   await folder.fill('/workspace/other');
   await expect(preview).toHaveCount(0);
   await expect(button('Resume workspace')).toHaveCount(0);
+  expect(fixture.state.agents).toHaveLength(0);
+  fixture.assertClean();
+});
+
+test('Unrestricted needs a reachable, fresh acknowledgement on a phone', async ({
+  page,
+}) => {
+  const fixture = await installConsoleFixture(page, createState(true));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Set up Anima' }).click();
+  const permissions = page.getByRole('button', { name: /^Permissions/ });
+  await permissions.click();
+  await expect(page.getByRole('radio', { name: /^Operate/ })).toBeChecked();
+  const choose = page.getByRole('button', { name: 'Choose model' });
+  const grant = page.getByRole('checkbox', { name: /understand the risks/ });
+  const unrestricted = page.getByRole('radio', { name: /^Unrestricted/ });
+  await page.getByText('Unrestricted', { exact: true }).click();
+  await expect(unrestricted).toBeChecked();
+  await expect(choose).toBeDisabled();
+  await page.keyboard.press('Tab');
+  await expect(grant).toBeFocused();
+  await expect(grant).toBeInViewport({ ratio: 1 });
+  await expect(grant).not.toBeChecked();
+  await page.keyboard.press('Space');
+  await expect(choose).toBeEnabled();
+  await permissions.click();
+  await expect(page.getByText('Use at your own risk')).toBeVisible();
+  await expect(grant).toBeChecked();
+  await expect(choose).toBeInViewport({ ratio: 1 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await permissions.click();
+  await page.getByRole('radio', { name: /^Operate/ }).press('Space');
+  await unrestricted.press('Space');
+  await expect(grant).not.toBeChecked();
+  await expect(choose).toBeDisabled();
   expect(fixture.state.agents).toHaveLength(0);
   fixture.assertClean();
 });

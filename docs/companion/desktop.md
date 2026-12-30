@@ -2,8 +2,10 @@
 
 In a direct owner chat, Anima can read accessible controls in one window,
 press a button or replace the text in a single-line field. You choose the window
-on the machine running the daemon. You approve each read and action separately.
-Desktop access starts off, including with the Full Access preset.
+on the machine running the daemon. Desktop access starts off, including with Full access.
+Custom asks you to approve each read and action separately. If you explicitly
+choose Unrestricted, Anima can read and interact with the window you share
+for that turn without more prompts. The window picker still requires you.
 
 ## Try it with a test window
 

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use anima_core::{AgentConfig, AgentRuntimeSnapshot, ToolDescriptor};
 use atomicwrites::{AllowOverwrite, AtomicFile};
 
+use super::contracts::WorkspaceImportAccess;
 use super::contracts::{
     AgentRuntimeSnapshotResponse, WorkspaceBootstrapRequest, WorkspaceBootstrapResponse,
     WorkspaceConfigRequest, WorkspaceConfigResponse, WorkspaceInspectAgentPreview,
@@ -14,7 +15,9 @@ use super::contracts::{
 use super::workspace_file::{load_workspace_file, WorkspaceFile, WorkspaceFileAgent};
 use super::ApiError;
 use crate::app::SharedDaemonState;
+use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};
 use crate::control_plane_store::WorkspaceConfig;
+use crate::permissions::PermissionMode;
 use crate::runtime_model::provider_summaries_with_pool;
 
 #[cfg(test)]
@@ -143,6 +146,93 @@ pub(crate) async fn handle_get_workspace_avatar(
     })
 }
 
+fn reviewed_roster(
+    state: &crate::state::DaemonState,
+    file: &WorkspaceFile,
+) -> Result<BTreeMap<String, String>, ApiError> {
+    let local: BTreeMap<_, _> = state
+        .agents
+        .iter()
+        .map(|(id, runtime)| (runtime.config().name.trim().to_lowercase(), id.clone()))
+        .collect();
+    for agent in &file.agents {
+        let name = agent.name.trim();
+        if local.contains_key(&name.to_lowercase()) {
+            continue;
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for tool in agent.tools.iter().flatten() {
+            if state.tool_registry.lookup(tool).is_none() {
+                return Err(ApiError::bad_request(format!(
+                    "anima.yaml: agent {name}: unknown tool '{tool}'"
+                )));
+            }
+            if !seen.insert(tool) {
+                return Err(ApiError::bad_request(format!(
+                    "anima.yaml: agent {name}: duplicate tool '{tool}'"
+                )));
+            }
+        }
+    }
+    Ok(local)
+}
+
+fn review_revision(
+    root: &Path,
+    file: &WorkspaceFile,
+    local: &BTreeMap<String, String>,
+) -> Result<String, ApiError> {
+    use sha2::{Digest, Sha256};
+    let existing: Vec<_> = file
+        .agents
+        .iter()
+        .map(|agent| local.get(&agent.name.trim().to_lowercase()))
+        .collect();
+    let binding = serde_json::to_vec(&(root, file, existing))
+        .map_err(|_| ApiError::bad_request_static("Unable to review this workspace"))?;
+    Ok(hex::encode(Sha256::digest(binding)))
+}
+
+fn import_permissions(
+    agent: &WorkspaceFileAgent,
+    access: WorkspaceImportAccess,
+) -> (PermissionMode, ApprovalPolicy) {
+    let (mode, mut policy) = if access == WorkspaceImportAccess::ReadOnly || agent.read_only() {
+        (
+            PermissionMode::ReadOnly,
+            ApprovalPolicy {
+                write: PolicyAction::Deny,
+                exec: PolicyAction::Deny,
+                network: if access == WorkspaceImportAccess::Ask {
+                    PolicyAction::Ask
+                } else {
+                    PolicyAction::Allow
+                },
+                delegate: PolicyAction::Deny,
+            },
+        )
+    } else {
+        let action = if access == WorkspaceImportAccess::Allow {
+            PolicyAction::Allow
+        } else {
+            PolicyAction::Ask
+        };
+        (
+            PermissionMode::Custom,
+            ApprovalPolicy {
+                write: action,
+                exec: action,
+                network: action,
+                delegate: action,
+            },
+        )
+    };
+    for class in &agent.denied_actions {
+        policy = policy.with(*class, PolicyAction::Deny);
+    }
+    (mode, policy)
+}
+
 /// Read-only inspection of a candidate workspace root: reports whether an
 /// anima.yaml exists there and, when it does, a preview of the agency it
 /// describes. Used by onboarding to offer resuming an existing workspace.
@@ -150,10 +240,11 @@ pub(crate) async fn handle_get_workspace_avatar(
 /// directory; the web console always sends absolute paths.
 pub(crate) async fn handle_inspect_workspace(
     root_path: &str,
-    provider_keys: &crate::provider_keys::KeyPool,
+    state: &SharedDaemonState,
 ) -> Result<WorkspaceInspectResponse, ApiError> {
     let not_found = || WorkspaceInspectResponse {
         found: false,
+        review_revision: None,
         company_name: None,
         mission: None,
         values: None,
@@ -187,9 +278,19 @@ pub(crate) async fn handle_inspect_workspace(
     }
     // providerAvailable mirrors the providers catalog: unknown or
     // unconfigured providers (and the deterministic adapter) report false.
-    // Every agent must be ready, including explicit per-agent overrides.
-    let providers = provider_summaries_with_pool(provider_keys);
+    // Only new agents use the providers named by the file.
+    let (provider_keys, roster) = {
+        let guard = state.read().await;
+        (guard.provider_keys.clone(), reviewed_roster(&guard, &file)?)
+    };
+    let root = candidate
+        .canonicalize()
+        .map_err(|_| ApiError::bad_request_static("Could not resolve this folder"))?;
+    let providers = provider_summaries_with_pool(&provider_keys);
     let provider_available = file.agents.iter().all(|agent| {
+        if roster.contains_key(&agent.name.trim().to_lowercase()) {
+            return true;
+        }
         let provider = agent.effective_provider(&file.provider);
         providers.iter().any(|summary| {
             summary.id == provider && summary.configured && summary.id != "deterministic"
@@ -197,6 +298,7 @@ pub(crate) async fn handle_inspect_workspace(
     });
     Ok(WorkspaceInspectResponse {
         found: true,
+        review_revision: Some(review_revision(&root, &file, &roster)?),
         company_name: Some(file.name.clone()),
         mission: file
             .mission
@@ -208,7 +310,11 @@ pub(crate) async fn handle_inspect_workspace(
             file.agents
                 .iter()
                 .map(|agent| WorkspaceInspectAgentPreview {
-                    name: agent.name.clone(),
+                    name: agent.name.trim().to_string(),
+                    tools: agent.tools.clone().unwrap_or_default(),
+                    read_only: agent.read_only(),
+                    denied_actions: agent.denied_actions.clone(),
+                    already_local: roster.contains_key(&agent.name.trim().to_lowercase()),
                     bio: Some(agent.bio.clone()).filter(|bio| !bio.trim().is_empty()),
                     provider: agent.effective_provider(&file.provider),
                     model: agent.model.clone().unwrap_or_else(|| file.model.clone()),
@@ -315,6 +421,7 @@ fn prepare_bootstrap_agent(
         mode,
         agent.permission_policy,
         agent.tools.is_some(),
+        agent.confirm_unrestricted,
     )
     .map_err(ApiError::bad_request_static)?;
     let tool_names = mode
@@ -395,6 +502,19 @@ fn prepare_bootstrap_agent(
         model: Some(model),
         provider,
         tools: Some(tool_names),
+        denied_actions: [
+            RiskClass::Write,
+            RiskClass::Exec,
+            RiskClass::Network,
+            RiskClass::Delegate,
+        ]
+        .into_iter()
+        .filter(|class| {
+            agent
+                .permission_policy
+                .is_some_and(|policy| policy.action(*class) == Some(PolicyAction::Deny))
+        })
+        .collect(),
     };
     Ok((config, yaml))
 }
@@ -601,7 +721,7 @@ pub(crate) async fn handle_resume_workspace(
     // 3. Build every agent's config up front so validation errors surface
     //    before any state mutation. Tool slugs are validated by create_agent
     //    against the registry before it inserts.
-    let to_agent_config = |agent: &WorkspaceFileAgent| -> Result<AgentConfig, ApiError> {
+    let to_agent_config = |agent: &WorkspaceFileAgent| {
         let name = agent.name.trim().to_string();
         let model = agent
             .model
@@ -609,13 +729,8 @@ pub(crate) async fn handle_resume_workspace(
             .unwrap_or_else(|| file.model.clone())
             .trim()
             .to_string();
-        if model.is_empty() {
-            return Err(ApiError::bad_request(format!(
-                "anima.yaml: agent {name} has no model and the file sets no default"
-            )));
-        }
         let bio = agent.bio.trim().to_string();
-        Ok(AgentConfig {
+        AgentConfig {
             name,
             model,
             bio: if bio.is_empty() { None } else { Some(bio) },
@@ -640,33 +755,10 @@ pub(crate) async fn handle_resume_workspace(
             plugins: None,
             settings: None,
             fallbacks: Vec::new(),
-        })
+        }
     };
-    // Reject yaml-internal duplicate names before any mutation; create_agent
-    // does not enforce name uniqueness, so without this a duplicated name
-    // would silently create two agents.
-    let mut seen_names = std::collections::BTreeSet::new();
-    let agent_configs = file
-        .agents
-        .iter()
-        .map(|agent| {
-            to_agent_config(agent).and_then(|config| {
-                if seen_names.insert(config.name.clone()) {
-                    Ok(config)
-                } else {
-                    Err(ApiError::bad_request(format!(
-                        "anima.yaml: duplicate agent name '{}'",
-                        config.name
-                    )))
-                }
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let agent_configs = file.agents.iter().map(to_agent_config).collect::<Vec<_>>();
     let names_in_file: Vec<String> = agent_configs.iter().map(|c| c.name.clone()).collect();
-    let steward_model = (
-        agent_configs[0].provider.clone(),
-        agent_configs[0].model.clone(),
-    );
 
     // 4. Conflict + skip rules, resolved inside one read: a workspace
     //    configured for a different root is a 409. Otherwise agents whose
@@ -682,16 +774,20 @@ pub(crate) async fn handle_resume_workspace(
                 )));
             }
         }
-        let existing_names: std::collections::BTreeSet<String> = guard
-            .list_agents()
-            .iter()
-            .map(|snapshot| snapshot.state.name.clone())
-            .collect();
+        let existing_names = reviewed_roster(&guard, &file)?;
+        if request.review_revision
+            != review_revision(&workspace_config.root_path, &file, &existing_names)?
+        {
+            return Err(ApiError::conflict(
+                "The workspace changed. Check the folder and review permissions again.",
+            ));
+        }
         let mut skipped = Vec::new();
         let configs_to_create = agent_configs
             .into_iter()
-            .filter(|config| {
-                if existing_names.contains(&config.name) {
+            .zip(&file.agents)
+            .filter(|(config, _)| {
+                if existing_names.contains_key(&config.name.to_lowercase()) {
                     skipped.push(config.name.clone());
                     false
                 } else {
@@ -704,11 +800,12 @@ pub(crate) async fn handle_resume_workspace(
 
     // Idempotency signal: a re-resume with the full roster already live has
     // nothing to do.
-    if configs_to_create.is_empty() {
+    let Some((first_new, _)) = configs_to_create.first() else {
         return Err(ApiError::conflict(
             "all agents from anima.yaml already exist",
         ));
-    }
+    };
+    let steward_model = (first_new.provider.clone(), first_new.model.clone());
 
     // 5. One write guard: create the missing agents in file order, then the
     //    steward if this workspace has none, tracking created ids so a
@@ -725,11 +822,24 @@ pub(crate) async fn handle_resume_workspace(
                 .map(|workspace| workspace.root_path.as_path()),
         )?;
         let mut failure: Option<ApiError> = None;
-        for config in configs_to_create {
+        for (mut config, entry) in configs_to_create {
             let agent_name = config.name.clone();
+            if let Err(message) = guard.tool_registry.validate_tools(config.tools.as_deref()) {
+                failure = Some(ApiError::bad_request(format!(
+                    "anima.yaml: agent {agent_name}: {message}"
+                )));
+                break;
+            }
+            let (mode, policy) = import_permissions(entry, request.access);
+            if mode == PermissionMode::ReadOnly {
+                if let Some(tools) = config.tools.as_mut() {
+                    tools.retain(|tool| PermissionMode::is_inspection_tool(&tool.name));
+                }
+            }
+            mode.store(&mut config);
             match guard.create_agent(config) {
                 Ok(snapshot) => {
-                    guard.start_free(&snapshot.state.id);
+                    mode.apply_local_policy(&mut guard, &snapshot.state.id, policy);
                     created.push((snapshot.state.id.clone(), snapshot))
                 }
                 Err(message) => {
@@ -785,7 +895,11 @@ pub(crate) async fn handle_resume_workspace(
         let live = guard.list_agents();
         let agents = names_in_file
             .iter()
-            .filter_map(|name| live.iter().find(|snapshot| &snapshot.state.name == name))
+            .filter_map(|name| {
+                live.iter().find(|snapshot| {
+                    snapshot.state.name.trim().to_lowercase() == name.to_lowercase()
+                })
+            })
             .map(|snapshot| AgentRuntimeSnapshotResponse::new(snapshot, &guard))
             .collect::<Vec<_>>();
         (agents, AgentRuntimeSnapshotResponse::new(&steward, &guard))

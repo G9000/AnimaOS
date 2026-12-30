@@ -1,0 +1,65 @@
+.agent-archive {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding-block: 12px;
+  color: var(--ph-ink);
+  font-size: 14px;
+  text-align: left;
+}
+
+.agent-archive > div,
+.agent-action-dialog > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agent-archive span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-archive small {
+  display: block;
+  color: var(--ph-muted);
+}
+
+.agent-action-backdrop {
+  background: rgb(0 0 0 / 0.74);
+}
+
+.agent-action-dialog {
+  width: min(92vw, 28rem);
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 22px;
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-radius);
+  color: var(--ph-ink);
+  background: var(--ph-canvas);
+  overflow-wrap: anywhere;
+}
+
+.agent-action-dialog [data-slot='alert-dialog-title'] {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.agent-action-dialog [data-slot='alert-dialog-description'] {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ph-muted);
+}
+
+.agent-action-dialog > div {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.agent-action-dialog button[data-action='delete'] {
+  border-color: color-mix(in srgb, var(--ph-error) 55%, transparent);
+  color: var(--ph-error);
+}

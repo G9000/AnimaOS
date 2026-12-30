@@ -16,6 +16,7 @@ import {
 } from '@animaos/sdk';
 
 import { toolNamesForProfile } from '../lib/agent-access';
+import { lifecyclePreview } from '../test/view-harness';
 import {
   daemon,
   type AgentUpdateInput,
@@ -146,6 +147,7 @@ const providers: DaemonProvider[] = [
 // The model page also lists API keys and the side-task model; keep these
 // tests independent of those owner reads.
 beforeEach(() => {
+  vi.spyOn(daemon, 'agentLifecycle').mockResolvedValue(lifecyclePreview);
   vi.spyOn(daemon, 'capabilities').mockResolvedValue({
     schemaVersion: 1,
     tools: [],
@@ -1682,6 +1684,7 @@ describe('SettingsPanel access', () => {
     ['read_only', /^Read only/],
     ['operate', /^Operate/],
     ['full_access', /^Full access/],
+    ['unrestricted', /^Unrestricted/],
     ['custom', /^Custom/],
   ] as const)(
     'shows the stored %s mode even when the tool list differs',
@@ -1692,11 +1695,57 @@ describe('SettingsPanel access', () => {
       const group = within(
         screen.getByRole('radiogroup', { name: 'Permission mode' }),
       );
-      expect(group.getAllByRole('radio')).toHaveLength(4);
+      expect(group.getAllByRole('radio')).toHaveLength(5);
       expect(group.getByRole('radio', { name: label })).toBeChecked();
       expect(screen.getByRole('button', { name: 'No changes' })).toBeDisabled();
     },
   );
+
+  it('confirms Unrestricted only for this agent and discards consent after changing modes', async () => {
+    const user = userEvent.setup();
+    const saveSettings = vi.fn(async () => true);
+    const bridge = createAgent({ allow: () => true });
+    renderPanel(agent({ permissionMode: 'operate' }), {
+      sections: ['access'],
+      saveSettings,
+    });
+    const select = (name: RegExp) =>
+      user.click(screen.getByRole('radio', { name }));
+    const confirm = () =>
+      screen.getByRole('checkbox', { name: /understand the risks/ });
+    const save = () => screen.getByRole('button', { name: 'Save changes' });
+    await select(/^Unrestricted/);
+    expect(save()).toBeDisabled();
+    expect(
+      bridge
+        .snapshot()
+        .map((entry) => entry.label)
+        .join(' '),
+    ).not.toMatch(/understand the risks/);
+    await user.click(confirm());
+    expect(save()).toBeEnabled();
+    await select(/^Read only/);
+    await select(/^Unrestricted/);
+    expect(confirm()).not.toBeChecked();
+    await user.click(confirm());
+    await user.click(save());
+    expect(saveSettings).toHaveBeenCalledWith({
+      permissionMode: 'unrestricted',
+      confirmUnrestricted: true,
+    });
+  });
+
+  it('lets an owner leave Unrestricted without another warning', () => {
+    const saveSettings = vi.fn(async () => true);
+    renderPanel(agent({ permissionMode: 'unrestricted' }), {
+      sections: ['access'],
+      saveSettings,
+    });
+    expect(screen.getByText('Unrestricted is on')).toBeVisible();
+    fireEvent.click(screen.getByRole('radio', { name: /^Operate/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saveSettings).toHaveBeenCalledWith({ permissionMode: 'operate' });
+  });
 
   it('reseeds the selected mode when the server changes only the mode', () => {
     const current = agent({ permissionMode: 'read_only' });

@@ -1,3 +1,4 @@
+pub(crate) mod agent_lifecycle;
 mod approval_state;
 mod automation_state;
 mod live_state;
@@ -662,6 +663,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(ScheduleTarget::Connector {
                 connector_id: "telegram-a".into(),
+                recipient: None,
             })
             .expect("connector target should serialize"),
             serde_json::json!({"connector": {"connectorId": "telegram-a"}})
@@ -784,9 +786,10 @@ mod tests {
         let mut outbound_wrong_owner = snapshot.clone();
         outbound_wrong_owner.outbound[0].agent_id = other_agent_id;
 
-        let mut schedule_missing_connector = snapshot.clone();
-        schedule_missing_connector.schedules[0].target = ScheduleTarget::Connector {
-            connector_id: "missing-connector".into(),
+        let mut schedule_blank_connector = snapshot.clone();
+        schedule_blank_connector.schedules[0].target = ScheduleTarget::Connector {
+            connector_id: " ".into(),
+            recipient: None,
         };
 
         let mut blank_cleanup_intent = snapshot.clone();
@@ -828,7 +831,7 @@ mod tests {
             inbound_missing_connector,
             outbound_missing_agent,
             outbound_wrong_owner,
-            schedule_missing_connector,
+            schedule_blank_connector,
             blank_cleanup_intent,
             zero_time_cleanup_intent,
             duplicate_cleanup_intent,
@@ -1103,6 +1106,7 @@ mod tests {
         reminder.import_idempotency_key = None;
         reminder.active_hours = None;
         reminder.trigger = ScheduleTrigger::Once { at_ms: 99 };
+        let original = reminder.clone();
         snapshot.schedules.push(reminder);
 
         let mut restored = DaemonState::new();
@@ -1114,11 +1118,13 @@ mod tests {
                 .last_safe_outcome
                 .as_ref()
                 .and_then(|outcome| outcome.error_code.as_deref()),
-            Some("schedule_target_unavailable")
+            Some("schedule_recipient_changed")
         );
         let reminder = &restored.schedules["reminder"];
-        assert!(reminder.enabled);
-        assert_eq!(reminder.target, ScheduleTarget::Workspace);
+        assert!(!reminder.enabled);
+        assert!(reminder.needs_recipient_review());
+        assert_eq!(reminder.target, original.target);
+        assert_eq!(reminder.next_due_at_ms, original.next_due_at_ms);
         DaemonState::new()
             .restore_control_plane_snapshot(restored.control_plane_snapshot())
             .expect("the repaired state restores");
@@ -1302,6 +1308,7 @@ mod tests {
             assistant_message_id: "assistant-message-1".into(),
             text: "hello user".into(),
             created_at_ms: 13,
+            attempted_at_ms: None,
             delivered_at_ms: None,
             attempts: 1,
             delivery_state: OutboundDeliveryState::Pending,
@@ -1323,6 +1330,10 @@ mod tests {
             enabled: true,
             target: ScheduleTarget::Connector {
                 connector_id: "telegram-a".into(),
+                recipient: crate::schedules::ScheduleRecipient::telegram(&test_connector(
+                    "telegram-a",
+                    agent_id,
+                )),
             },
             next_due_at_ms: 14,
             last_fired: Some(ScheduleLastFired {
@@ -1922,6 +1933,7 @@ pub(crate) struct DaemonState {
     control_plane_revision: u64,
     control_plane_persist_order: Arc<ControlPlanePersistOrder>,
     pub(crate) agents: HashMap<String, AgentRuntime>,
+    pub(crate) agent_lifecycle: Box<agent_lifecycle::AgentLifecycle>,
     pub(crate) agent_usage: BTreeMap<String, crate::usage::UsageCoverage>,
     pub(crate) swarms: HashMap<String, SwarmCoordinator>,
     pub(crate) swarm_configs: HashMap<String, SwarmConfig>,
@@ -1971,10 +1983,6 @@ pub(crate) struct DaemonState {
     pub(crate) approvals: crate::approvals::ApprovalRegistry,
     /// How much each agent asks: Free, Strict or Custom.
     pub(crate) autonomy: crate::approvals::autonomy::AutonomyRegistry,
-    /// Sessions where the owner chose Plan mode: the agent plans first and
-    /// waits for a go. Each message the console sends says which it is, so
-    /// this is not saved.
-    pub(crate) plan_first: std::collections::HashSet<(String, String)>,
     /// Skills agents in Free saved themselves, newest last (at most 200).
     pub(crate) skill_ledger: Vec<crate::skills::ledger::SkillLedgerEntry>,
     pub(crate) skill_evaluations: crate::skills::evaluation::EvaluationRegistry,
@@ -2767,7 +2775,6 @@ impl DaemonState {
             browser_setup: None,
             browser_setup_problem: None,
             browser_permission_epochs: HashMap::new(),
-            plan_first: std::collections::HashSet::new(),
             mcp_publication: crate::mcp::McpRegistry::default().published(),
             mcp_manager: None,
             memory_publications: None,
@@ -2781,6 +2788,7 @@ impl DaemonState {
                 test_save_gate: StdMutex::new(None),
             }),
             agents: HashMap::new(),
+            agent_lifecycle: Box::default(),
             agent_usage: BTreeMap::new(),
             swarms: HashMap::new(),
             swarm_configs: HashMap::new(),
@@ -3100,6 +3108,7 @@ impl DaemonState {
         snapshot.mail_records = self.mail_records.values().cloned().collect();
         snapshot.mail_drafts = self.mail_drafts.values().cloned().collect();
         snapshot.workspace = self.workspace.clone();
+        snapshot.agent_lifecycle = self.agent_lifecycle.clone();
         snapshot.community_bundles = self.community_bundles.clone();
         snapshot.community_generation = self.community_generation;
         snapshot.drive_records = self.drive_records.values().cloned().collect();
@@ -3256,6 +3265,7 @@ impl DaemonState {
         );
         retired_tools::migrate(&mut snapshot);
         crate::schedules::failure::repair_lost_targets(&mut snapshot);
+        crate::schedules::delivery::recover_deliveries(&mut snapshot);
         self.validate_control_plane_snapshot(&snapshot)?;
         let persist_order = Arc::clone(&self.control_plane_persist_order);
         let mut acknowledged = persist_order
@@ -3305,6 +3315,7 @@ impl DaemonState {
         let mapped_runs = crate::sessions::migration::map_ledger_session_ids(&mut snapshot.runs);
         crate::connectors::gcalendar::restore_followup_origins(&mut snapshot.runs);
         self.workspace = snapshot.workspace.clone();
+        self.agent_lifecycle = snapshot.agent_lifecycle;
         self.community_bundles = snapshot.community_bundles.clone();
         self.community_generation = snapshot.community_generation;
         self.community_reviews.clear();
@@ -3604,6 +3615,7 @@ impl DaemonState {
         self.monthly_spend_limit_micros = snapshot.monthly_spend_limit_micros;
         self.side_model = snapshot.side_model.clone();
         self.owner_look = snapshot.owner_look.clone();
+        self.resume_removed_agent_records();
 
         if relabelled_messages > 0 || relabelled_runs > 0 || mapped_runs > 0 {
             info!(
@@ -4037,7 +4049,7 @@ impl DaemonState {
                 ));
             }
             let archived_connector = match &schedule.target {
-                ScheduleTarget::Connector { connector_id } => connectors
+                ScheduleTarget::Connector { connector_id, .. } => connectors
                     .get(connector_id)
                     .map(|connector| !connector.is_active())
                     .or_else(|| {
@@ -4116,8 +4128,11 @@ impl DaemonState {
                     ));
                 }
             }
-            if let ScheduleTarget::Connector { connector_id } = &schedule.target {
+            if let ScheduleTarget::Connector { connector_id, .. } = &schedule.target {
                 let target = crate::schedules::failure::stored_target(snapshot, connector_id);
+                if target.is_none() && !schedule.enabled && !connector_id.trim().is_empty() {
+                    continue;
+                }
                 let (target_agent, target_available) = target.ok_or_else(|| {
                     format!(
                         "schedule '{}' references missing connector '{connector_id}'",
@@ -4618,6 +4633,13 @@ impl DaemonState {
 
     /// Keep the public ordering even when callers only borrow a few fields.
     pub(crate) fn ordered_runtimes(&self) -> Vec<&AgentRuntime> {
+        self.all_runtimes()
+            .into_iter()
+            .filter(|runtime| !self.is_agent_archived(runtime.id()))
+            .collect()
+    }
+
+    fn all_runtimes(&self) -> Vec<&AgentRuntime> {
         let mut runtimes: Vec<_> = self.agents.values().collect();
         runtimes.sort_unstable_by_key(|runtime| (runtime.state_ref().created_at_ms, runtime.id()));
         runtimes
@@ -4627,7 +4649,7 @@ impl DaemonState {
     /// ruling 2, M2 pre-flight audit: no second copy of any transcript is
     /// kept, so pruning and session deletion free what they remove).
     pub(crate) fn list_agents(&self) -> Vec<AgentRuntimeSnapshot> {
-        self.ordered_runtimes()
+        self.all_runtimes()
             .into_iter()
             .map(|runtime| self.with_derived_status(runtime.snapshot()))
             .collect()

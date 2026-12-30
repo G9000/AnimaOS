@@ -37,6 +37,179 @@ fn editable(run: &RunRecord) -> bool {
 }
 
 impl AgentRunCoordinator {
+    fn validate_queue_session(
+        &self,
+        state: &crate::state::DaemonState,
+        agent_id: &str,
+        session_id: &str,
+    ) -> Result<(), ApiError> {
+        let runtime = state.agents.get(agent_id).ok_or_else(ApiError::not_found)?;
+        let session = state
+            .sessions
+            .get(agent_id, session_id)
+            .ok_or_else(ApiError::not_found)?;
+        if self.is_being_deleted(agent_id)
+            || state.is_agent_paused(agent_id)
+            || is_helper_config(runtime.config())
+            || session.kind != SessionKind::Chat
+            || !matches!(session.origin, SessionOrigin::Web | SessionOrigin::Api)
+            || session.archived
+            || session.parent_agent_id.is_some()
+            || session.parent_run_id.is_some()
+            || super::main_chat_clear::clear_pending(state, agent_id, session_id)
+        {
+            return Err(ApiError::conflict(QUEUE_EDIT_REFUSED));
+        }
+        Ok(())
+    }
+
+    /// The queued run ID is the operation identity. Retrying a move only reads
+    /// the same receipt, even if the original HTTP response was lost.
+    pub(crate) async fn steer_queued_run(
+        &self,
+        agent_id: String,
+        session_id: String,
+        run_id: String,
+        target_id: String,
+    ) -> Result<RunRecord, ApiError> {
+        let coordinator = self.clone();
+        tokio::spawn(async move {
+            coordinator
+                .steer_queued_run_owned(&agent_id, &session_id, &run_id, &target_id)
+                .await
+        })
+        .await
+        .map_err(|_| ApiError::service_unavailable("Queue steering worker stopped"))?
+    }
+
+    async fn steer_queued_run_owned(
+        &self,
+        agent_id: &str,
+        session_id: &str,
+        run_id: &str,
+        target_id: &str,
+    ) -> Result<RunRecord, ApiError> {
+        let _transaction = self.control_plane_transaction().await;
+        let key = (agent_id.to_owned(), session_id.to_owned());
+        let (original, receipt, steer, persist) = {
+            let mut state = self.state.write().await;
+            self.validate_queue_session(&state, agent_id, session_id)?;
+            let source = state
+                .runs
+                .get(run_id)
+                .filter(|run| run.agent_id == agent_id && run.session_id == session_id)
+                .cloned()
+                .ok_or_else(ApiError::not_found)?;
+            if source.status != RunStatus::Queued {
+                return Ok(state.with_live_tools(source));
+            }
+            if self.accepted_runs.is_closing() || self.accepted_runs.is_draining() {
+                return Err(super::shutdown::draining());
+            }
+            let input = source.effective_input();
+            if !editable(&source)
+                || source.plan
+                || source.outcome.is_some()
+                || input.skill.is_some()
+                || input.text.trim().is_empty()
+                || !input.attachment_ids.is_empty()
+            {
+                return Err(ApiError::conflict("This message needs its own turn"));
+            }
+            // The drainer claims the entry under this same transaction. A
+            // claimed turn can still look queued while waiting for a slot.
+            let spoken = {
+                let queues = self
+                    .session_queues
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                let Some(entry) = queues
+                    .get(&key)
+                    .and_then(|queue| queue.iter().find(|entry| entry.run_id == run_id))
+                else {
+                    return Ok(source);
+                };
+                if entry.start.reserved_ticket.is_some() {
+                    return Err(ApiError::conflict(QUEUE_EDIT_REFUSED));
+                }
+                entry.start.spoken
+            };
+            crate::runs::turn::current(&state, &source)
+                .map_err(|_| ApiError::conflict(QUEUE_EDIT_REFUSED))?;
+            crate::projects::validate_queued_witness(&state, &source)
+                .map_err(|error| ApiError::conflict(error.to_string()))?;
+            let target = super::queue::joinable_run(&state, agent_id, session_id)?
+                .filter(|run| run.id == target_id && !run.has_read_only_input())
+                .ok_or_else(|| {
+                    ApiError::conflict(
+                        "That reply can no longer take this message. It is still queued.",
+                    )
+                })?;
+            crate::projects::validate_active_lease(&state, target)
+                .map_err(|error| ApiError::conflict(error.to_string()))?;
+            let steer = crate::runs::RunSteer {
+                spoken,
+                idempotency_key: source
+                    .idempotency_key
+                    .clone()
+                    .ok_or_else(|| ApiError::conflict(QUEUE_EDIT_REFUSED))?,
+                text: input.text.clone(),
+                attachment_ids: Vec::new(),
+                skill: None,
+                archived_selection: None,
+                accepted_at_ms: self.acceptance_clock.next(),
+            };
+            let mut receipt = source.clone();
+            receipt.steered_into = Some(target_id.into());
+            receipt.finish(RunStatus::Cancelled, None, steer.accepted_at_ms);
+            state.runs.insert(receipt.clone());
+            state
+                .runs
+                .get_mut(target_id)
+                .expect("live target checked")
+                .pending_steers
+                .push(steer.clone());
+            (
+                source,
+                receipt,
+                steer,
+                state.control_plane_persist_request(),
+            )
+        };
+        if let Err(error) = persist.save().await {
+            let mut state = self.state.write().await;
+            state.runs.insert(original);
+            if let Some(target) = state.runs.get_mut(target_id) {
+                target
+                    .pending_steers
+                    .retain(|item| item.idempotency_key != steer.idempotency_key);
+            }
+            return Err(ApiError::service_unavailable(error.to_string()));
+        }
+        if let Some(queue) = self
+            .session_queues
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_mut(&key)
+        {
+            queue.retain(|item| item.run_id != run_id);
+        }
+        let state = self.state.read().await;
+        state.live.runs().remove(run_id);
+        // If the inbox closed during the save, hand_on_steers will find the
+        // same durable input and put it back in the queue exactly once.
+        if let Some(control) = state.live.runs().control(target_id) {
+            let _ = control
+                .steering
+                .push(super::queue::steer_content(&steer, &[]));
+        }
+        let parent = state.live_parent_agent(agent_id, session_id);
+        state
+            .live
+            .publish(run_status_event(&receipt), parent.as_deref());
+        Ok(receipt)
+    }
+
     pub(crate) async fn update_queued_run(
         &self,
         agent_id: &str,
@@ -83,22 +256,7 @@ impl AgentRunCoordinator {
         let key = (agent_id.to_owned(), session_id.to_owned());
         let (before, changed, previous_attempt, persist) = {
             let mut state = self.state.write().await;
-            let runtime = state.agents.get(agent_id).ok_or_else(ApiError::not_found)?;
-            let session = state
-                .sessions
-                .get(agent_id, session_id)
-                .ok_or_else(ApiError::not_found)?;
-            if self.is_being_deleted(agent_id)
-                || is_helper_config(runtime.config())
-                || session.kind != SessionKind::Chat
-                || !matches!(session.origin, SessionOrigin::Web | SessionOrigin::Api)
-                || session.archived
-                || session.parent_agent_id.is_some()
-                || session.parent_run_id.is_some()
-                || super::main_chat_clear::clear_pending(&state, agent_id, session_id)
-            {
-                return Err(ApiError::conflict(QUEUE_EDIT_REFUSED));
-            }
+            self.validate_queue_session(&state, agent_id, session_id)?;
             let original = state
                 .runs
                 .get(run_id)
@@ -546,6 +704,106 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn queued_steer_preserves_the_edited_input_and_rolls_back_both_sides_on_save_failure() {
+        let gate = Gate::new();
+        let model = ScriptedModel::gated(vec![], gate.clone());
+        let (coordinator, agent) = coordinator_with(model.clone()).await;
+        add_chat(&coordinator, &agent, SESSION).await;
+        let active = accept_web(&coordinator, &agent, SESSION, "active").await;
+        gate.entered().await;
+        let id = accept_web(&coordinator, &agent, SESSION, "original").await;
+        coordinator
+            .update_queued_run(
+                &agent,
+                SESSION,
+                &id,
+                QueuedRunPatch {
+                    text: Some("edited".into()),
+                    before_run_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        let move_it = || {
+            coordinator.steer_queued_run(agent.clone(), SESSION.into(), id.clone(), active.clone())
+        };
+        let failure = coordinator
+            .state
+            .write()
+            .await
+            .install_test_control_plane_save_gate(true);
+        failure.release.add_permits(1);
+        assert!(move_it().await.is_err());
+        {
+            let state = coordinator.state.read().await;
+            assert_eq!(state.runs.get(&id).unwrap().status, RunStatus::Queued);
+            assert!(state.runs.get(&active).unwrap().pending_steers.is_empty());
+        }
+        assert_eq!(coordinator.queued_entries(&agent, SESSION).len(), 1);
+        // Lose the HTTP waiter mid-save. The coordinator still owns the
+        // transaction, and the next click must read the one committed move.
+        let save = coordinator
+            .state
+            .write()
+            .await
+            .install_test_control_plane_save_gate(false);
+        let disconnected = {
+            let coordinator = coordinator.clone();
+            let (agent, id, active) = (agent.clone(), id.clone(), active.clone());
+            tokio::spawn(async move {
+                coordinator
+                    .steer_queued_run(agent, SESSION.into(), id, active)
+                    .await
+            })
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), save.entered.acquire())
+            .await
+            .unwrap()
+            .unwrap()
+            .forget();
+        disconnected.abort();
+        assert!(disconnected.await.unwrap_err().is_cancelled());
+        save.release.add_permits(1);
+        assert_eq!(
+            move_it().await.unwrap().steered_into.as_ref(),
+            Some(&active)
+        );
+        assert!(coordinator.queued_entries(&agent, SESSION).is_empty());
+        {
+            let state = coordinator.state.read().await;
+            let pending = &state.runs.get(&active).unwrap().pending_steers;
+            assert_eq!(pending.len(), 1);
+            assert_eq!(pending[0].text, "edited");
+            assert_eq!(pending[0].idempotency_key, "original");
+        }
+        // A final model answer cannot consume the move. It must run once from
+        // the saved input, even after a late transfer retry.
+        gate.release();
+        gate.entered().await;
+        assert_eq!(
+            move_it().await.unwrap().steered_into.as_ref(),
+            Some(&active)
+        );
+        gate.release();
+        let handed_on = coordinator
+            .state
+            .read()
+            .await
+            .runs
+            .find_by_idempotency_key(&agent, "original", 0)
+            .unwrap()
+            .id
+            .clone();
+        assert_ne!(handed_on, id);
+        wait_for(&coordinator, &handed_on, RunStatus::Completed).await;
+        assert_eq!(model.requests().len(), 2);
+        assert_eq!(
+            model.requests()[1].messages.last().unwrap().content.text,
+            "edited"
+        );
+    }
+
+    #[tokio::test]
     async fn queue_controls_refuses_a_popped_run_even_before_its_running_save() {
         let gate = Gate::new();
         let model = ScriptedModel::gated(vec![], gate.clone());
@@ -574,6 +832,12 @@ mod tests {
             coordinator.state.read().await.runs.get(&id).unwrap().status,
             RunStatus::Queued
         );
+        let unchanged = coordinator
+            .steer_queued_run(agent.clone(), SESSION.into(), id.clone(), "another".into())
+            .await
+            .unwrap();
+        assert_eq!(unchanged.status, RunStatus::Queued);
+        assert!(unchanged.steered_into.is_none());
         assert!(coordinator
             .update_queued_run(
                 &agent,
@@ -876,7 +1140,24 @@ mod tests {
                 ),
             ));
         let first = accept_web(&coordinator, &agent, SESSION, "first").await;
-        let second = accept_web(&coordinator, &agent, SESSION, "second").await;
+        let mut input = accept(&agent, SESSION, "second");
+        input.plan = true;
+        let AcceptedRun::Created(queued) = coordinator
+            .accept_run(
+                input,
+                coordinator.web_start(
+                    agent.clone(),
+                    SESSION.into(),
+                    "second".into(),
+                    "second".into(),
+                ),
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("new plan")
+        };
+        let second = queued.id;
         coordinator
             .update_queued_run(
                 &agent,
@@ -919,10 +1200,18 @@ mod tests {
                 state.runs.get(&second_child).unwrap().input.text,
                 "revised second"
             );
+            assert!(state.runs.get(&second_child).unwrap().plan);
+            assert!(!state.runs.get(&first_child).unwrap().plan);
             (first_child, second_child)
         };
         drop(room);
         wait_for(&coordinator, &first_child, RunStatus::Completed).await;
+        assert!(model.requests()[0]
+            .system
+            .contains("The owner chose Plan mode"));
+        assert!(!model.requests()[1]
+            .system
+            .contains("The owner chose Plan mode"));
         assert_eq!(
             coordinator
                 .state

@@ -55,6 +55,7 @@ struct FakeGoogleTransport {
     exchanges: std::sync::atomic::AtomicUsize,
     tokens: Mutex<Option<Result<GoogleOAuthTokens, GoogleTransportError>>>,
     refreshed: Mutex<Option<Result<GoogleOAuthTokens, GoogleTransportError>>>,
+    cancel_on_refresh: Mutex<Option<anima_core::CancelSignal>>,
     events: Mutex<Vec<GoogleCalendarEvent>>,
     created: Mutex<Vec<CalendarEventDraft>>,
     updated: Mutex<Vec<CalendarEventDraft>>,
@@ -78,6 +79,7 @@ impl FakeGoogleTransport {
                 now_ms() + 3_600_000,
             )))),
             refreshed: Mutex::new(None),
+            cancel_on_refresh: Mutex::new(None),
             events: Mutex::new(Vec::new()),
             created: Mutex::new(Vec::new()),
             updated: Mutex::new(Vec::new()),
@@ -120,6 +122,9 @@ impl GoogleCalendarTransport for FakeGoogleTransport {
         _config: &GoogleOAuthConfig,
         _refresh_token: &str,
     ) -> Result<GoogleOAuthTokens, GoogleTransportError> {
+        if let Some(cancel) = self.cancel_on_refresh.lock().unwrap().take() {
+            cancel.cancel();
+        }
         self.refreshed
             .lock()
             .unwrap()
@@ -1080,6 +1085,200 @@ async fn submit_write_validates_and_never_calls_google() {
         .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, invalid)
         .await;
     assert_eq!(result.unwrap_err(), CalendarError::InvalidDraft);
+}
+
+async fn unrestricted_run(fixture: &Fixture) -> crate::runs::RunLink {
+    use crate::permissions::PermissionMode;
+    let agent = &fixture.agent_id;
+    let run = crate::agent_runs::test_support::ledger_run(
+        &fixture.manager.agent_runs,
+        agent,
+        "chat:calendar",
+    )
+    .await;
+    let mut state = fixture.state.write().await;
+    state.live.runs().register(&run.run_id);
+    let mut config = state.agents[agent].config().clone();
+    PermissionMode::Unrestricted.store(&mut config);
+    state.restore_agent_config(agent, config);
+    PermissionMode::Unrestricted.apply(&mut state, agent, None, false);
+    run
+}
+
+async fn run_write(
+    fixture: &Fixture,
+    run: &crate::runs::RunLink,
+    operation: CalendarWriteOperation,
+) -> CalendarPendingWriteRecord {
+    let mut event = draft();
+    if operation != CalendarWriteOperation::Create {
+        event.event_id = Some("existing-event".into());
+    }
+    fixture
+        .manager
+        .submit_write_for_run(&fixture.agent_id, operation, event, Some(run))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn unrestricted_calendar_checks_the_original_operation_and_creation_grant() {
+    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
+    let connector = connect(&fixture).await;
+    let run = unrestricted_run(&fixture).await;
+    let manager = &fixture.manager;
+    let create = run_write(&fixture, &run, CalendarWriteOperation::Create).await;
+    let update = run_write(&fixture, &run, CalendarWriteOperation::Update).await;
+    let delete = run_write(&fixture, &run, CalendarWriteOperation::Delete).await;
+    let restored: CalendarPendingWriteRecord =
+        serde_json::from_value(serde_json::to_value(&create).unwrap()).unwrap();
+    assert!(restored.origin.is_none());
+    let other = crate::agent_runs::test_support::ledger_run(
+        &manager.agent_runs,
+        &fixture.agent_id,
+        "chat:other",
+    )
+    .await;
+    fixture
+        .state
+        .read()
+        .await
+        .live
+        .runs()
+        .register(&other.run_id);
+    let owner = manager
+        .submit_write(&fixture.agent_id, CalendarWriteOperation::Create, draft())
+        .await
+        .unwrap();
+    assert!(manager.apply_unrestricted(&run, &owner.id).await.is_err());
+    assert!(manager
+        .apply_unrestricted(&other, &create.id)
+        .await
+        .is_err());
+    let deleting = manager.agent_runs.begin_agent_deletion(&fixture.agent_id);
+    assert!(manager.apply_unrestricted(&run, &create.id).await.is_err());
+    drop(deleting);
+    {
+        let mut state = fixture.state.write().await;
+        let mut config = state.agents[&fixture.agent_id].config().clone();
+        config
+            .tools
+            .as_mut()
+            .unwrap()
+            .retain(|tool| tool.name != "calendar_delete_event");
+        state.restore_agent_config(&fixture.agent_id, config);
+    }
+    assert_eq!(
+        manager
+            .apply_unrestricted(&run, &delete.id)
+            .await
+            .unwrap_err(),
+        CalendarError::Conflict
+    );
+    assert!(fixture.transport.deleted.lock().unwrap().is_empty());
+    assert_eq!(
+        manager
+            .apply_unrestricted(&run, &create.id)
+            .await
+            .unwrap()
+            .state,
+        CalendarWriteState::Applied
+    );
+    assert_eq!(
+        manager
+            .apply_unrestricted(&run, &update.id)
+            .await
+            .unwrap()
+            .state,
+        CalendarWriteState::Applied
+    );
+    assert_eq!(
+        manager
+            .approve_write(&fixture.agent_id, &connector.id, &create.id)
+            .await
+            .unwrap_err(),
+        CalendarError::WriteNotPending
+    );
+    assert_eq!(fixture.transport.created.lock().unwrap().len(), 1);
+    assert_eq!(fixture.transport.updated.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn unrestricted_calendar_never_retries_an_unconfirmed_delete() {
+    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
+    let connector = connect(&fixture).await;
+    let run = unrestricted_run(&fixture).await;
+    let write = run_write(&fixture, &run, CalendarWriteOperation::Delete).await;
+    *fixture.transport.apply_error.lock().unwrap() = Some(GoogleTransportError::Unavailable);
+    let failed = fixture
+        .manager
+        .apply_unrestricted(&run, &write.id)
+        .await
+        .unwrap();
+    assert_eq!(failed.state, CalendarWriteState::Failed);
+    assert_eq!(failed.error.as_deref(), Some(super::UNCONFIRMED));
+    assert_eq!(
+        fixture
+            .manager
+            .apply_unrestricted(&run, &write.id)
+            .await
+            .unwrap_err(),
+        CalendarError::WriteNotPending
+    );
+    assert_eq!(
+        fixture
+            .manager
+            .approve_write(&fixture.agent_id, &connector.id, &write.id)
+            .await
+            .unwrap_err(),
+        CalendarError::WriteNotPending
+    );
+    assert!(fixture.transport.deleted.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn unrestricted_calendar_rechecks_a_claim_after_token_refresh() {
+    let fixture = fixture(Some(GoogleOAuthConfig::for_tests())).await;
+    let connector = connect(&fixture).await;
+    let run = unrestricted_run(&fixture).await;
+    let write = run_write(&fixture, &run, CalendarWriteOperation::Create).await;
+    fixture
+        .credentials
+        .put(
+            &connector.id,
+            GoogleOAuthTokens::new(
+                "expired".to_string().into(),
+                "old-refresh".to_string().into(),
+                0,
+            ),
+        )
+        .await
+        .unwrap();
+    *fixture.transport.refreshed.lock().unwrap() = Some(Ok(GoogleOAuthTokens::new(
+        "fresh".to_string().into(),
+        "refresh".to_string().into(),
+        now_ms() + 3_600_000,
+    )));
+    let cancel = fixture
+        .state
+        .read()
+        .await
+        .live
+        .runs()
+        .control(&run.run_id)
+        .unwrap()
+        .cancel;
+    *fixture.transport.cancel_on_refresh.lock().unwrap() = Some(cancel);
+    assert_eq!(
+        fixture
+            .manager
+            .apply_unrestricted(&run, &write.id)
+            .await
+            .unwrap_err(),
+        CalendarError::Conflict
+    );
+    assert!(fixture.transport.created.lock().unwrap().is_empty());
+    assert!(fixture.state.read().await.calendar_writes[&write.id].awaits_owner());
 }
 
 #[tokio::test]

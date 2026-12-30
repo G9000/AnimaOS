@@ -653,6 +653,20 @@ export class SessionsClient {
     );
   }
 
+  /** Moves an existing queued message once. A run without steeredInto has already left the queue. */
+  async steerQueuedRun(
+    agentId: string,
+    sessionId: string,
+    runId: string,
+    targetRunId: string,
+  ): Promise<Run> {
+    const response = await this.client.requestJson<{ run: Run }>(
+      `${sessionPath(agentId, sessionId)}/queue/${encodeURIComponent(runId)}/steer`,
+      { method: 'POST', body: { targetRunId } },
+    );
+    return response.run;
+  }
+
   /** Mutates only a waiting, ordinary owner prompt; the daemon rejects races. */
   async updateQueuedRun(
     agentId: string,
