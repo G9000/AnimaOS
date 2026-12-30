@@ -7,7 +7,7 @@ Recall is built from several candidate sources (see [Recall Fusion](/architectur
 
 ## Keyword Search
 
-`MemoryManager::search(query, MemorySearchOptions)` runs the BM25 index and returns `MemorySearchResult`s (a memory plus its BM25 `score`). Filters in `MemorySearchOptions` are exact matches on `agent_id`, `agent_name`, `memory_type`, `scope`, `room_id`, `world_id` and `session_id`, plus `min_importance` and `limit` (default 10). Filtering happens before the top-k cut, so an ineligible memory never consumes a result slot. `search_filtered` adds a host `visible` predicate. `get_recent` returns newest first (default limit 20) with the same context filters.
+`MemoryManager::search(query, MemorySearchOptions)` runs the BM25 index and returns `MemorySearchResult`s (a memory plus its BM25 `score`). Filters in `MemorySearchOptions` are exact matches on `agent_id`, `agent_name`, `memory_type`, `scope`, `room_id`, `world_id` and `session_id`, plus `min_importance` and `limit` (default 10). Filtering happens before the top-k cut, so an ineligible memory never consumes a result slot. `search_filtered` adds a host `visible` predicate. `get_recent` returns newest first (default limit 20) with the same context filters and skips retired preferences. `get_recent_with_history` includes them for export and persistence.
 
 ### What is indexed
 
@@ -32,13 +32,19 @@ Defaults: `k1 = 1.5`, `b = 0.75` (`BM25::new(k1, b)` takes others). The index ke
 
 Raw search preserves stop words and literal forms. The daemon reads `ANIMAOS_RS_MEMORY_TEXT_ANALYZER`. The values `multilingual`, `unicode`, `default` and an empty value select this profile. Unknown values trigger a warning and fall back. Dictionary segmentation for Thai, continuous Arabic script and Indic grapheme boundaries remain limitations.
 
-### Chat retrieval
+### Chat Word Scores
 
-`recall_for_chat` uses the agent and room from the current message. It filters by that scope and the host visibility predicate before selecting hits. It excludes world and session data, other rooms and archived consolidation sources. The normal owner APIs still expose explicit scope filters.
+Chat ranking uses `BM25::chat_scores` over note content. It has no stop words, stemmer or other per-language data:
 
-For multiword queries the lexical channel drops common English question words, deduplicates terms and weights a small set of English suffix variants at 0.65. The vector channel receives the original trimmed query. Single-keyword lookups preserve literal matching.
+- **Rarity.** A word counts by how few of the visible notes contain it. Grammar appears in many notes and fades. A name stands out.
+- **Length.** Languages shorten the words they use most (Zipf's law of abbreviation). A word under six characters counts in proportion to its length, which helps while an agent has only a few notes. Numbers and scripts written without spaces are exempt.
+- **Word forms.** Two words that share a long beginning (at least four characters and two thirds of the longer word) count as forms of one word. A related form has weight 0.65 and shares the rarity of its family.
+- **Coverage.** The score is multiplied by the square root of the share of the question that a note covers.
+- **Strength.** Scores are relative to the best note. All of them shrink when even the best note shares little of the question, so one incidental word cannot outweigh a match in meaning.
 
-Automatic context uses up to 32 distinct terms from the first 512 characters. It keeps short terms and matches adjacent CJK characters within long runs. Both chat paths ignore a single common term in a multiword query when it appears in at least eight visible records and at least two thirds of the eligible corpus. This limits matches based on a frequently repeated name. The filter stays off if several terms are that frequent.
+Scripts without spaces are compared by adjacent pairs of characters. A single word that matches no content falls back to the raw index and can find a tag.
+
+Word matching cannot link a category to its members, a paraphrase or another language. The vector index does that. Languages that change the start of a word, and Thai, which the analyzer does not split, depend on it more.
 
 ## Query Expansion
 

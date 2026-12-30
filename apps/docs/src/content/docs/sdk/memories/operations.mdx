@@ -55,7 +55,13 @@ const outcome = await client.memories.addEvaluated({
 console.log(outcome.evaluation.decision, outcome.memory?.id);
 ```
 
-The outcome holds the `evaluation` and the stored `memory`, which is `null` unless the decision was `store`; duplicate or low-value candidates add no new record.
+A changed preference is stored as a new record. To correct the old one, update or delete it.
+
+Use `outcome.evaluation.decision` to distinguish a new record from a repeat.
+A `store` returns the new memory. A `merge` returns the existing memory only
+when its importance increased. Its ID, text, tags and original timestamp stay
+the same. An unchanged repeat or an `ignore` returns `null` for `memory`.
+The preview from `evaluate()` never changes the record.
 
 ## Evidence Trace
 
@@ -81,7 +87,7 @@ const report = await client.memories.applyRetention({
 console.log(report.decayedMemories.length, report.removedMemoryIds.length);
 ```
 
-All four fields are optional.
+All fields are optional. The default applies the requested age and decay limits uniformly. Core entries are always protected.
 
 | Field | Description |
 |-------|-------------|
@@ -89,6 +95,9 @@ All four fields are optional.
 | `minImportance` | Remove memories below this importance |
 | `maxMemories` | Keep at most this many |
 | `decayHalfLifeMillis` | Half-life for importance decay |
+| `protectImportantFacts` | Set to `true` to extend the age limit and half-life of high-priority facts. Defaults to `false`. |
+
+With `protectImportantFacts`, a fact with importance of at least 0.8 gets twice the usual lifetime. A fact at 0.9 or above gets four times the usual lifetime. The importance at the start of this pass determines the multiplier. The minimum importance and maximum count still apply after decay.
 
 The report has `decayedMemories` (`memoryId`, `previousImportance`, `newImportance`), `removedMemoryIds` and `removedRelationshipIds`.
 

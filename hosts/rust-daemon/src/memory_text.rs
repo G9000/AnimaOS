@@ -44,6 +44,16 @@ pub(crate) fn clean_tags(tags: Vec<String>) -> Result<Vec<String>, &'static str>
     Ok(cleaned)
 }
 
+/// When a note was saved. The model needs it to tell a current note from an
+/// older one that says otherwise.
+pub(crate) fn saved_at(at_ms: u64) -> String {
+    i64::try_from(at_ms)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map(|at| at.format("%Y-%m-%dT%H:%MZ").to_string())
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

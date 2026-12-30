@@ -307,6 +307,7 @@ pub(crate) struct MemoryRetentionRequest {
     pub(crate) min_importance: Option<f64>,
     pub(crate) max_memories: Option<usize>,
     pub(crate) decay_half_life_millis: Option<u64>,
+    pub(crate) protect_important_facts: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, IntoParams, ToSchema, Default)]

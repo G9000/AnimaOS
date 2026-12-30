@@ -1,7 +1,7 @@
 //! Conversation reviews: every `CONVERSATION_EVERY` owner messages the recent
 //! conversation is reviewed, and the review may propose core-memory edits.
-//! Free mode applies them at once (each with Undo); Strict mode applies one
-//! when the owner accepts it. Every edit goes through `core_memory::apply_edit`
+//! Free mode applies supported edits with Undo. Inferred corrections and
+//! all Strict edits await owner acceptance. Every edit uses `core_memory::apply_edit`
 //! with the scanner refusing, as the agent's own `core_memory` tool does.
 
 use anima_core::{AgentConfig, Message, MessageRole};
@@ -59,6 +59,31 @@ pub(crate) fn counts_as_owner_turn(
         && reply.is_some_and(|text| {
             !text.trim().is_empty() && !crate::schedules::is_silent_checkin_reply(text)
         })
+}
+
+/// Withhold exactly the previous owner input still awaiting review. Do not
+/// guess an earlier target if the preceding input is unavailable or ineligible.
+pub(crate) fn withdraw_previous(
+    state: &mut crate::state::DaemonState,
+    run: &RunRecord,
+    owner: &Message,
+) -> Option<TurnChange> {
+    if !super::capture::withdraws_previous(&owner.content.text) {
+        return None;
+    }
+    let messages = state.agents.get(&run.agent_id)?.messages();
+    let current = messages.iter().rposition(|m| m.id == owner.id)?;
+    let previous = messages[..current]
+        .iter()
+        .rfind(|m| m.room_id == run.session_id && m.role == MessageRole::User)?;
+    let metadata = previous.content.metadata.as_ref()?;
+    if metadata.get(anima_core::STEER_METADATA_KEY) == Some(&anima_core::DataValue::Bool(true)) {
+        return None;
+    }
+    let anima_core::DataValue::String(id) = metadata.get(anima_core::RUN_ID_METADATA_KEY)? else {
+        return None;
+    };
+    state.learning.withdraw_pending_turn(&run.agent_id, id)
 }
 
 /// Whether a Telegram or Discord run provably came from a chat that holds the
@@ -156,11 +181,32 @@ async fn apply(
     stores: &CoreStores,
     agent: CoreAgent<'_>,
     proposal: &CoreProposal,
+    brief: &serde_json::Value,
 ) -> Result<Applied, Result<String, ()>> {
     let block = proposal.block.block();
+    if let Some(old) = proposal.old_text.as_deref() {
+        if !super::capture::core_lines(brief, proposal.block).any(|entry| entry == old) {
+            return Err(Ok(format!(
+                "No entry in {} contains old_text.",
+                block.label()
+            )));
+        }
+    }
     let edit = core_edit(proposal);
     let outcome = commit(stores, agent.id, |manager| {
         let outcome = core_memory::apply_edit(manager, agent, block, edit, ScanMode::Refuse)?;
+        if let CoreChange::Replaced { previous, .. } | CoreChange::Removed(previous) =
+            &outcome.change
+        {
+            let selected = proposal.old_text.as_deref().unwrap_or_default();
+            if !previous
+                .content
+                .split_whitespace()
+                .eq(selected.split_whitespace())
+            {
+                return Err(CHANGED_AFTER_REVIEW.into());
+            }
+        }
         let reindex = reindex_for(&outcome.change);
         Ok((outcome, reindex))
     })
@@ -243,13 +289,16 @@ fn undo_edit(
 ) -> Result<((), Reindex), String> {
     match edit.action {
         CoreProposalAction::Add => {
-            let Some(current) = manager
-                .get(memory_id)
-                .filter(|memory| core_memory::is_core_entry(memory))
-            else {
+            let Some(current) = manager.get_ref(memory_id) else {
                 return Ok(((), Reindex::Unchanged));
             };
-            if Some(current.content.as_str()) != edit.text.as_deref() {
+            if !core_memory::eligible_entry(current, agent.id)
+                || current
+                    .tags
+                    .as_deref()
+                    .is_none_or(|tags| tags != [edit.block.block().tag()])
+                || Some(current.content.as_str()) != edit.text.as_deref()
+            {
                 return Err(CHANGED_AFTER_REVIEW.into());
             }
             manager.delete_memory(memory_id);
@@ -319,12 +368,12 @@ impl LearningService {
         }
     }
 
-    /// Free mode: a conversation review's core edits are applied at once, in
+    /// Free mode applies the unambiguous edits from a conversation review in
     /// order, each recorded on its proposal (applied, with what Undo needs, or
     /// failed, with the rule's reason).
     pub(super) async fn keep_core_edits(&self, review_id: &str) {
         let _transaction = self.transactions.lock().await;
-        let (agent_id, agent_name, edits, stores) = {
+        let (agent_id, agent_name, edits, stores, brief) = {
             let guard = self.state.read().await;
             let Some(review) = guard
                 .learning
@@ -340,17 +389,24 @@ impl LearningService {
             let Some(runtime) = guard.agents.get(&review.agent_id) else {
                 return;
             };
+            let brief = serde_json::from_str(&review.evidence_brief).unwrap_or_default();
             let edits: Vec<(String, CoreProposal)> = review
                 .proposals
                 .iter()
                 .filter(|p| p.decision == LearningDecision::Pending)
-                .filter_map(|p| Some((p.id.clone(), p.core_edit.clone()?)))
+                .filter_map(|p| {
+                    Some((
+                        p.id.clone(),
+                        super::capture::automatic_edit(&brief, p)?.clone(),
+                    ))
+                })
                 .collect();
             (
                 review.agent_id.clone(),
                 runtime.config().name.clone(),
                 edits,
                 stores(&guard),
+                brief,
             )
         };
         if edits.is_empty() {
@@ -362,7 +418,7 @@ impl LearningService {
         };
         let mut results = Vec::new();
         for (proposal_id, edit) in edits {
-            match apply(&stores, agent, &edit).await {
+            match apply(&stores, agent, &edit, &brief).await {
                 Ok(applied) => results.push((proposal_id, Ok(applied))),
                 Err(Ok(reason)) => results.push((proposal_id, Err(reason))),
                 // An unsaved edit stays pending for the owner.
@@ -399,16 +455,22 @@ impl LearningService {
         proposal_id: &str,
         edit: CoreProposal,
     ) -> Result<LearningReviewRecord, ApiError> {
-        let (agent_name, stores) = {
+        let (agent_name, stores, brief) = {
             let guard = self.state.read().await;
             let runtime = guard.agents.get(agent_id).ok_or_else(ApiError::not_found)?;
-            (runtime.config().name.clone(), stores(&guard))
+            let review = guard
+                .learning
+                .reviews
+                .get(review_id)
+                .ok_or_else(ApiError::not_found)?;
+            let brief = serde_json::from_str(&review.evidence_brief).unwrap_or_default();
+            (runtime.config().name.clone(), stores(&guard), brief)
         };
         let agent = CoreAgent {
             id: agent_id,
             name: &agent_name,
         };
-        let result = match apply(&stores, agent, &edit).await {
+        let result = match apply(&stores, agent, &edit, &brief).await {
             Ok(applied) => Ok(applied),
             Err(Ok(reason)) => Err(reason),
             Err(Err(())) => return Err(super::service::unavailable()),

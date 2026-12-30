@@ -30,7 +30,7 @@
       "probe": { "kind": "recall", "k": 5, "query": "What should I know before Maya's next book club meeting?", "relevant": ["book_club", "current_book", "book_reco"], "require_all": true } },
     { "id": "ms-10", "known_gap": "A search for trips finds road trip but cannot link every event to travel without additional evidence", "polarity": "positive", "description": "Trips this year: Lisbon race, Madeira wedding, Andalusia road trip",
       "probe": { "kind": "recall", "k": 5, "query": "Which trips does Maya have coming up this year?", "relevant": ["half_marathon", "sister_wedding", "road_trip"], "require_all": true } },
-    { "id": "ms-11", "polarity": "positive", "description": "Everything the assistant has suggested",
+    { "id": "ms-11", "known_gap": "Words only: 'suggestions' does not match 'recommended' or 'advised'; needs embeddings (live tier)", "polarity": "positive", "description": "Everything the assistant has suggested",
       "probe": { "kind": "recall", "k": 5, "query": "Which suggestions has Juniper made to Maya so far?", "relevant": ["plan_suggested", "book_reco", "sleep_tip"], "require_all": true } },
     { "id": "ms-12", "known_gap": "Lexical-only: 'dietary restrictions' shares no word with the vegetarian memory; only the allergy is found", "polarity": "positive", "description": "Food constraints: diet and allergy",
       "probe": { "kind": "recall", "k": 5, "query": "Does Maya have any dietary restrictions or allergies?", "relevant": ["vegetarian", "allergy"], "require_all": true } },

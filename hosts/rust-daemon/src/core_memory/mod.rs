@@ -426,7 +426,7 @@ pub(crate) fn apply_edit(
     let (change, warnings) = match edit {
         CoreEdit::Add { text } => {
             let (text, warnings) = checked_text(&text, scan)?;
-            if let Some(existing) = entries.iter().find(|memory| memory.content == text) {
+            if let Some(existing) = entries.iter().find(|memory| memory.same_statement(&text)) {
                 let change = CoreChange::AlreadyPresent(existing.clone());
                 return Ok(CoreOutcome {
                     block,
@@ -563,11 +563,11 @@ pub(crate) fn tool_description() -> String {
     format!(
         "Edit your core memory: two short blocks shown at the top of every conversation. \
          Block user (About you) is the owner's profile; block notes (Agent notes) is what you have learned about your work, your environment and yourself. \
-         Use it when the owner says \"remember ...\", corrects you, or states a lasting preference. \
+         Use it for confirmed context that belongs in every chat, such as a lasting preference the owner asks you to remember. When the owner corrects an entry, replace it and preserve any qualifications. \
          add appends an entry; replace swaps the one entry containing old_text for text; remove deletes the one entry containing old_text. \
          old_text is a short unique part of one entry. Keep each entry a short standalone statement of at most {} characters. \
          About you holds {} characters and Agent notes {}; when a block is full, replace or remove an entry first. \
-         Put detailed or one-off facts in memory_add instead. Edits reach your context on the next run; the result shows the block now.",
+         Use memory_add for durable details needed only on a topic. Skip guesses, private turns and credentials. Edits reach your context on the next run and the result shows the block now.",
         grouped(ENTRY_LIMIT),
         grouped(USER_BUDGET),
         grouped(NOTES_BUDGET)

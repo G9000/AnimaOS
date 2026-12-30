@@ -5,7 +5,8 @@ use anima_core::{
     AgentState, Content, DataValue, Message, TaskResult, ToolCall, MAX_CAPABILITY_ID_BYTES,
 };
 use anima_memory::{
-    Memory, MemoryConsolidationSource, MemoryPatch, MemoryRecallOptions, MemoryType, NewMemory,
+    Memory, MemoryConsolidationSource, MemoryEvaluationDecision, MemoryPatch, MemoryRecallOptions,
+    MemoryType, NewMemory,
 };
 use futures::future::BoxFuture;
 use tracing::warn;
@@ -26,6 +27,17 @@ use super::ToolExecutionContext;
 const NATIVE_RESULT_LIMIT: usize = 16;
 const NATIVE_RESULT_BYTES: usize = 32 * 1024;
 
+fn check_memory_write(message: &Message, content: &str) -> Result<(), String> {
+    if crate::learning::withhold_memory(&message.content.text)
+        || crate::learning::contains_credentials(content)
+    {
+        return Err(
+            "Memory not saved. Respect private turns and keep credentials out of memory.".into(),
+        );
+    }
+    refuse_flagged(content)
+}
+
 fn visible_memory(memory: &Memory) -> bool {
     !has_hidden_text(&memory.id)
         && !has_hidden_text(&memory.content)
@@ -33,6 +45,16 @@ fn visible_memory(memory: &Memory) -> bool {
             .tags
             .as_ref()
             .is_some_and(|tags| tags.iter().any(|tag| has_hidden_text(tag)))
+}
+
+fn durable_memory(memory: &Memory) -> bool {
+    // Automatic reply copies, including legacy ones, are the assistant's
+    // previous answers. Explicitly saved task results remain searchable.
+    let reply = memory.memory_type == MemoryType::TaskResult
+        && memory.tags.as_ref().is_some_and(|tags| {
+            tags.iter().any(|tag| tag == "runtime") && tags.iter().any(|tag| tag == "task-result")
+        });
+    !reply && visible_memory(memory)
 }
 
 pub(super) fn execute_memory_search(
@@ -90,6 +112,8 @@ pub(super) fn execute_memory_search(
         if query.len() > 2048 * 4 || query.chars().count() > 2048 {
             return TaskResult::error("Use a native memory query of at most 2048 characters", 0);
         }
+        let lexical_only = crate::learning::withhold_memory(&user_message.content.text)
+            || crate::learning::contains_credentials(query);
         let results = {
             let memory_guard = context.memory.read().await;
             let embeddings_guard = context.memory_embeddings.read().await;
@@ -103,13 +127,15 @@ pub(super) fn execute_memory_search(
                     recent_limit: Some(0),
                     ..MemoryRecallOptions::default()
                 },
-                Some(&vector_index),
-                visible_memory,
+                (!lexical_only).then_some(&vector_index),
+                durable_memory,
             )
         };
 
         render_native_results(
-            results.into_iter().map(|result| result.memory),
+            results
+                .into_iter()
+                .map(|result| (result.memory, result.superseded_confidence >= 0.5)),
             "no memory matches",
             BTreeMap::from([("query".into(), DataValue::String(query.clone()))]),
         )
@@ -117,7 +143,7 @@ pub(super) fn execute_memory_search(
 }
 
 fn render_native_results(
-    memories: impl IntoIterator<Item = Memory>,
+    memories: impl IntoIterator<Item = (Memory, bool)>,
     empty: &str,
     mut metadata: BTreeMap<String, DataValue>,
 ) -> TaskResult<Content> {
@@ -126,7 +152,7 @@ fn render_native_results(
     let mut text = String::new();
     let mut count = 0;
     let mut limited = false;
-    for memory in memories {
+    for (memory, earlier) in memories {
         if count == NATIVE_RESULT_LIMIT {
             limited = true;
             break;
@@ -135,7 +161,7 @@ fn render_native_results(
             limited = true;
             continue;
         }
-        let record = render_memory(&memory);
+        let record = render_memory(&memory, earlier);
         if text.len() + record.len() + NOTICE.len() + 2 > NATIVE_RESULT_BYTES {
             limited = true;
             continue;
@@ -234,14 +260,20 @@ async fn search_shared(
 
 /// One memory for `memory_search` and `recent_memories`. A core entry the
 /// scanner flags shows its id and marker only, as in context.
-fn render_memory(memory: &Memory) -> String {
+fn render_memory(memory: &Memory, earlier: bool) -> String {
+    let revision = if earlier {
+        "A newer record may revise this statement.\n"
+    } else {
+        ""
+    };
     let flagged = core_memory::is_core_entry(memory)
         .then(|| core_memory::flagged_marker(&memory.content))
         .flatten();
     format!(
-        "Memory ID: {}\nType: {}\nContent:\n{}",
+        "Memory ID: {}\nType: {}\nSaved: {}\n{revision}Content:\n{}",
         memory.id,
         memory.memory_type.as_str(),
+        crate::memory_text::saved_at(memory.created_at),
         flagged.as_deref().unwrap_or(&memory.content)
     )
 }
@@ -273,6 +305,9 @@ pub(super) fn execute_memory_consolidate(
             }
             _ => return TaskResult::error(INVALID, 0),
         };
+        if let Err(error) = check_memory_write(&user_message, &content) {
+            return TaskResult::error(error, 0);
+        }
         let Some(DataValue::Array(items)) = tool_call.args.get("sources") else {
             return TaskResult::error(INVALID, 0);
         };
@@ -508,10 +543,9 @@ pub(super) fn execute_memory_update(
         if has_hidden_text(&content) {
             return TaskResult::error(MEMORY_TEXT_HIDDEN, 0);
         }
-        if let Err(error) = refuse_flagged(&content) {
+        if let Err(error) = check_memory_write(&user_message, &content) {
             return TaskResult::error(error, 0);
         }
-
         let memory = {
             let mut guard = context.memory.write().await;
             // Port of upstream pinned-entry replacement: require the exact record
@@ -601,7 +635,7 @@ pub(super) fn execute_memory_update(
 pub(super) fn execute_memory_add(
     context: ToolExecutionContext,
     agent: AgentState,
-    _user_message: Message,
+    user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
@@ -609,10 +643,13 @@ pub(super) fn execute_memory_add(
             Some(DataValue::String(value)) if !value.trim().is_empty() => value.trim().to_string(),
             _ => return TaskResult::error("memory_add content must be a non-empty string", 0),
         };
+        if content.chars().count() > MAX_MEMORY_EDIT_CHARS {
+            return TaskResult::error(MEMORY_CONTENT_INVALID, 0);
+        }
         if has_hidden_text(&content) {
             return TaskResult::error(MEMORY_TEXT_HIDDEN, 0);
         }
-        if let Err(error) = refuse_flagged(&content) {
+        if let Err(error) = check_memory_write(&user_message, &content) {
             return TaskResult::error(error, 0);
         }
 
@@ -630,7 +667,7 @@ pub(super) fn execute_memory_add(
             };
 
         let importance = match tool_call.args.get("importance") {
-            None => 0.8,
+            None => memory_type.default_importance(),
             Some(DataValue::Number(value)) if value.is_finite() && (0.0..=1.0).contains(value) => {
                 *value
             }
@@ -639,34 +676,52 @@ pub(super) fn execute_memory_add(
             }
         };
 
+        let candidate = NewMemory {
+            agent_id: agent.id,
+            agent_name: agent.name,
+            memory_type,
+            content,
+            importance,
+            tags: Some(vec!["runtime".into(), "tool-memory-add".into()]),
+            scope: None,
+            room_id: None,
+            world_id: None,
+            session_id: None,
+        };
         let (memory, added) = {
             let mut memory_guard = context.memory.write().await;
-            if let Some(existing) = (memory_type == MemoryType::Fact)
-                .then(|| memory_guard.find_exact_default_fact(&agent.id, &content, visible_memory))
-                .flatten()
-            {
-                (existing, false)
-            } else {
-                let mut memory_guard = MemoryMutation::new(&mut memory_guard);
-                let memory = match memory_guard.add(NewMemory {
-                    agent_id: agent.id.clone(),
-                    agent_name: agent.name.clone(),
-                    memory_type,
-                    content: content.clone(),
-                    importance,
-                    tags: Some(vec!["runtime".into(), "tool-memory-add".into()]),
-                    scope: None,
-                    room_id: None,
-                    world_id: None,
-                    session_id: None,
-                }) {
-                    Ok(memory) => memory,
-                    Err(error) => return TaskResult::error(error.message(), 0),
-                };
-                if let Err(error) = memory_guard.persist(context.memory_store.as_ref()).await {
-                    return TaskResult::error(format!("failed to persist memory: {error}"), 0);
+            let evaluation = match memory_guard.evaluate_chat_write(&candidate, visible_memory) {
+                Ok(evaluation) => evaluation,
+                Err(error) => return TaskResult::error(error.message(), 0),
+            };
+            match evaluation.decision {
+                MemoryEvaluationDecision::Ignore => {
+                    return TaskResult::error(
+                        format!("memory not saved: {}", evaluation.reason),
+                        0,
+                    );
                 }
-                (memory, true)
+                MemoryEvaluationDecision::Merge => {
+                    let Some(existing) = evaluation
+                        .duplicate_memory_id
+                        .as_deref()
+                        .and_then(|id| memory_guard.get(id))
+                    else {
+                        return TaskResult::error("matching memory unavailable", 0);
+                    };
+                    (existing, false)
+                }
+                MemoryEvaluationDecision::Store => {
+                    let mut mutation = MemoryMutation::new(&mut memory_guard);
+                    let memory = match mutation.add(candidate) {
+                        Ok(memory) => memory,
+                        Err(error) => return TaskResult::error(error.message(), 0),
+                    };
+                    if let Err(error) = mutation.persist(context.memory_store.as_ref()).await {
+                        return TaskResult::error(format!("failed to persist memory: {error}"), 0);
+                    }
+                    (memory, true)
+                }
             }
         };
 
@@ -698,9 +753,9 @@ pub(super) fn execute_memory_add(
         TaskResult::success(
             Content {
                 text: if added {
-                    format!("stored memory: {content}")
+                    format!("stored memory: {}", memory.content)
                 } else {
-                    format!("memory already saved: {content}")
+                    format!("memory already saved: {}", memory.content)
                 },
                 attachments: None,
                 metadata: Some(metadata),
@@ -746,7 +801,7 @@ fn core_memory_edit(
 pub(super) fn execute_core_memory(
     context: ToolExecutionContext,
     agent: AgentState,
-    _user_message: Message,
+    user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
@@ -754,6 +809,11 @@ pub(super) fn execute_core_memory(
             Ok(parsed) => parsed,
             Err(error) => return TaskResult::error(error, 0),
         };
+        if let CoreEdit::Add { text } | CoreEdit::Replace { text, .. } = &edit {
+            if let Err(error) = check_memory_write(&user_message, text) {
+                return TaskResult::error(error, 0);
+            }
+        }
         let stores = CoreStores {
             memory: Arc::clone(&context.memory),
             embeddings: Arc::clone(&context.memory_embeddings),
@@ -837,12 +897,12 @@ pub(super) fn execute_recent_memories(
             },
             |memory| {
                 memory.available_in_chat(&agent.id, Some(&user_message.room_id))
-                    && visible_memory(memory)
+                    && durable_memory(memory)
             },
         );
 
         render_native_results(
-            memories,
+            memories.into_iter().map(|memory| (memory, false)),
             "no recent memories",
             BTreeMap::from([("limit".into(), DataValue::Number(limit as f64))]),
         )

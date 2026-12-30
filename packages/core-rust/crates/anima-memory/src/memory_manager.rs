@@ -4,10 +4,14 @@ mod chat;
 mod edit;
 #[cfg(test)]
 mod edit_tests;
+mod evaluation;
 mod excerpt;
+mod identifiers;
+mod retention;
 mod reversible;
 #[cfg(test)]
 mod reversible_tests;
+mod revision;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -21,6 +25,7 @@ pub use self::edit::{
     EntityDeletion, MemoryConsolidation, MemoryConsolidationError, MemoryConsolidationSource,
     MemoryDeletion, MemoryPatch,
 };
+pub use self::evaluation::statement_key;
 pub use self::excerpt::context_excerpt;
 pub use self::reversible::{MemoryConsolidationState, PreparedMemoryConsolidation};
 pub use self::types::{
@@ -45,14 +50,14 @@ static NEXT_TEMPORAL_RELATIONSHIP_ID: AtomicU64 = AtomicU64::new(0);
 /// search index, adjacent CJK characters can match within an unspaced sentence.
 /// For longer runs prefer pairs over individual characters to limit weak hits.
 fn context_words(text: &str) -> impl Iterator<Item = (usize, usize, &str)> {
-    use crate::bm25::is_cjk;
+    use crate::bm25::{is_unspaced, joins_word};
 
     let mut chars = text.char_indices().enumerate().peekable();
     let mut in_pair = false;
     std::iter::from_fn(move || loop {
         let (start, (first, ch)) = chars.next()?;
-        if is_cjk(ch) {
-            if let Some(&(_, (byte, next))) = chars.peek().filter(|(_, (_, c))| is_cjk(*c)) {
+        if is_unspaced(ch) {
+            if let Some(&(_, (byte, next))) = chars.peek().filter(|(_, (_, c))| is_unspaced(*c)) {
                 in_pair = true;
                 return Some((start, start + 2, &text[first..byte + next.len_utf8()]));
             }
@@ -70,7 +75,7 @@ fn context_words(text: &str) -> impl Iterator<Item = (usize, usize, &str)> {
         let mut end = start + 1;
         let mut last = first + ch.len_utf8();
         while let Some((index, (byte, ch))) =
-            chars.next_if(|(_, (_, c))| c.is_alphanumeric() && !is_cjk(*c))
+            chars.next_if(|(_, (_, c))| (c.is_alphanumeric() || joins_word(*c)) && !is_unspaced(*c))
         {
             end = index + 1;
             last = byte + ch.len_utf8();
@@ -89,72 +94,6 @@ fn context_words(text: &str) -> impl Iterator<Item = (usize, usize, &str)> {
     })
 }
 
-fn context_query_terms(query: &str) -> BTreeSet<String> {
-    let bounded: String = query.chars().take(512).collect();
-    let mut terms = BTreeSet::new();
-    for (_, _, term) in context_words(&bounded) {
-        let term = term.to_lowercase();
-        if !crate::bm25::conversation_stop_word(&term) {
-            terms.insert(term);
-            if terms.len() == 32 {
-                break;
-            }
-        }
-    }
-    crate::bm25::remove_question_framing(&mut terms, &bounded);
-    terms
-}
-
-fn matched_term<'a>(terms: &'a BTreeSet<String>, word: &str) -> Option<&'a String> {
-    // The query is capped at 512 characters. Avoid allocating a lowercase
-    // copy for each pair, ordinary lowercase word, or very long opaque blob.
-    if word.len() > 512 * 4 {
-        return None;
-    }
-    if word.chars().any(char::is_uppercase) {
-        terms.get(&word.to_lowercase())
-    } else {
-        terms.get(word)
-    }
-}
-
-fn context_term_overlap(content: &str, query_terms: &BTreeSet<String>) -> usize {
-    if query_terms.is_empty() {
-        return 0;
-    }
-    let mut matches = BTreeSet::new();
-    for (_, _, term) in context_words(content) {
-        if let Some(matched) = matched_term(query_terms, term) {
-            matches.insert(matched);
-            if matches.len() == query_terms.len() {
-                break;
-            }
-        }
-    }
-    matches.len()
-}
-
-fn normalized_context_content(content: &str) -> impl Iterator<Item = char> + '_ {
-    content.split_whitespace().flat_map(|word| {
-        word.chars()
-            .flat_map(char::to_lowercase)
-            .chain(std::iter::once(' '))
-    })
-}
-
-fn compare_context_candidates(
-    left: &(&Memory, usize),
-    right: &(&Memory, usize),
-) -> std::cmp::Ordering {
-    // The query denominator is constant, so distinct overlap orders coverage exactly.
-    right
-        .1
-        .cmp(&left.1)
-        .then_with(|| right.0.importance.total_cmp(&left.0.importance))
-        .then_with(|| right.0.created_at.cmp(&left.0.created_at))
-        .then_with(|| left.0.id.cmp(&right.0.id))
-}
-
 impl Memory {
     /// Chat messages carry room authority only. Archived source records
     /// remain available through the underlying store for review and undo.
@@ -167,6 +106,7 @@ impl Memory {
                     !room.trim().is_empty() && self.room_id.as_deref() == Some(room)
                 }))
             && !self.is_archived_source()
+            && !self.is_superseded()
     }
 }
 
@@ -189,113 +129,27 @@ impl MemoryManager {
         self.select_context_with_vector_index(opts, None, visible)
     }
 
-    /// Preserve lexical context, then fill spare slots with eligible semantic matches.
-    /// Positive vector similarity is retrieval evidence, not calibrated relevance or truth.
+    /// The notes closest to a message, for the prompt. They are candidates,
+    /// not answers: the model reads them and decides what applies.
     pub fn select_context_with_vector_index(
         &self,
         opts: MemoryContextOptions,
         vector_index: Option<&dyn MemoryVectorIndex>,
         visible: impl Fn(&Memory) -> bool,
     ) -> Vec<Memory> {
-        if opts.limit == 0 {
-            return Vec::new();
-        }
-        let mut terms = context_query_terms(&opts.query);
-        if terms.is_empty() && vector_index.is_none() {
-            return Vec::new();
-        }
-        let eligible = |memory: &Memory| {
-            memory.available_in_chat(&opts.agent_id, opts.room_id.as_deref())
+        let query: String = opts.query.chars().take(512).collect();
+        let room = opts.room_id.as_deref();
+        self.rank_for_chat(&query, room, opts.limit, vector_index, |memory| {
+            memory.available_in_chat(&opts.agent_id, room)
                 && matches!(
                     memory.memory_type,
                     MemoryType::Fact | MemoryType::Reflection
                 )
                 && visible(memory)
-        };
-        self.index
-            .remove_common_cue(&mut terms, |id| self.memories.get(id).is_some_and(eligible));
-        let mut selected: Vec<(&Memory, usize)> = Vec::new();
-        for memory in self.memories.values() {
-            if !eligible(memory) {
-                continue;
-            }
-            let overlap = context_term_overlap(&memory.content, &terms);
-            if overlap == 0 {
-                continue;
-            }
-            let candidate = (memory, overlap);
-            if let Some(index) = selected.iter().position(|(existing, _)| {
-                normalized_context_content(&existing.content)
-                    .eq(normalized_context_content(&memory.content))
-            }) {
-                if compare_context_candidates(&candidate, &selected[index]).is_ge() {
-                    continue;
-                }
-                selected.remove(index);
-            }
-            if selected.len() == opts.limit
-                && compare_context_candidates(&candidate, selected.last().unwrap()).is_ge()
-            {
-                continue;
-            }
-            selected.push(candidate);
-            selected.sort_by(compare_context_candidates);
-            if selected.len() > opts.limit {
-                selected.pop();
-            }
-        }
-
-        if selected.len() < opts.limit {
-            let bounded_query: String = opts.query.chars().take(512).collect();
-            if let Some(vector_index) = vector_index.filter(|_| !bounded_query.trim().is_empty()) {
-                let eligible_id = |memory_id: &str| {
-                    self.memories.get(memory_id).is_some_and(|memory| {
-                        eligible(memory)
-                            && !selected.iter().any(|(existing, _)| {
-                                normalized_context_content(&existing.content)
-                                    .eq(normalized_context_content(&memory.content))
-                            })
-                    })
-                };
-                let mut semantic: Vec<_> = vector_index
-                    .search_filtered(&bounded_query, opts.limit, &eligible_id)
-                    .into_iter()
-                    .take(opts.limit)
-                    .filter(|hit| {
-                        hit.score.is_finite() && hit.score > 0.0 && eligible_id(&hit.memory_id)
-                    })
-                    .filter_map(|hit| {
-                        self.memories
-                            .get(&hit.memory_id)
-                            .map(|memory| (memory, hit.score))
-                    })
-                    .collect();
-                semantic.sort_by(|left, right| {
-                    right
-                        .1
-                        .total_cmp(&left.1)
-                        .then_with(|| right.0.importance.total_cmp(&left.0.importance))
-                        .then_with(|| right.0.created_at.cmp(&left.0.created_at))
-                        .then_with(|| left.0.id.cmp(&right.0.id))
-                });
-                for (memory, _) in semantic {
-                    if selected.iter().any(|(existing, _)| {
-                        normalized_context_content(&existing.content)
-                            .eq(normalized_context_content(&memory.content))
-                    }) {
-                        continue;
-                    }
-                    selected.push((memory, 0));
-                    if selected.len() == opts.limit {
-                        break;
-                    }
-                }
-            }
-        }
-        selected
-            .into_iter()
-            .map(|(memory, _)| memory.clone())
-            .collect()
+        })
+        .into_iter()
+        .map(|hit| hit.memory)
+        .collect()
     }
 
     pub fn new() -> Self {
@@ -361,13 +215,32 @@ impl MemoryManager {
         memory: &NewMemory,
         opts: MemoryEvaluationOptions,
     ) -> Result<MemoryEvaluation, MemoryError> {
+        self.evaluate_new_memory_filtered(memory, opts, |_| true)
+    }
+
+    /// Evaluate a write without exposing duplicate IDs outside the caller's view.
+    pub fn evaluate_new_memory_filtered(
+        &self,
+        memory: &NewMemory,
+        opts: MemoryEvaluationOptions,
+        visible: impl Fn(&Memory) -> bool,
+    ) -> Result<MemoryEvaluation, MemoryError> {
         let importance = validate_importance(memory.importance)?;
         let min_importance = validate_importance(opts.min_importance)?;
         let content = memory.content.trim();
-        if content.is_empty() {
+        let ignore = if content.is_empty() {
+            Some("memory content is empty")
+        } else if importance < min_importance && memory.memory_type == MemoryType::Observation {
+            Some("observation is below the importance threshold")
+        } else if importance < min_importance && content.chars().count() < opts.min_content_chars {
+            Some("memory is too short and below the importance threshold")
+        } else {
+            None
+        };
+        if let Some(reason) = ignore {
             return Ok(MemoryEvaluation {
                 decision: MemoryEvaluationDecision::Ignore,
-                reason: "memory content is empty".into(),
+                reason: reason.into(),
                 score: 0.0,
                 suggested_importance: importance,
                 duplicate_memory_id: None,
@@ -377,7 +250,7 @@ impl MemoryManager {
         let scope = memory
             .scope
             .unwrap_or_else(|| default_scope(&memory.room_id));
-        if let Some(duplicate) = self.find_duplicate_memory(memory, scope) {
+        if let Some(duplicate) = self.find_duplicate_memory(memory, scope, visible) {
             return Ok(MemoryEvaluation {
                 decision: MemoryEvaluationDecision::Merge,
                 reason: "memory duplicates existing evidence".into(),
@@ -388,16 +261,6 @@ impl MemoryManager {
         }
 
         let score = memory_evaluation_score(memory, importance);
-        if content.chars().count() < opts.min_content_chars && importance < min_importance {
-            return Ok(MemoryEvaluation {
-                decision: MemoryEvaluationDecision::Ignore,
-                reason: "memory is too short and below the importance threshold".into(),
-                score,
-                suggested_importance: importance,
-                duplicate_memory_id: None,
-            });
-        }
-
         Ok(MemoryEvaluation {
             decision: MemoryEvaluationDecision::Store,
             reason: "memory contains distinct evidence".into(),
@@ -407,17 +270,29 @@ impl MemoryManager {
         })
     }
 
+    /// Store distinct evidence or promote a repeat without replacing its source.
+    /// The outcome carries a memory only when the store changed.
     pub fn add_evaluated(
         &mut self,
         mut memory: NewMemory,
         opts: MemoryEvaluationOptions,
     ) -> Result<MemoryEvaluationOutcome, MemoryError> {
         let evaluation = self.evaluate_new_memory(&memory, opts)?;
-        let stored = if evaluation.decision == MemoryEvaluationDecision::Store {
-            memory.importance = evaluation.suggested_importance;
-            Some(self.add(memory)?)
-        } else {
-            None
+        let stored = match evaluation.decision {
+            MemoryEvaluationDecision::Store => {
+                memory.importance = evaluation.suggested_importance;
+                Some(self.add(memory)?)
+            }
+            MemoryEvaluationDecision::Merge => evaluation
+                .duplicate_memory_id
+                .as_ref()
+                .and_then(|id| self.memories.get_mut(id))
+                .filter(|existing| existing.importance < evaluation.suggested_importance)
+                .map(|existing| {
+                    existing.importance = evaluation.suggested_importance;
+                    existing.clone()
+                }),
+            MemoryEvaluationDecision::Ignore => None,
         };
 
         Ok(MemoryEvaluationOutcome {
@@ -441,27 +316,21 @@ impl MemoryManager {
 
     /// Search in the caller's chat scope. The room is an authorization
     /// boundary for room memories, not an equality filter on private facts.
-    /// Apply it to every recall source before selection and normalization.
+    /// Only `search` and `limit` apply: chat has one ranking for every host.
     pub fn recall_for_chat(
         &self,
         query: &str,
         agent_id: &str,
         room_id: Option<&str>,
-        mut opts: MemoryRecallOptions,
+        opts: MemoryRecallOptions,
         vector_index: Option<&dyn MemoryVectorIndex>,
         visible: impl Fn(&Memory) -> bool,
     ) -> Vec<MemoryRecallResult> {
-        let query = query.trim();
-        if query.is_empty() {
-            return Vec::new();
-        }
-        opts.search.agent_id = Some(agent_id.to_owned());
-        opts.agent_id = None;
-        opts.recent_limit.get_or_insert(0);
-        let chat = chat::ChatRecall::new(query, room_id);
-        opts.weights.get_or_insert_with(|| chat.default_weights());
-        self.recall_ranked(query, opts, vector_index, Some(&chat), |memory| {
-            memory.available_in_chat(agent_id, room_id) && visible(memory)
+        let limit = opts.limit.unwrap_or(10);
+        self.rank_for_chat(query, room_id, limit, vector_index, |memory| {
+            memory_matches_search_options(memory, &opts.search)
+                && memory.available_in_chat(agent_id, room_id)
+                && visible(memory)
         })
     }
 
@@ -470,17 +339,6 @@ impl MemoryManager {
         query: &str,
         opts: MemoryRecallOptions,
         vector_index: Option<&dyn MemoryVectorIndex>,
-        visible: impl Fn(&Memory) -> bool,
-    ) -> Vec<MemoryRecallResult> {
-        self.recall_ranked(query, opts, vector_index, None, visible)
-    }
-
-    fn recall_ranked(
-        &self,
-        query: &str,
-        opts: MemoryRecallOptions,
-        vector_index: Option<&dyn MemoryVectorIndex>,
-        chat: Option<&chat::ChatRecall<'_>>,
         visible: impl Fn(&Memory) -> bool,
     ) -> Vec<MemoryRecallResult> {
         let limit = opts.limit.unwrap_or(10);
@@ -493,22 +351,16 @@ impl MemoryManager {
         let mut candidates: HashMap<String, RecallCandidate> = HashMap::new();
 
         // Work with IDs and scores until a candidate survives selection.
-        let eligible = |memory_id: &str| {
-            self.memories.get(memory_id).is_some_and(|memory| {
-                memory_matches_search_options(memory, &opts.search) && visible(memory)
-            })
+        let authorized = |memory: &Memory| {
+            memory_matches_search_options(memory, &opts.search) && visible(memory)
         };
-        let lexical_results = if chat.is_some() {
-            self.index
-                .search_chat_filtered(query, lexical_limit, eligible)
-        } else {
-            self.index.search_filtered(query, lexical_limit, eligible)
-        };
+        let eligible = |memory_id: &str| self.memories.get(memory_id).is_some_and(authorized);
+        let lexical_results = self.index.search_filtered(query, lexical_limit, eligible);
         let max_lexical_score = lexical_results
             .iter()
             .map(|result| result.score)
             .fold(0.0_f64, f64::max);
-        for result in lexical_results {
+        for result in &lexical_results {
             if let Some(memory) = self.memories.get(&result.id) {
                 let candidate = recall_candidate(&mut candidates, memory);
                 candidate.lexical_score = result.score;
@@ -533,15 +385,15 @@ impl MemoryManager {
                 };
                 if max_vector_score > 0.0 {
                     let candidate = recall_candidate(&mut candidates, memory);
-                    candidate.vector_score =
-                        candidate.vector_score.max(hit.score / max_vector_score);
+                    let score = hit.score / max_vector_score;
+                    candidate.vector_score = candidate.vector_score.max(score);
                 }
             }
         }
 
         let recent_limit = opts.recent_limit.unwrap_or(limit);
         if recent_limit > 0 {
-            let recent = self.get_recent_filtered(
+            let recent = self.get_recent_with_history_filtered(
                 recent_options_from_search(&opts.search, recent_limit),
                 &visible,
             );
@@ -565,12 +417,7 @@ impl MemoryManager {
                     limit: Some(opts.relationship_limit.unwrap_or(20)),
                     ..AgentRelationshipOptions::default()
                 },
-                |link| {
-                    chat.is_none_or(|profile| {
-                        profile.matches_relationship(link, opts.entity_id.as_deref(), &candidates)
-                            && link.evidence_memory_ids.iter().any(|id| eligible(id))
-                    })
-                },
+                |_| true,
             );
 
             for relationship in relationships {
@@ -579,7 +426,7 @@ impl MemoryManager {
                     let Some(memory) = self.memories.get(memory_id) else {
                         continue;
                     };
-                    if !memory_matches_search_options(memory, &opts.search) || !visible(memory) {
+                    if !authorized(memory) {
                         continue;
                     }
                     let candidate = recall_candidate(&mut candidates, memory);
@@ -590,7 +437,6 @@ impl MemoryManager {
         }
 
         let temporal_limit = opts.temporal_limit.unwrap_or(limit);
-        let mut active = Vec::new();
         if temporal_limit > 0 {
             let relevant = |fact: &TemporalFact| {
                 temporal_fact_relevant_to_query(query, fact, &opts.temporal_intent_terms)
@@ -606,29 +452,19 @@ impl MemoryManager {
                     limit: Some(temporal_limit),
                     ..TemporalFactOptions::default()
                 },
-                |fact| {
-                    chat.is_none_or(|profile| {
-                        profile.allows_fact(fact)
-                            && relevant(fact)
-                            && (fact.evidence_memory_ids.is_empty()
-                                || fact.evidence_memory_ids.iter().any(|id| eligible(id)))
-                    })
-                },
+                |_| true,
             );
 
             for fact in facts {
-                if chat.is_none() && !relevant(fact) {
+                if !relevant(fact) {
                     continue;
-                }
-                if chat.is_some() && !fact.supersedes_fact_ids.is_empty() {
-                    active.push(fact);
                 }
                 let temporal_score = fact.confidence.clamp(0.0, 1.0);
                 for memory_id in &fact.evidence_memory_ids {
                     let Some(memory) = self.memories.get(memory_id) else {
                         continue;
                     };
-                    if !memory_matches_search_options(memory, &opts.search) || !visible(memory) {
+                    if !authorized(memory) {
                         continue;
                     }
                     let candidate = recall_candidate(&mut candidates, memory);
@@ -645,8 +481,7 @@ impl MemoryManager {
                     && self.memories.len() <= TEMPORAL_FALLBACK_MEMORY_LIMIT
                 {
                     for memory in self.memories.values() {
-                        if !memory_matches_search_options(memory, &opts.search) || !visible(memory)
-                        {
+                        if !authorized(memory) {
                             continue;
                         }
                         if !temporal_memory_mentions_fact(memory, fact) {
@@ -660,9 +495,6 @@ impl MemoryManager {
             }
         }
 
-        if let Some(profile) = chat {
-            profile.rank_evidence(&mut candidates, &self.temporal_facts, &active);
-        }
         let mut results: Vec<_> = candidates
             .into_values()
             .map(|candidate| {
@@ -827,6 +659,19 @@ impl MemoryManager {
     }
 
     pub fn get_recent_filtered(
+        &self,
+        opts: RecentMemoryOptions,
+        visible: impl Fn(&Memory) -> bool,
+    ) -> Vec<Memory> {
+        self.get_recent_with_history_filtered(opts, |m| !m.is_superseded() && visible(m))
+    }
+
+    /// Include retired preference sources when persisting, exporting or rebuilding indexes.
+    pub fn get_recent_with_history(&self, opts: RecentMemoryOptions) -> Vec<Memory> {
+        self.get_recent_with_history_filtered(opts, |_| true)
+    }
+
+    pub fn get_recent_with_history_filtered(
         &self,
         opts: RecentMemoryOptions,
         visible: impl Fn(&Memory) -> bool,
@@ -1354,111 +1199,8 @@ impl MemoryManager {
         self.agent_relationships.remove(id);
     }
 
-    pub fn apply_retention(
-        &mut self,
-        policy: MemoryRetentionPolicy,
-    ) -> Result<MemoryRetentionReport, MemoryError> {
-        self.apply_retention_at(policy, now_millis())
-    }
-
-    pub fn apply_retention_at(
-        &mut self,
-        policy: MemoryRetentionPolicy,
-        now: u64,
-    ) -> Result<MemoryRetentionReport, MemoryError> {
-        self.apply_retention_protecting_at(policy, now, |_| false)
-    }
-
-    /// Retention that leaves every memory `protected` accepts untouched: it is
-    /// never decayed or removed and does not count toward `max_memories`.
-    pub fn apply_retention_protecting(
-        &mut self,
-        policy: MemoryRetentionPolicy,
-        protected: impl Fn(&Memory) -> bool,
-    ) -> Result<MemoryRetentionReport, MemoryError> {
-        self.apply_retention_protecting_at(policy, now_millis(), protected)
-    }
-
-    pub fn apply_retention_protecting_at(
-        &mut self,
-        policy: MemoryRetentionPolicy,
-        now: u64,
-        protected: impl Fn(&Memory) -> bool,
-    ) -> Result<MemoryRetentionReport, MemoryError> {
-        if let Some(min_importance) = policy.min_importance {
-            validate_importance(min_importance)?;
-        }
-        let mut report = MemoryRetentionReport::default();
-        if let Some(half_life) = policy.decay_half_life_millis.filter(|value| *value > 0) {
-            for memory in self
-                .memories
-                .values_mut()
-                .filter(|memory| !protected(memory))
-            {
-                let age = now.saturating_sub(memory.created_at);
-                if age == 0 {
-                    continue;
-                }
-                let previous_importance = memory.importance;
-                let factor = 0.5_f64.powf(age as f64 / half_life as f64);
-                let new_importance = (previous_importance * factor).clamp(0.0, 1.0);
-                if new_importance < previous_importance {
-                    memory.importance = new_importance;
-                    report.decayed_memories.push(MemoryImportanceAdjustment {
-                        memory_id: memory.id.clone(),
-                        previous_importance,
-                        new_importance,
-                    });
-                }
-            }
-        }
-
-        let mut removed = BTreeSet::new();
-        if let Some(max_age) = policy.max_age_millis {
-            for memory in self.memories.values().filter(|memory| !protected(memory)) {
-                if now.saturating_sub(memory.created_at) > max_age {
-                    removed.insert(memory.id.clone());
-                }
-            }
-        }
-        if let Some(min_importance) = policy.min_importance {
-            for memory in self.memories.values().filter(|memory| !protected(memory)) {
-                if memory.importance < min_importance {
-                    removed.insert(memory.id.clone());
-                }
-            }
-        }
-        if let Some(max_memories) = policy.max_memories {
-            let mut ranked: Vec<_> = self
-                .memories
-                .values()
-                .filter(|memory| !removed.contains(&memory.id) && !protected(memory))
-                .cloned()
-                .collect();
-            ranked.sort_by(|left, right| {
-                right
-                    .importance
-                    .total_cmp(&left.importance)
-                    .then_with(|| right.created_at.cmp(&left.created_at))
-                    .then_with(|| right.id.cmp(&left.id))
-            });
-            for memory in ranked.into_iter().skip(max_memories) {
-                removed.insert(memory.id);
-            }
-        }
-
-        for id in &removed {
-            self.memories.remove(id);
-            self.index.remove_document(id);
-            report.removed_memory_ids.push(id.clone());
-        }
-        report.removed_relationship_ids = self.prune_relationship_evidence(&removed);
-        Ok(report)
-    }
-
     pub fn forget(&mut self, id: &str) {
-        self.memories.remove(id);
-        self.index.remove_document(id);
+        self.delete_memory(id);
     }
 
     pub fn clear(&mut self, agent_id: Option<&str>) {
@@ -1472,16 +1214,19 @@ impl MemoryManager {
                 self.index.clear();
             }
             Some(agent_id) => {
-                let ids_to_remove: Vec<_> = self
+                let ids_to_remove: BTreeSet<_> = self
                     .memories
                     .iter()
                     .filter(|(_, memory)| memory.agent_id == agent_id)
                     .map(|(id, _)| id.clone())
                     .collect();
 
-                for id in ids_to_remove {
-                    self.memories.remove(&id);
-                    self.index.remove_document(&id);
+                for id in &ids_to_remove {
+                    self.memories.remove(id);
+                    self.index.remove_document(id);
+                }
+                if !ids_to_remove.is_empty() {
+                    self.remove_citations(|id| ids_to_remove.contains(id));
                 }
 
                 self.agent_relationships.retain(|_, relationship| {
@@ -1739,40 +1484,27 @@ impl MemoryManager {
         );
     }
 
-    fn find_duplicate_memory(&self, memory: &NewMemory, scope: MemoryScope) -> Option<&Memory> {
-        let normalized_content = normalize_text_for_match(&memory.content);
-        self.memories.values().find(|existing| {
-            existing.agent_id == memory.agent_id
-                && existing.memory_type == memory.memory_type
-                && existing.scope == scope
-                && existing.room_id == memory.room_id
-                && existing.world_id == memory.world_id
-                && existing.session_id == memory.session_id
-                && normalize_text_for_match(&existing.content) == normalized_content
-        })
-    }
-
-    fn prune_relationship_evidence(
-        &mut self,
-        removed_memory_ids: &BTreeSet<String>,
-    ) -> Vec<String> {
-        if removed_memory_ids.is_empty() {
-            return Vec::new();
-        }
-
-        let mut empty_relationships = Vec::new();
-        for relationship in self.agent_relationships.values_mut() {
-            relationship
-                .evidence_memory_ids
-                .retain(|id| !removed_memory_ids.contains(id));
-            if relationship.evidence_memory_ids.is_empty() {
-                empty_relationships.push(relationship.id.clone());
-            }
-        }
-        for id in &empty_relationships {
-            self.agent_relationships.remove(id);
-        }
-        empty_relationships
+    fn find_duplicate_memory(
+        &self,
+        memory: &NewMemory,
+        scope: MemoryScope,
+        visible: impl Fn(&Memory) -> bool,
+    ) -> Option<&Memory> {
+        self.memories
+            .values()
+            .filter(|existing| {
+                existing.agent_id == memory.agent_id
+                    && existing.memory_type == memory.memory_type
+                    && existing.scope == scope
+                    && existing.room_id == memory.room_id
+                    && existing.world_id == memory.world_id
+                    && existing.session_id == memory.session_id
+                    && !existing.is_archived_source()
+                    && !existing.is_superseded()
+                    && visible(existing)
+                    && existing.same_statement(&memory.content)
+            })
+            .min_by_key(|existing| (existing.created_at, &existing.id))
     }
 }
 
@@ -1854,6 +1586,7 @@ impl RecallCandidate {
             temporal_score,
             recency_score,
             importance_score,
+            superseded_confidence: self.superseded_confidence,
         }
     }
 }
@@ -2308,14 +2041,6 @@ fn normalize_optional_string(value: Option<String>) -> Option<String> {
     value
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
-}
-
-fn normalize_text_for_match(value: &str) -> String {
-    value
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_lowercase()
 }
 
 fn entity_key(kind: RelationshipEndpointKind, id: &str) -> String {

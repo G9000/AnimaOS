@@ -34,17 +34,22 @@ unchanged; embedding quality needs separate acceptance.
 
 Use `recall_for_chat` for an agent tool. Pass the current room from the input
 message and the host's visibility predicate. Chat recall requires the same
-agent, an exact room for Room records and no world or session binding. It
-also checks relationship and temporal evidence in scope, keeps archived
-consolidation sources out of chat and uses timestamps to separate close
-matches. A relevant active fact can demote evidence it explicitly supersedes.
-The owner can still inspect source records using raw `search` or `recall`.
+agent, an exact room for Room records and no world or session binding. Archived
+consolidation sources stay out. The owner can still inspect them with raw
+`search` or `recall`.
+
+Notes rank by meaning, from the vector index, and by shared words weighted by
+how rare each is among the visible notes. An exact identifier such as `PRJ-41`
+adds weight. Age and importance only separate close matches. There are no word
+lists, question types or topic rules, so ranking works the same way in any
+language. The closest notes are returned even when none answers the question.
+The caller's model decides what fits. Text from current recorded facts and
+relationships helps find the notes they cite. A recorded replacement is placed
+above the note it replaced, which has `superseded_confidence` of 0.5.
 
 Automatic context uses `select_context` or `select_context_with_vector_index`.
-They select eligible Facts and Reflections with the same chat boundaries and
-deduplicate normalized content. The host can further restrict Reflections.
-The vector path preserves lexical order and fills spare slots with finite
-positive matches. Similarity alone cannot establish truth.
+They apply the same ranking to eligible Facts and Reflections. The host can
+further restrict Reflections. Similarity alone cannot establish truth.
 
 `consolidate_facts` validates an exact reviewed cohort of two to eight own visible
 durable Facts before changing anything. It creates one new summary Fact and
@@ -205,11 +210,30 @@ let recall = manager.recall_with_vector_index("release briefing style", opts, So
 
 ## Memory evaluation
 
-`evaluate_new_memory(memory, options)` scores a candidate write before storage. It can return `Store`, `Merge`, or `Ignore`, with a reason, suggested importance, and duplicate memory ID when applicable. `add_evaluated(memory, options)` uses that decision directly: distinct memories are stored with the suggested importance, duplicates and low-value short memories are not appended.
+`evaluate_new_memory(memory, options)` previews a write without changing the store.
+`add_evaluated` stores distinct evidence, skips empty or low-value
+observations, and promotes the oldest matching record when a repeat has higher
+importance. The outcome includes a memory only when something changed. An
+importance increase preserves the original text, tags, timestamp and links.
+
+`evaluate_chat_write` takes a visibility predicate. The daemon uses it for
+`memory_add`, which returns the existing visible Fact for a repeat without
+changing its metadata. Identical observations and task results may be separate
+events. The ordinary `add` method remains available for exact imports.
+
+A changed statement is stored as a new record. Update or delete the old one to
+correct it. Reflections that an earlier build tagged `superseded-by:` stay out
+of `get_recent` and chat. Use `get_recent_with_history` for persistence or
+owner exports.
 
 ## Retention and decay
 
-`apply_retention(MemoryRetentionPolicy)` applies an explicit maintenance pass over the in-memory store. A policy can remove memories older than `max_age_millis`, remove memories below `min_importance`, keep only the strongest `max_memories`, and decay memory importance by `decay_half_life_millis`. Removed evidence IDs are pruned from relationships, and relationships with no remaining evidence are removed. The returned `MemoryRetentionReport` lists decayed memories, removed memory IDs, and removed relationship IDs.
+`apply_retention(MemoryRetentionPolicy)` applies an explicit maintenance pass over the in-memory store. A policy can remove memories older than `max_age_millis`, remove memories below `min_importance`, keep only the strongest `max_memories`, and decay memory importance by `decay_half_life_millis`. Retention and deletion prune citations from temporal facts and relationships. An ordinary relationship that loses its final citation is removed. The returned `MemoryRetentionReport` lists decayed memories, removed memory IDs, and removed relationship IDs.
+
+The library scales the age limit and half-life for facts by 2 at importance
+0.8 and by 4 at 0.9. Minimum importance and capacity still apply. Use
+`apply_strict_retention_at` for a uniform expiry contract. This is the
+daemon API default unless the owner sets `protectImportantFacts` to `true`.
 
 ## Memory eval harness
 

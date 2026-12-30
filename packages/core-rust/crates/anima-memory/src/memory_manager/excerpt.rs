@@ -1,11 +1,16 @@
 use std::cmp::Reverse;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
-use super::{context_query_terms, context_words, matched_term};
+use super::{
+    context_words,
+    identifiers::{identifier_spans, identifiers},
+};
 
-/// A contiguous, verbatim passage from a selected record. Rank windows by distinct
-/// query terms, then proximity, then the later occurrence (often a correction).
-/// Semantic-only hits retain their leading text. Offsets are Unicode characters.
+/// A contiguous, verbatim passage from a selected record. Rank windows by the
+/// query words they contain, then proximity, then the later occurrence (often a
+/// correction). A word repeated through the record counts for less, so grammar
+/// does not decide. Semantic-only hits retain their leading text. Offsets are
+/// Unicode characters.
 pub fn context_excerpt<'a>(text: &'a str, query: &str, max_chars: usize) -> &'a str {
     let Some((prefix_end, _)) = text.char_indices().nth(max_chars) else {
         return text;
@@ -13,33 +18,60 @@ pub fn context_excerpt<'a>(text: &'a str, query: &str, max_chars: usize) -> &'a 
     if max_chars == 0 {
         return "";
     }
-    let terms = context_query_terms(query);
-    if terms.is_empty() {
-        return &text[..prefix_end];
+    if query.contains(['-', '_']) {
+        let bounded = query
+            .char_indices()
+            .nth(512)
+            .map_or(query, |(end, _)| &query[..end]);
+        let codes: Vec<_> = identifiers(bounded)
+            .filter(|code| code.chars().count() <= max_chars)
+            .collect();
+        if !codes.is_empty() {
+            if let Some((byte, code)) = identifier_spans(text)
+                .filter(|(_, word)| codes.iter().any(|id| word.eq_ignore_ascii_case(id)))
+                .last()
+            {
+                return centered(
+                    text,
+                    text[..byte].chars().count(),
+                    code.chars().count(),
+                    max_chars,
+                );
+            }
+        }
+    }
+    let bounded: String = query.chars().take(512).collect();
+    let mut terms: HashMap<String, u64> = context_words(&bounded)
+        .map(|(_, _, word)| (word.to_lowercase(), 0))
+        .collect();
+    let found: Vec<(usize, usize, String)> = context_words(text)
+        .filter(|(start, end, _)| end - start <= max_chars)
+        .map(|(start, end, word)| (start, end, word.to_lowercase()))
+        .filter(|(_, _, word)| terms.contains_key(word))
+        .collect();
+    for (_, _, word) in &found {
+        *terms.entry(word.clone()).or_default() += 1;
     }
 
-    // Keeping only the latest occurrence of each term bounds state to the
-    // query size, even for a multi-page record full of repeated keywords.
-    let mut hits = VecDeque::new();
+    let mut hits: VecDeque<(&str, usize)> = VecDeque::new();
     let mut best = (0, Reverse(0), 0);
-    for (start, end, word) in context_words(text) {
-        if end - start > max_chars {
-            continue;
-        }
-        let Some(term) = matched_term(&terms, word) else {
-            continue;
-        };
-        hits.retain(|&(previous, pos)| previous != term && end - pos <= max_chars);
-        hits.push_back((term, start));
+    for (start, end, word) in &found {
+        hits.retain(|&(previous, pos)| previous != word && end - pos <= max_chars);
+        hits.push_back((word, *start));
         let span = end - hits[0].1;
-        best = best.max((hits.len(), Reverse(span), end));
+        let weight: u64 = hits.iter().map(|(word, _)| 1_000_000 / terms[*word]).sum();
+        best = best.max((weight, Reverse(span), *end));
     }
     let (count, Reverse(span), end) = best;
     if count == 0 {
         return &text[..prefix_end];
     }
+    centered(text, end - span, span, max_chars)
+}
+
+fn centered(text: &str, first: usize, span: usize, max_chars: usize) -> &str {
     let total = text.chars().count();
-    let start = (end - span)
+    let start = first
         .saturating_sub((max_chars - span) / 2)
         .min(total - max_chars);
     let byte_start = text.char_indices().nth(start).unwrap().0;
@@ -54,6 +86,18 @@ pub fn context_excerpt<'a>(text: &'a str, query: &str, max_chars: usize) -> &'a 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_identifier_wins_over_another_codes_nearby_words() {
+        let text = format!(
+            "开工 --PrJ-41--: Wednesday. {} PRJ-410 release moved to week 41.",
+            "🪴 ".repeat(90)
+        );
+        let passage = context_excerpt(&text, "When is the PRJ-41 release?", 36);
+        assert!(passage.contains("PrJ-41--: Wednesday"), "{passage}");
+        assert_eq!(passage.chars().count(), 36);
+        assert!(text.contains(passage));
+    }
 
     #[test]
     fn prioritizes_concentrated_distinct_evidence_over_repetition_and_honors_corrections() {

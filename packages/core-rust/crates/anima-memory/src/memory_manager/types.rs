@@ -553,6 +553,8 @@ pub struct MemoryRecallResult {
     pub temporal_score: f64,
     pub recency_score: f64,
     pub importance_score: f64,
+    /// Confidence that a visible same-scope update supersedes this chat result.
+    pub superseded_confidence: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]

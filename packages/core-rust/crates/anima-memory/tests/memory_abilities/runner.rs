@@ -186,7 +186,7 @@ pub enum Step {
         #[serde(flatten)]
         memory: StepMemory,
     },
-    /// The daemon `memory_add` path: exact default-scope Fact lookup, then add.
+    /// The daemon `memory_add` decision for a native, default-scope fact.
     ToolAdd {
         key: String,
         content: String,
@@ -821,7 +821,9 @@ fn apply_step(world: &mut World, step: &Step) -> Result<(), String> {
                 memory_type.as_deref(),
                 *importance,
             )?;
-            world.keys.insert(key.clone(), memory.id);
+            if let Some(memory) = memory {
+                world.keys.insert(key.clone(), memory.id);
+            }
         }
         Step::Update {
             key,
@@ -928,29 +930,39 @@ fn tool_add(
     content: &str,
     memory_type: Option<&str>,
     importance: Option<f64>,
-) -> Result<(Memory, bool), String> {
+) -> Result<(Option<Memory>, bool), String> {
     let content = content.trim().to_string();
     let memory_type = parse_type(memory_type)?;
-    if memory_type == MemoryType::Fact {
-        if let Some(existing) = manager.find_exact_default_fact(DEFAULT_AGENT, &content, |_| true) {
-            return Ok((existing, false));
-        }
-    }
-    let memory = manager
-        .add(NewMemory {
-            agent_id: DEFAULT_AGENT.into(),
-            agent_name: DEFAULT_AGENT_NAME.into(),
-            memory_type,
-            content,
-            importance: importance.unwrap_or(0.8),
-            tags: Some(vec!["runtime".into(), "tool-memory-add".into()]),
-            scope: None,
-            room_id: None,
-            world_id: None,
-            session_id: None,
-        })
+    let candidate = NewMemory {
+        agent_id: DEFAULT_AGENT.into(),
+        agent_name: DEFAULT_AGENT_NAME.into(),
+        memory_type,
+        content,
+        importance: importance.unwrap_or_else(|| memory_type.default_importance()),
+        tags: Some(vec!["runtime".into(), "tool-memory-add".into()]),
+        scope: None,
+        room_id: None,
+        world_id: None,
+        session_id: None,
+    };
+    let evaluation = manager
+        .evaluate_chat_write(&candidate, |_| true)
         .map_err(|error| error.message().to_string())?;
-    Ok((memory, true))
+    match evaluation.decision {
+        MemoryEvaluationDecision::Ignore => Ok((None, false)),
+        MemoryEvaluationDecision::Merge => {
+            let existing = evaluation
+                .duplicate_memory_id
+                .as_deref()
+                .and_then(|id| manager.get(id))
+                .ok_or("duplicate must resolve")?;
+            Ok((Some(existing), false))
+        }
+        MemoryEvaluationDecision::Store => manager
+            .add(candidate)
+            .map(|stored| (Some(stored), true))
+            .map_err(|error| error.message().to_string()),
+    }
 }
 
 fn roundtrip(manager: &mut MemoryManager) -> Result<(), String> {
@@ -1204,14 +1216,19 @@ fn grade_inner(
         } => {
             let (memory, added) =
                 tool_add(&mut world.manager, content, memory_type.as_deref(), None)?;
-            let actual = if added { "stored" } else { "already_present" };
+            let actual = match (&memory, added) {
+                (_, true) => "stored",
+                (Some(_), false) => "already_present",
+                (None, false) => "not_stored",
+            };
             let mut passed = if expect == "not_stored" {
                 !added
             } else {
                 actual == expect
             };
             if let (true, Some(key)) = (passed && !added, duplicate_of) {
-                passed = memory.id == key_id(&world.keys, key)?;
+                passed = memory.as_ref().map(|item| item.id.as_str())
+                    == Some(key_id(&world.keys, key)?.as_str());
             }
             Ok(CaseOutcome {
                 passed,

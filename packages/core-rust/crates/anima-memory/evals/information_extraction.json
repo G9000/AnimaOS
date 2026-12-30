@@ -34,7 +34,7 @@
       "probe": { "kind": "recall", "query": "What did Juniper advise about sleeping after night shifts?", "relevant": ["sleep_tip"] } },
     { "id": "ie-12", "polarity": "positive", "description": "Named professional (physiotherapist)",
       "probe": { "kind": "recall", "query": "Who is Maya's physiotherapist?", "relevant": ["physio"] } },
-    { "id": "ie-13", "polarity": "positive", "description": "Partner's job must outrank Maya's own job",
+    { "id": "ie-13", "known_gap": "Words only: 'work' matches Maya's job, and Tomas's note says 'job'; needs embeddings (live tier)", "polarity": "positive", "description": "Partner's job must outrank Maya's own job",
       "probe": { "kind": "recall", "query": "What does Tomas do for work?", "relevant": ["tomas_job"], "forbidden": ["job"], "rank_above_forbidden": true } },
     { "id": "ie-14", "polarity": "positive", "description": "Birthday date",
       "probe": { "kind": "recall", "query": "When is Maya's birthday?", "relevant": ["birthday"] } },

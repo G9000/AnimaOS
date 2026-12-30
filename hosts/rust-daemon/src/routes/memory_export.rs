@@ -249,7 +249,7 @@ fn all_agents(manager: &MemoryManager, known: Vec<(String, String)>) -> Vec<Expo
         .map(|(id, name)| export_agent(manager, id, name))
         .collect();
     let mut orphans: Vec<(String, String)> = Vec::new();
-    for memory in manager.get_recent(RecentMemoryOptions {
+    for memory in manager.get_recent_with_history(RecentMemoryOptions {
         limit: Some(usize::MAX),
         ..RecentMemoryOptions::default()
     }) {
@@ -326,7 +326,7 @@ fn core_entry(memory: &Memory) -> ExportedCoreEntry {
 
 fn export_agent(manager: &MemoryManager, agent_id: &str, name: &str) -> ExportedAgent {
     let (user, notes) = core_memory::blocks_for(manager, agent_id);
-    let memories: Vec<Memory> = manager.get_recent_filtered(
+    let memories: Vec<Memory> = manager.get_recent_with_history_filtered(
         RecentMemoryOptions {
             agent_id: Some(agent_id.to_string()),
             limit: Some(usize::MAX),

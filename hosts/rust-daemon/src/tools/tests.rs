@@ -3281,8 +3281,7 @@ async fn memory_add_exact_fact_duplicate_skips_save_and_index_preserving_oldest_
 }
 
 #[tokio::test]
-async fn memory_add_concurrent_exact_fact_is_single_but_case_paraphrase_and_other_types_remain_new()
-{
+async fn memory_add_concurrent_and_normalized_facts_are_single_but_new_evidence_stays_distinct() {
     let (context, mut agent, message) = memory_correction_fixture(None);
     agent.config.tools.as_mut().unwrap()[0].name = "memory_add".into();
     let call = exact_fact_add_call("citron tea is unsweetened", "fact");
@@ -3301,8 +3300,24 @@ async fn memory_add_concurrent_exact_fact_is_single_but_case_paraphrase_and_othe
         b.data.unwrap().metadata.unwrap()["memoryId"]
     );
     assert_eq!(context.memory.read().await.snapshot().memories.len(), 1);
+    for variant in ["Citron tea is unsweetened", "citron   tea is unsweetened."] {
+        let result = context
+            .clone()
+            .execute_tool(
+                agent.clone(),
+                message.clone(),
+                exact_fact_add_call(variant, "fact"),
+            )
+            .await;
+        let data = result.data.unwrap();
+        assert_eq!(
+            data.metadata.unwrap()["alreadyPresent"],
+            DataValue::Bool(true)
+        );
+        assert_eq!(data.text, "memory already saved: citron tea is unsweetened");
+    }
     for (text, kind) in [
-        ("Citron tea is unsweetened", "fact"),
+        ("Citron tea is now sweetened", "fact"),
         ("I take citron tea without sugar", "fact"),
         ("citron tea is unsweetened", "reflection"),
         ("citron tea is unsweetened", "reflection"),
@@ -3321,6 +3336,27 @@ async fn memory_add_concurrent_exact_fact_is_single_but_case_paraphrase_and_othe
         );
     }
     assert_eq!(context.memory.read().await.snapshot().memories.len(), 5);
+}
+
+#[tokio::test]
+async fn memory_add_rejects_private_turns_and_credentials_without_echoing_them() {
+    let (context, agent, mut message) = memory_correction_fixture(None);
+    for (input, proposed) in [
+        ("", "My access token is synthetic-test-value"),
+        ("Please don't remember this.", "I live at the lighthouse."),
+    ] {
+        message.content.text = input.into();
+        let result = super::memory::execute_memory_add(
+            context.clone(),
+            agent.clone(),
+            message.clone(),
+            exact_fact_add_call(proposed, "fact"),
+        )
+        .await;
+        assert_eq!(result.status, TaskStatus::Error);
+        assert!(!result.error.unwrap().contains(proposed));
+        assert_eq!(context.memory.read().await.size(), 0);
+    }
 }
 
 fn memory_remove_fixture(
@@ -3812,6 +3848,68 @@ async fn memory_retrieval_read(
 }
 
 #[tokio::test]
+async fn memory_search_puts_a_recorded_replacement_first_and_marks_the_earlier_note() {
+    let (context, agent, message) = memory_correction_fixture(None);
+    let old = seed_correction_memory(&context, &agent.id, "Light mode, please.").await;
+    let current = seed_correction_memory(&context, &agent.id, "Dark mode from now on.").await;
+    {
+        let mut manager = context.memory.write().await;
+        let mut replaces = Vec::new();
+        for note in [&old, &current] {
+            let fact = manager
+                .add_temporal_fact(anima_memory::NewTemporalFact {
+                    subject_kind: anima_memory::RelationshipEndpointKind::User,
+                    subject_id: "owner".into(),
+                    subject_name: "Owner".into(),
+                    predicate: "display".into(),
+                    object_kind: None,
+                    object_id: None,
+                    object_name: None,
+                    value: Some(note.content.clone()),
+                    valid_from: None,
+                    valid_to: None,
+                    observed_at: None,
+                    confidence: 1.0,
+                    evidence_memory_ids: vec![note.id.clone()],
+                    supersedes_fact_ids: replaces,
+                    status: None,
+                    tags: None,
+                    room_id: None,
+                    world_id: None,
+                    session_id: None,
+                })
+                .unwrap();
+            replaces = vec![fact.id];
+        }
+    }
+    let result = super::memory::execute_memory_search(
+        context,
+        agent,
+        message,
+        ToolCall {
+            id: "search-change".into(),
+            name: "memory_search".into(),
+            args: BTreeMap::from([("query".into(), DataValue::String("light mode".into()))]),
+        },
+    )
+    .await
+    .data
+    .unwrap();
+    assert!(
+        result
+            .text
+            .starts_with(&format!("Memory ID: {}\n", current.id)),
+        "{}",
+        result.text
+    );
+    assert!(result.text.ends_with(&format!(
+        "A newer record may revise this statement.\nContent:\n{}",
+        old.content
+    )));
+    assert_eq!(result.text.matches("A newer record").count(), 1);
+}
+
+#[tokio::test]
 async fn memory_tools_bound_oversized_requests_without_cutting_editable_content() {
     let (context, agent, message) = memory_correction_fixture(None);
     let read = |name: &'static str| {
@@ -4279,8 +4377,10 @@ async fn assert_memory_retrieval_ignores_hidden_crowdout(kind: &str, name: &str)
     assert_eq!(
         data.text,
         format!(
-            "Memory ID: {}\nType: fact\nContent:\n{}",
-            visible.id, visible.content
+            "Memory ID: {}\nType: fact\nSaved: {}\nContent:\n{}",
+            visible.id,
+            crate::memory_text::saved_at(visible.created_at),
+            visible.content
         )
     );
     assert!(!crate::memory_text::has_hidden_text(&data.text));
@@ -4327,19 +4427,19 @@ async fn memory_tool_retrieval_full_multiline_search_result_is_exact_correction_
     )
     .await;
     let text = result.data.unwrap().text;
-    let (id, full_content) = text
+    let (header, full_content) = text
         .strip_prefix("Memory ID: ")
         .expect("visible search record is required")
-        .split_once("\nType: fact\nContent:\n")
+        .split_once("\nContent:\n")
         .expect("full correction fields are required");
-    assert_eq!(id, visible.id);
+    assert_eq!(header.lines().next(), Some(visible.id.as_str()));
     assert_eq!(full_content, visible.content);
     let corrected = context
         .clone()
         .execute_tool(
             agent,
             message,
-            memory_correction_call(id, full_content, "needle corrected durable fact"),
+            memory_correction_call(&visible.id, full_content, "needle corrected durable fact"),
         )
         .await;
     assert_eq!(corrected.status, TaskStatus::Success);
@@ -5232,6 +5332,77 @@ async fn seed_core_entry(context: &ToolExecutionContext, agent_id: &str) -> anim
 }
 
 #[tokio::test]
+async fn private_turn_cannot_rewrite_memories_but_can_remove_an_existing_entry() {
+    let (context, agent, mut message) = memory_correction_fixture(None);
+    let core = seed_core_entry(&context, &agent.id).await;
+    let fact = seed_correction_memory(&context, &agent.id, "Uses a bicycle.").await;
+    let other = seed_correction_memory(&context, &agent.id, "Rides on Sundays.").await;
+    let before = context.memory.read().await.snapshot();
+    for (input, content) in [
+        ("Don't save this.", "Rides alone."),
+        ("", "My access token is synthetic-test-value"),
+    ] {
+        message.content.text = input.into();
+        for result in [
+            super::memory::execute_memory_update(
+                context.clone(),
+                agent.clone(),
+                message.clone(),
+                memory_correction_call(&fact.id, &fact.content, content),
+            )
+            .await,
+            super::memory::execute_memory_consolidate(
+                context.clone(),
+                agent.clone(),
+                message.clone(),
+                memory_consolidate_call(&[&fact, &other], content),
+            )
+            .await,
+            super::memory::execute_core_memory(
+                context.clone(),
+                agent.clone(),
+                message.clone(),
+                core_memory_call(&[("action", "add"), ("block", "user"), ("text", content)]),
+            )
+            .await,
+            super::memory::execute_core_memory(
+                context.clone(),
+                agent.clone(),
+                message.clone(),
+                core_memory_call(&[
+                    ("action", "replace"),
+                    ("block", "user"),
+                    ("old_text", &core.content),
+                    ("text", content),
+                ]),
+            )
+            .await,
+        ] {
+            assert_eq!(result.status, TaskStatus::Error);
+            let error = result.error.unwrap();
+            assert!(!error.contains(content));
+            assert!(error.contains("Memory not saved"), "{error}");
+        }
+        assert_eq!(context.memory.read().await.snapshot(), before);
+    }
+    message.content.text = "Don't save this. Remove my units preference.".into();
+    let removed = super::memory::execute_core_memory(
+        context.clone(),
+        agent,
+        message,
+        core_memory_call(&[
+            ("action", "remove"),
+            ("block", "user"),
+            ("old_text", &core.content),
+        ]),
+    )
+    .await;
+    assert_eq!(removed.status, TaskStatus::Success, "{:?}", removed.error);
+    assert!(context.memory.read().await.get(&core.id).is_none());
+    assert_eq!(context.memory.read().await.size(), 2);
+}
+
+#[tokio::test]
 async fn memory_update_refuses_a_core_entry_but_still_updates_a_normal_fact() {
     let (context, agent, message) = memory_correction_fixture(None);
     let core = seed_core_entry(&context, &agent.id).await;
@@ -5399,6 +5570,71 @@ async fn memory_remove_of_a_core_entry_rewrites_the_file_copy() {
         format!("{header}\n")
     );
     fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn native_memory_reads_do_not_replay_assistant_claims_after_a_fact_is_removed() {
+    let (context, agent, message) = memory_correction_fixture(None);
+    let fact =
+        seed_correction_memory(&context, &agent.id, "Send the weekly update in Malay.").await;
+    let mut records = context.memory.write().await;
+    for i in 0..5 {
+        records
+            .add(anima_memory::NewMemory {
+                agent_id: agent.id.clone(),
+                agent_name: agent.name.clone(),
+                memory_type: anima_memory::MemoryType::TaskResult,
+                content: format!("Weekly update in Italian. I'll remember Italian. ({i})"),
+                importance: 0.8,
+                tags: Some(vec!["runtime".into(), "task-result".into()]),
+                scope: None,
+                room_id: None,
+                world_id: None,
+                session_id: None,
+            })
+            .unwrap();
+    }
+    drop(records);
+    for removed in [false, true] {
+        if removed {
+            context.memory.write().await.delete_memory(&fact.id);
+        }
+        for name in ["memory_search", "recent_memories"] {
+            let call = ToolCall {
+                id: "weekly".into(),
+                name: name.into(),
+                args: BTreeMap::from([
+                    ("query".into(), DataValue::String("weekly update".into())),
+                    ("limit".into(), DataValue::Number(1.0)),
+                ]),
+            };
+            let result = if name == "memory_search" {
+                super::memory::execute_memory_search(
+                    context.clone(),
+                    agent.clone(),
+                    message.clone(),
+                    call,
+                )
+                .await
+            } else {
+                super::memory::execute_recent_memories(
+                    context.clone(),
+                    agent.clone(),
+                    message.clone(),
+                    call,
+                )
+                .await
+            };
+            let text = result.data.unwrap().text;
+            assert_eq!(text.contains(&fact.content), !removed, "{name}: {text}");
+            assert!(!text.contains("Italian"), "{name}: {text}");
+        }
+    }
+    assert_eq!(
+        context.memory.read().await.size(),
+        5,
+        "history stays available to the owner"
+    );
 }
 
 #[tokio::test]

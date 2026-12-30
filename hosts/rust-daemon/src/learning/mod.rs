@@ -1,4 +1,5 @@
 mod adoption;
+mod capture;
 mod conversation;
 pub(crate) mod diagnosis;
 mod evidence;
@@ -11,11 +12,14 @@ mod skill_source;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use conversation::{counts_as_owner_turn, owner_only_connector_chat};
+pub(crate) use capture::{contains_credentials, withhold_memory};
+pub(crate) use conversation::{counts_as_owner_turn, owner_only_connector_chat, withdraw_previous};
+#[cfg(test)]
+pub(crate) use records::LearningTrigger;
 pub(crate) use records::{
     LearningDecision, LearningMode, LearningPolicy, LearningPolicyResponse, LearningProposal,
     LearningRegistry, LearningReviewRecord, LearningReviewState, LearningSkillDraftRequest,
-    LearningSkillSource, LearningSnapshot, LearningTrigger,
+    LearningSkillSource, LearningSnapshot,
 };
 pub(crate) use service::shadow_config;
 pub(crate) use service::LearningService;

@@ -54,7 +54,7 @@
     { "id": "pe-10", "polarity": "negative", "description": "Room scoping survives a restart",
       "seed": [ { "key": "room_b", "room": "room-b", "content": "The work chat agreed on a budget of 900 euros for the offsite." } ],
       "steps": [ { "op": "roundtrip" } ],
-      "probe": { "kind": "abstain", "profile": "context", "room": "room-a", "query": "What budget did we agree for the offsite?", "distractors": ["room_b"] } },
+      "probe": { "kind": "recall", "profile": "context", "room": "room-a", "query": "What budget did we agree for the offsite?", "relevant": [], "forbidden": ["room_b"] } },
     { "id": "pe-11", "polarity": "positive", "description": "Temporal supersession survives a restart",
       "seed_facts": [ { "key": "peds", "subject": "maya", "predicate": "works_on_ward", "value": "pediatrics", "valid_from_day": 0 } ],
       "steps": [

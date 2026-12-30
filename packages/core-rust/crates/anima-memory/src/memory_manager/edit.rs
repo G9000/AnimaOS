@@ -198,19 +198,24 @@ impl MemoryManager {
     /// Removes the memory and its index entry, then strips its id from every
     /// citation. Only agent relationships left with no evidence are removed;
     /// temporal facts and temporal relationships are kept even with no evidence.
-    /// This is deliberately not `prune_relationship_evidence`, which would also
-    /// remove relationships that never cited anything.
     pub fn delete_memory(&mut self, id: &str) -> Option<MemoryDeletion> {
         self.memories.remove(id)?;
         self.index.remove_document(id);
+        Some(self.remove_citations(|cited| cited == id))
+    }
 
+    pub(super) fn remove_citations(&mut self, removed: impl Fn(&str) -> bool) -> MemoryDeletion {
+        let prune = |ids: &mut Vec<String>| {
+            let before = ids.len();
+            ids.retain(|id| !removed(id));
+            ids.len() != before
+        };
         let mut deletion = MemoryDeletion::default();
         let mut emptied = Vec::new();
         for relationship in self.agent_relationships.values_mut() {
-            if !relationship.evidence_memory_ids.iter().any(|v| v == id) {
+            if !prune(&mut relationship.evidence_memory_ids) {
                 continue;
             }
-            relationship.evidence_memory_ids.retain(|v| v != id);
             if relationship.evidence_memory_ids.is_empty() {
                 emptied.push(relationship.id.clone());
             } else {
@@ -225,14 +230,12 @@ impl MemoryManager {
         deletion.removed_relationship_ids = emptied;
 
         for fact in self.temporal_facts.values_mut() {
-            if fact.evidence_memory_ids.iter().any(|v| v == id) {
-                fact.evidence_memory_ids.retain(|v| v != id);
+            if prune(&mut fact.evidence_memory_ids) {
                 deletion.updated_fact_ids.push(fact.id.clone());
             }
         }
         for relationship in self.temporal_relationships.values_mut() {
-            if relationship.evidence_memory_ids.iter().any(|v| v == id) {
-                relationship.evidence_memory_ids.retain(|v| v != id);
+            if prune(&mut relationship.evidence_memory_ids) {
                 deletion
                     .updated_temporal_relationship_ids
                     .push(relationship.id.clone());
@@ -243,7 +246,7 @@ impl MemoryManager {
         deletion.updated_relationship_ids.sort();
         deletion.updated_fact_ids.sort();
         deletion.updated_temporal_relationship_ids.sort();
-        Some(deletion)
+        deletion
     }
 
     /// Ok(None): no such entity. Err(EntityOwnsMemories): an agent entity that is

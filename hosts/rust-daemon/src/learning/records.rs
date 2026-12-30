@@ -159,8 +159,8 @@ impl CoreProposalBlock {
     }
 }
 
-/// A core-memory edit proposed by a conversation review. Free mode applies it
-/// at once; Strict mode applies it when the owner accepts. The fields after
+/// A core-memory edit proposed by a conversation review. Inferred changes and
+/// all Strict edits require owner acceptance. The fields after
 /// `old_text` are filled in when it is applied or refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -171,6 +171,10 @@ pub(crate) struct CoreProposal {
     pub(crate) text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) old_text: Option<String>,
+    /// The review concluded that the old entry changed. The owner did not say
+    /// so directly, so Free mode leaves the edit for them to decide.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) inferred: bool,
     /// Why a core-memory rule refused the edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) error: Option<String>,
@@ -327,14 +331,22 @@ pub(crate) struct LearningRegistry {
     pub(super) conversation_counts: BTreeMap<String, u32>,
     pub(super) conversation_turns: BTreeMap<String, Vec<String>>,
 }
-/// An agent's conversation tally before one counted turn, so a run whose
-/// commit was not saved can take its turn back.
+/// Inverse of a single pending-evidence change if the run save fails.
 #[derive(Debug)]
-pub(crate) struct CountedTurn {
+pub(crate) struct TurnChange {
     agent_id: String,
     run_id: String,
-    /// False when the count was already at `CONVERSATION_EVERY`.
-    counted: bool,
+    undo: UndoTurn,
+}
+#[derive(Debug)]
+enum UndoTurn {
+    Uncount {
+        incremented: bool,
+        displaced: Option<String>,
+    },
+    Restore {
+        index: usize,
+    },
 }
 impl LearningRegistry {
     pub(crate) fn snapshot(&self) -> LearningSnapshot {
@@ -355,31 +367,67 @@ impl LearningRegistry {
     /// Counts one owner turn (`run_id`) for `agent_id`. The count stops at
     /// `CONVERSATION_EVERY`: there it stays until a conversation review is
     /// admitted, so a turn that cannot be reviewed yet retries with the next.
-    pub(crate) fn count_turn(&mut self, agent_id: &str, run_id: &str) -> CountedTurn {
+    pub(crate) fn count_turn(&mut self, agent_id: &str, run_id: &str) -> TurnChange {
         let count = self.conversation_counts.entry(agent_id.into()).or_insert(0);
-        let undo = CountedTurn {
-            agent_id: agent_id.into(),
-            run_id: run_id.into(),
-            counted: *count < CONVERSATION_EVERY,
-        };
+        let incremented = *count < CONVERSATION_EVERY;
         *count = count.saturating_add(1).min(CONVERSATION_EVERY);
         let turns = self.conversation_turns.entry(agent_id.into()).or_default();
         turns.retain(|turn| turn != run_id);
         turns.push(run_id.into());
-        let excess = turns.len().saturating_sub(CONVERSATION_EVERY as usize);
-        turns.drain(..excess);
-        undo
-    }
-    /// Takes back a `count_turn` whose run was rolled back: only that run's
-    /// turn, so a turn another run counted meanwhile is kept.
-    pub(crate) fn uncount_turn(&mut self, counted: CountedTurn) {
-        if counted.counted {
-            if let Some(count) = self.conversation_counts.get_mut(&counted.agent_id) {
-                *count = count.saturating_sub(1);
-            }
+        let displaced = (turns.len() > CONVERSATION_EVERY as usize).then(|| turns.remove(0));
+        TurnChange {
+            agent_id: agent_id.into(),
+            run_id: run_id.into(),
+            undo: UndoTurn::Uncount {
+                incremented,
+                displaced,
+            },
         }
-        if let Some(turns) = self.conversation_turns.get_mut(&counted.agent_id) {
-            turns.retain(|turn| turn != &counted.run_id);
+    }
+    /// Only the suffix counted since the last admitted review is pending.
+    pub(super) fn withdraw_pending_turn(
+        &mut self,
+        agent_id: &str,
+        run_id: &str,
+    ) -> Option<TurnChange> {
+        let count = self.conversation_counts.get_mut(agent_id)?;
+        let turns = self.conversation_turns.get_mut(agent_id)?;
+        let start = turns.len().saturating_sub(*count as usize);
+        let index = start + turns[start..].iter().position(|id| id == run_id)?;
+        *count -= 1;
+        Some(TurnChange {
+            agent_id: agent_id.into(),
+            run_id: turns.remove(index),
+            undo: UndoTurn::Restore { index },
+        })
+    }
+
+    pub(crate) fn rollback_turn(&mut self, change: TurnChange) {
+        let Some(count) = self.conversation_counts.get_mut(&change.agent_id) else {
+            return;
+        };
+        let Some(turns) = self.conversation_turns.get_mut(&change.agent_id) else {
+            return;
+        };
+        match change.undo {
+            UndoTurn::Uncount {
+                incremented,
+                displaced,
+            } => {
+                let latest = turns.last() == Some(&change.run_id);
+                *count = count.saturating_sub(u32::from(incremented));
+                turns.retain(|id| id != &change.run_id);
+                if let Some(id) = displaced.filter(|_| latest) {
+                    turns.insert(0, id);
+                }
+            }
+            UndoTurn::Restore { index } => {
+                if !turns.contains(&change.run_id) {
+                    turns.insert(index.min(turns.len()), change.run_id);
+                    turns.drain(..turns.len().saturating_sub(CONVERSATION_EVERY as usize));
+                    *count = count.saturating_add(1).min(CONVERSATION_EVERY);
+                }
+            }
         }
     }
     /// Whether `agent_id` has counted enough turns for a conversation review.

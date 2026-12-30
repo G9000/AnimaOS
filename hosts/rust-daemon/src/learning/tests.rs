@@ -214,7 +214,7 @@ fn conversation_turns_count_to_ten_and_stay_there_until_a_review_resets_them() {
     // A rolled-back commit takes its turn back.
     let mut fresh = LearningRegistry::default();
     let first = fresh.count_turn("owner", "run-0");
-    fresh.uncount_turn(first);
+    fresh.rollback_turn(first);
     assert!(!fresh.conversation_due("owner"));
     assert!(fresh.conversation_turns("owner").is_empty());
     drop(tenth);
@@ -286,12 +286,166 @@ fn response(text: &str) -> anima_core::ModelGenerateResponse {
     }
 }
 
+fn conversation_brief(owners: &[&str]) -> (Vec<String>, String) {
+    let anchors: Vec<_> = (1..=owners.len()).map(|n| format!("turn:{n}")).collect();
+    let turns: Vec<_> = owners
+        .iter()
+        .enumerate()
+        .map(|(index, text)| {
+            serde_json::json!({
+                "turn": index + 1,
+                "anchor": anchors[index],
+                "owner": {"text": text, "shortened": false},
+                "reply": {"text": "I prefer maple syrup.", "shortened": false}
+            })
+        })
+        .collect();
+    let brief = serde_json::json!({
+        "kind": "conversation",
+        "turns": turns,
+        "coreMemory": "## About you [0/1,500 chars]\n## Agent notes [8/2,500 chars]\n- old note\n"
+    });
+    (anchors, brief.to_string())
+}
+
+fn reviewed(output: serde_json::Value, owners: &[&str]) -> Vec<LearningProposal> {
+    let (anchors, brief) = conversation_brief(owners);
+    super::service::parse_proposals(&response(&output.to_string()), &anchors, Some(&brief)).unwrap()
+}
+
+fn saved_texts(proposals: &[LearningProposal]) -> Vec<&str> {
+    proposals
+        .iter()
+        .filter_map(|p| p.core_edit.as_ref()?.text.as_deref())
+        .collect()
+}
+
+#[test]
+fn an_edit_rests_on_the_owners_own_words_from_its_turn_in_any_language() {
+    let owners = [
+        "Pindah ke Ipoh bulan lepas,\n  dekat dengan ibu.",
+        "Yes.",
+        "أنا نباتي منذ سنوات",
+        "मुझे मूंगफली से एलर्जी है।",
+    ];
+    let edit = |turn, quote, text| {
+        serde_json::json!({"action":"add","block":"user","turn":turn,"quote":quote,"text":text,
+            "reason":"r"})
+    };
+    let output =
+        |edits: Vec<serde_json::Value>| serde_json::json!({"core_edits":edits,"proposals":[]});
+    let kept = reviewed(
+        output(vec![
+            edit(1, "Ipoh bulan lepas, dekat", "Tinggal di Ipoh"),
+            edit(3, "أنا نباتي", "نباتي"),
+            edit(4, "मूंगफली से एलर्जी", "मूंगफली से एलर्जी"),
+            // Said only by the agent, in another turn, or nowhere.
+            edit(1, "I prefer maple syrup.", "Prefers maple syrup"),
+            edit(2, "أنا نباتي", "نباتي"),
+        ]),
+        &owners,
+    );
+    assert_eq!(
+        saved_texts(&kept),
+        ["Tinggal di Ipoh", "نباتي", "मूंगफली से एलर्जी"]
+    );
+    assert_eq!(kept[1].anchors, ["turn:3"]);
+    let refused = reviewed(
+        output(vec![
+            edit(9, "Yes.", "x"),
+            edit(0, "Yes.", "x"),
+            edit(2, "", "x"),
+            edit(2, ".", "x"),
+            serde_json::json!({"action":"add","block":"user","text":"x","reason":"no quote"}),
+        ]),
+        &owners,
+    );
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+#[test]
+fn a_turn_the_reviewer_reports_as_private_gives_nothing() {
+    let (anchors, brief) = conversation_brief(&[
+        "Je travaille chez Orbe, garde ça pour toi.",
+        "J'habite à Lyon",
+    ]);
+    let review = |withheld: serde_json::Value| {
+        let output = serde_json::json!({"withheld":[withheld],
+        "proposals":[{"observation":"o","suggestion":"Travail en silence","anchors":["turn:1"],
+            "quote":"Je travaille chez Orbe"}],
+        "core_edits":[
+            {"action":"add","block":"user","turn":1,"quote":"Je travaille chez Orbe","reason":"r"},
+            {"action":"add","block":"user","turn":2,"quote":"J'habite à Lyon","reason":"r"}
+        ]});
+        super::service::parse_proposals(&response(&output.to_string()), &anchors, Some(&brief))
+    };
+    for named in [1.into(), "1".into(), "turn:1".into()] {
+        let kept = review(named).unwrap();
+        assert_eq!(saved_texts(&kept), ["J'habite à Lyon"]);
+        assert_eq!(kept.len(), 1);
+    }
+    // An unclear one fails the review. Guessing could keep the private turn.
+    for unclear in [0.into(), 3.into(), "the first".into(), true.into()] {
+        assert!(review(unclear).is_err());
+    }
+}
+
+#[test]
+fn credentials_never_reach_a_proposal_through_any_field() {
+    let secret = "ghp_123456789abcdefgh";
+    for field in ["quote", "text", "reason"] {
+        let mut edit = serde_json::json!({"action":"add","block":"notes","turn":1,
+            "quote":"Use the deploy key","text":"Deploys use a key","reason":"r"});
+        edit[field] = format!("{secret}").into();
+        let kept = reviewed(
+            serde_json::json!({"proposals":[],"core_edits":[edit]}),
+            &[&format!("Use the deploy key {secret}")],
+        );
+        assert!(kept.is_empty(), "{field}");
+    }
+}
+
+#[test]
+fn only_a_change_the_owner_stated_and_the_reviewer_read_in_full_applies_by_itself() {
+    let owner = "Bukan lagi nota lama. Sekarang selalu semak hasilnya.";
+    let (anchors, brief) = conversation_brief(&[owner]);
+    let propose = |action: &str, stated: Option<bool>| {
+        let mut edit = serde_json::json!({"action":action,"block":"notes","turn":1,
+            "quote":owner,"reason":"r"});
+        if action != "add" {
+            edit["old_text"] = "old note".into();
+        }
+        if let Some(stated) = stated {
+            edit["stated"] = stated.into();
+        }
+        let output = serde_json::json!({"proposals":[],"core_edits":[edit]}).to_string();
+        super::service::parse_proposals(&response(&output), &anchors, Some(&brief))
+            .unwrap()
+            .remove(0)
+    };
+    let full: serde_json::Value = serde_json::from_str(&brief).unwrap();
+    let mut cut = full.clone();
+    cut["turns"][0]["owner"]["shortened"] = true.into();
+    let applies = |brief: &serde_json::Value, proposal: &LearningProposal| {
+        super::capture::automatic_edit(brief, proposal).is_some()
+    };
+    for action in ["replace", "remove"] {
+        assert!(applies(&full, &propose(action, Some(true))));
+        assert!(!applies(&cut, &propose(action, Some(true))));
+        assert!(!applies(&full, &propose(action, Some(false))));
+        assert!(!applies(&full, &propose(action, None)));
+    }
+    assert!(applies(&cut, &propose("add", None)));
+}
+
 #[test]
 fn a_conversation_review_keeps_at_most_five_well_formed_core_edits() {
-    let anchors = vec!["turn:a".to_string()];
+    let mut owner: Vec<_> = (0..7).map(|n| format!("I prefer option {n}.")).collect();
+    owner.push("Check the ledger after each import.".into());
+    let (anchors, brief) = conversation_brief(&[&owner.join("\n")]);
     let edit = |n: usize| {
         format!(
-            "{{\"action\":\"add\",\"block\":\"user\",\"text\":\"fact {n}\",\"reason\":\"said so\"}}"
+            "{{\"action\":\"add\",\"block\":\"user\",\"turn\":1,\"quote\":\"I prefer option {n}.\",\"reason\":\"said so\"}}"
         )
     };
     let malformed = [
@@ -305,43 +459,68 @@ fn a_conversation_review_keeps_at_most_five_well_formed_core_edits() {
     let mut edits: Vec<String> = malformed.iter().map(|text| text.to_string()).collect();
     edits.extend((0..7).map(edit));
     let text = format!(
-        "{{\"proposals\":[{{\"observation\":\"o\",\"suggestion\":\"s\",\"anchors\":[\"turn:a\"]}}],\"core_edits\":[{}]}}",
+        "{{\"proposals\":[{{\"observation\":\"o\",\"suggestion\":\"Check the ledger after each import.\",\"anchors\":[\"turn:1\"],\"quote\":\"Check the ledger after each import.\"}}],\"core_edits\":[{}]}}",
         edits.join(",")
     );
     // The first five edits are the malformed ones: each is dropped, and the
     // cap applies before filtering, so no well-formed edit is kept.
-    let parsed = super::service::parse_proposals(&response(&text), &anchors, true).unwrap();
+    let parsed = super::service::parse_proposals(&response(&text), &anchors, Some(&brief)).unwrap();
     assert_eq!(parsed.len(), 1);
 
     let text = format!(
         "{{\"proposals\":[],\"core_edits\":[{}]}}",
         (0..7).map(edit).collect::<Vec<_>>().join(",")
     );
-    let parsed = super::service::parse_proposals(&response(&text), &anchors, true).unwrap();
+    let parsed = super::service::parse_proposals(&response(&text), &anchors, Some(&brief)).unwrap();
     assert_eq!(parsed.len(), CORE_EDIT_LIMIT, "extra edits are dropped");
     let first = &parsed[0];
     let core = first.core_edit.as_ref().unwrap();
     assert_eq!(core.action, CoreProposalAction::Add);
     assert_eq!(core.block, CoreProposalBlock::User);
-    assert_eq!(first.suggestion, "Add to About you: fact 0");
+    assert_eq!(first.suggestion, "Add to About you: I prefer option 0.");
     assert_eq!(first.observation, "said so");
     assert_eq!(first.anchors, anchors);
     // A task review never proposes core edits.
-    assert!(super::service::parse_proposals(&response(&text), &anchors, false).is_err());
+    assert!(super::service::parse_proposals(&response(&text), &anchors, None).is_err());
 }
 
 #[test]
-fn empty_text_or_old_text_counts_as_absent_in_core_edits() {
-    // Models echo the schema and send the unused field empty.
-    let anchors = vec!["turn:a".to_string()];
+fn a_conversation_lesson_needs_the_owners_words_from_a_turn_it_cites() {
+    let lesson = |anchor, quote: Option<&str>| {
+        serde_json::json!({"observation":"o","suggestion":"Reconcile after every import",
+            "anchors":[anchor],"quote":quote})
+    };
+    let owners = ["Lepas import, semak lejar dulu.", "Baik."];
+    for (proposal, expected) in [
+        (lesson("turn:1", Some("semak lejar")), 1),
+        (lesson("turn:2", Some("semak lejar")), 0),
+        (lesson("turn:1", Some("maple syrup")), 0),
+        (lesson("turn:1", None), 0),
+    ] {
+        let kept = reviewed(serde_json::json!({"proposals":[proposal]}), &owners);
+        assert_eq!(kept.len(), expected);
+    }
+    // A task review has receipts for evidence, but the same secrets rule.
+    let task = r#"{"proposals":[
+        {"observation":"PIN code = 1234","suggestion":"Use this PIN.","anchors":["input"]},
+        {"observation":"Three repeated checks","suggestion":"Check once before retrying.","anchors":["input"]}
+    ]}"#;
+    let parsed = super::service::parse_proposals(&response(task), &["input".into()], None).unwrap();
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].suggestion, "Check once before retrying.");
+}
+
+#[test]
+fn an_empty_unused_old_text_counts_as_absent_in_core_edits() {
+    let (anchors, brief) = conversation_brief(&["I am vegetarian.\nRemove my old note."]);
     let text = "{\"proposals\":[],\"core_edits\":[\
-        {\"action\":\"add\",\"block\":\"user\",\"text\":\"Is vegetarian.\",\"old_text\":\"\",\"reason\":\"stated\"},\
-        {\"action\":\"remove\",\"block\":\"notes\",\"text\":\" \",\"old_text\":\"old note\",\"reason\":\"stale\"}]}";
-    let parsed = super::service::parse_proposals(&response(text), &anchors, true).unwrap();
+        {\"action\":\"add\",\"block\":\"user\",\"turn\":1,\"quote\":\"I am vegetarian.\",\"old_text\":\"\",\"reason\":\"stated\"},\
+        {\"action\":\"remove\",\"block\":\"notes\",\"turn\":1,\"quote\":\"Remove my old note.\",\"old_text\":\"old note\",\"reason\":\"stale\"}]}";
+    let parsed = super::service::parse_proposals(&response(text), &anchors, Some(&brief)).unwrap();
     assert_eq!(parsed.len(), 2);
     let add = parsed[0].core_edit.as_ref().unwrap();
     assert_eq!(add.action, CoreProposalAction::Add);
-    assert_eq!(add.text.as_deref(), Some("Is vegetarian."));
+    assert_eq!(add.text.as_deref(), Some("I am vegetarian."));
     assert_eq!(add.old_text, None);
     let remove = parsed[1].core_edit.as_ref().unwrap();
     assert_eq!(remove.action, CoreProposalAction::Remove);
@@ -356,6 +535,7 @@ fn core_proposals_describe_each_edit_for_the_owner() {
         block,
         text: text.map(Into::into),
         old_text: old_text.map(Into::into),
+        inferred: false,
         error: None,
         previous_text: None,
         removed: None,
@@ -401,6 +581,7 @@ fn a_stored_review_without_core_fields_or_counts_loads() {
         block: CoreProposalBlock::User,
         text: Some("x".into()),
         old_text: None,
+        inferred: false,
         error: None,
         previous_text: None,
         removed: None,
@@ -899,7 +1080,7 @@ fn a_rolled_back_turn_takes_back_only_itself() {
     let first = registry.count_turn("owner", "run-a");
     // Another run counts while the first one's save is pending.
     registry.count_turn("owner", "run-b");
-    registry.uncount_turn(first);
+    registry.rollback_turn(first);
     assert_eq!(registry.conversation_counts["owner"], 1);
     assert_eq!(
         registry.conversation_turns("owner"),
@@ -908,11 +1089,55 @@ fn a_rolled_back_turn_takes_back_only_itself() {
 }
 
 #[test]
+fn a_failed_save_restores_the_displaced_evidence_when_a_review_is_overdue() {
+    let mut registry = LearningRegistry::default();
+    for index in 0..CONVERSATION_EVERY {
+        registry.count_turn("owner", &format!("turn-{index}"));
+    }
+    let before = registry.snapshot();
+    let change = registry.count_turn("owner", "unsaved");
+    registry.rollback_turn(change);
+    assert_eq!(registry.snapshot(), before);
+
+    registry.reset_conversation("owner");
+    let before = registry.snapshot();
+    let change = registry.count_turn("owner", "first-after-review");
+    registry.rollback_turn(change);
+    assert_eq!(registry.snapshot(), before);
+}
+
+#[test]
+fn withdrawing_an_unreviewed_turn_is_reversible_and_never_reopens_a_review() {
+    let mut registry = LearningRegistry::default();
+    registry.count_turn("owner", "admitted");
+    registry.reset_conversation("owner");
+    registry.count_turn("owner", "earlier");
+    registry.count_turn("owner", "other-session");
+    assert!(registry
+        .withdraw_pending_turn("owner", "admitted")
+        .is_none());
+    assert!(registry.withdraw_pending_turn("other", "earlier").is_none());
+    let change = registry.withdraw_pending_turn("owner", "earlier").unwrap();
+    assert_eq!(registry.conversation_counts["owner"], 1);
+    assert_eq!(
+        registry.conversation_turns("owner"),
+        ["admitted", "other-session"]
+    );
+    registry.count_turn("owner", "later");
+    registry.rollback_turn(change);
+    assert_eq!(registry.conversation_counts["owner"], 3);
+    assert_eq!(
+        registry.conversation_turns("owner"),
+        ["admitted", "earlier", "other-session", "later"]
+    );
+}
+
+#[test]
 fn skill_learning_review_accepts_an_anchored_targeted_skill_patch() {
     let response = response(
         r#"{"proposals":[{"observation":"The procedure omitted checking the saved result.","suggestion":"Read back the output before reporting success.","anchors":["input"],"skill":{"slug":"notes","expected_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","patches":[{"old_text":"Write the file.","new_text":"Write the file, then read it back."}]}}]}"#,
     );
-    let proposals = super::service::parse_proposals(&response, &["input".into()], false);
+    let proposals = super::service::parse_proposals(&response, &["input".into()], None);
     assert!(
         proposals.is_ok(),
         "a bounded skill patch must survive the reviewer parser"

@@ -2982,6 +2982,23 @@ impl AgentRunCoordinator {
             .await;
         }
 
+        // Check the full turn before any truncation and outside the state lock.
+        // Goal checks can append evidence under the lock, so screen those there.
+        let mut delta = runtime.run_delta_since(&base);
+        if opening {
+            welcome::keep_greeting(&mut delta, result.status == anima_core::TaskStatus::Success);
+        }
+        let capture_allowed = !workspace_primary_memory
+            && !delta.messages.iter().any(|message| {
+                message.role == anima_core::MessageRole::User
+                    && crate::learning::withhold_memory(&message.content.text)
+            })
+            && (goal_check_run
+                || !result
+                    .data
+                    .as_ref()
+                    .is_some_and(|reply| crate::learning::contains_credentials(&reply.text)));
+
         // Phase C: merge exactly this run's changes, let the source commit, then
         // save; a rejected or undurable commit removes exactly those changes
         // (spec §4.4 items 3–4).
@@ -2994,7 +3011,8 @@ impl AgentRunCoordinator {
             agent_name,
             change_set,
             finished,
-            counted_turn,
+            capture_allowed,
+            turn_change,
             previous_automation_events,
             previous_skills,
             memory,
@@ -3010,13 +3028,6 @@ impl AgentRunCoordinator {
             guard
                 .ensure_profile_owned()
                 .map_err(|e| ApiError::service_unavailable(e.to_string()))?;
-            let mut delta = runtime.run_delta_since(&base);
-            if opening {
-                welcome::keep_greeting(
-                    &mut delta,
-                    result.status == anima_core::TaskStatus::Success,
-                );
-            }
             let mut change_set =
                 RunChangeSet::new(run_id.clone(), agent_id.clone(), room_id.clone(), delta);
             crate::tools::handoff::redact_events(
@@ -3152,24 +3163,36 @@ impl AgentRunCoordinator {
             if let Some(run) = &finished {
                 crate::skills::experience::settle_registry_run(&mut guard.skills, run);
             }
-            // An owner chat turn counts toward the next conversation review.
-            // The count is saved with this commit and taken back without it.
-            let counted_turn = finished
+            let capture_allowed = capture_allowed
+                && (!goal_check_run
+                    || !result
+                        .data
+                        .as_ref()
+                        .is_some_and(|reply| crate::learning::contains_credentials(&reply.text)));
+            let owner_message = change_set
+                .delta
+                .messages
+                .iter()
+                .find(|message| message.role == anima_core::MessageRole::User);
+            let turn_change = finished
                 .as_ref()
+                .filter(|_| !workspace_primary_memory)
                 .filter(|run| {
                     crate::learning::counts_as_owner_turn(
                         run,
                         &original_config,
-                        change_set
-                            .delta
-                            .messages
-                            .iter()
-                            .find(|message| message.role == anima_core::MessageRole::User),
+                        owner_message,
                         result.data.as_ref().map(|reply| reply.text.as_str()),
                         crate::learning::owner_only_connector_chat(&guard, run),
                     )
                 })
-                .map(|_| guard.learning.count_turn(&agent_id, &run_id));
+                .and_then(|run| {
+                    if capture_allowed {
+                        Some(guard.learning.count_turn(&agent_id, &run_id))
+                    } else {
+                        crate::learning::withdraw_previous(&mut guard, run, owner_message?)
+                    }
+                });
             let previous_automation_events = guard.automation_events.clone();
             if let Some(record) = &finished {
                 if let Err(error) = crate::schedules::event::enqueue_native(&mut guard, record) {
@@ -3181,7 +3204,8 @@ impl AgentRunCoordinator {
                 agent_name,
                 change_set,
                 finished,
-                counted_turn,
+                capture_allowed,
+                turn_change,
                 previous_automation_events,
                 previous_skills,
                 guard.memory_handle(),
@@ -3194,13 +3218,13 @@ impl AgentRunCoordinator {
                 guard.take_side_posts(),
             )
         };
-        let turn_counted = counted_turn.is_some();
+        let turn_counted = capture_allowed && turn_change.is_some();
         if let Err(error) = persist_request.save().await {
             let mut guard = self.state.write().await;
             guard.automation_events = previous_automation_events;
             guard.skills = previous_skills;
-            if let Some(counted) = counted_turn {
-                guard.learning.uncount_turn(counted);
+            if let Some(change) = turn_change {
+                guard.learning.rollback_turn(change);
             }
             guard.revert_side_posts(side_posts);
             if let Some((agent, session, results, activity)) = helper_result_undo {
@@ -3327,7 +3351,7 @@ impl AgentRunCoordinator {
                 .data
                 .as_ref()
                 .is_some_and(|reply| crate::schedules::is_silent_checkin_reply(&reply.text));
-        if !silent_checkin && !workspace_primary_memory {
+        if !silent_checkin && capture_allowed {
             persist_task_result_memory(
                 &result,
                 &agent_id,
@@ -3341,10 +3365,7 @@ impl AgentRunCoordinator {
 
         // The same owner turns that count toward a conversation review also go
         // to the external memory provider, in the background (a no-op for none).
-        if turn_counted
-            && !workspace_primary_memory
-            && !crate::memory_provider::binding::configured(&original_config)
-        {
+        if turn_counted && !crate::memory_provider::binding::configured(&original_config) {
             let profile_owner = self.state.read().await.profile_owner();
             crate::memory_provider::sync_turn_with_owner(profile_owner, || {
                 anima_memory::TurnRecord {
@@ -3375,7 +3396,7 @@ impl AgentRunCoordinator {
             .as_ref()
             .is_some_and(|run| run.status == RunStatus::Completed)
             && !silent_checkin;
-        if (review_task || turn_counted) && !workspace_primary_memory {
+        if (review_task || turn_counted) && capture_allowed {
             let learning = self.learning.clone();
             let source_agent = agent_id.clone();
             let source_run = run_id.clone();
@@ -3704,6 +3725,9 @@ async fn persist_task_result_memory(
     let Some(content) = result.data.as_ref() else {
         return;
     };
+    if result.status != anima_core::TaskStatus::Success || content.text.trim().is_empty() {
+        return;
+    }
 
     let persist_result: Result<_, String> = {
         let mut memory_guard = memory.write().await;
@@ -3713,7 +3737,7 @@ async fn persist_task_result_memory(
             agent_name: runtime_name.to_string(),
             memory_type: MemoryType::TaskResult,
             content: content.text.clone(),
-            importance: 0.8,
+            importance: 0.25,
             tags: Some(vec!["runtime".into(), "task-result".into()]),
             scope: None,
             room_id: None,

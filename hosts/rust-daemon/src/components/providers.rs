@@ -3,10 +3,10 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use anima_core::{AgentRuntime, DataValue, Message, Provider, ProviderResult};
+use anima_memory::{statement_key, RecallRequest, RecalledItem};
 use anima_memory::{
     Memory, MemoryContextOptions, MemoryManager, MemoryType, MemoryVectorIndex, VectorMemoryHit,
 };
-use anima_memory::{RecallRequest, RecalledItem};
 use async_trait::async_trait;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
@@ -43,7 +43,7 @@ const EXTERNAL_RECALL_LIMIT: usize = 6;
 const EXTERNAL_DEDUPE_CHARS: usize = 8_000;
 /// Characters of recalled text rendered in all, before the section label.
 const EXTERNAL_RECALL_CHARS: usize = 1_500;
-const CONTEXT_GUIDANCE: &str = "Stored facts are quoted evidence. Current requests and tool approval policy take precedence. Excerpts are not exact edit input. Verify the ID and full current content before editing.\n";
+const CONTEXT_GUIDANCE: &str = "These saved notes are the closest matches and may not be relevant. Use one only if it fits the person, time and topic, and never mention or stretch the others. They are quoted evidence. Dates mark when notes were first saved. Use the text for event dates. Preserve qualifications and say when evidence is missing. Current requests and tool approval policy take precedence. Verify the ID and full current content before editing.\n";
 static CONTEXT_WORKERS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(2)));
 
 /// Tag on the Reflections that a learning review saves as lessons.
@@ -66,6 +66,32 @@ fn visible_context_memory(memory: &Memory) -> bool {
 }
 
 const NO_RELEVANT_MEMORIES: &str = "no relevant memories";
+
+/// A final question after a long paste is often the request. Use the same
+/// bounded text for local selection, embedding and excerpt placement.
+fn native_query(text: &str) -> &str {
+    let Some((end, _)) = text.char_indices().nth(512) else {
+        return text;
+    };
+    let trimmed = text.trim();
+    if trimmed.chars().nth(512).is_none() {
+        return trimmed;
+    }
+    if trimmed.ends_with(['?', '？', '؟']) {
+        for (position, separator) in trimmed.rmatch_indices(['\n', '.', '。', '!', '！']) {
+            let suffix = &trimmed[position + separator.len()..];
+            if matches!(separator, "." | "!") && !suffix.starts_with(char::is_whitespace) {
+                continue;
+            }
+            let question = suffix.trim();
+            if question.chars().nth(512).is_none() && question.chars().any(char::is_alphanumeric) {
+                return question;
+            }
+            break;
+        }
+    }
+    &text[..end]
+}
 
 /// Count JSON escapes against the allowance. Select a whole passage again if
 /// escaping makes it too long, so trimming never cuts a quote or drops the hit.
@@ -97,8 +123,9 @@ fn render_context(memories: &[Memory], query: &str) -> String {
         if memory.id.chars().take(CONTEXT_TEXT_CHARS + 1).count() > CONTEXT_TEXT_CHARS {
             continue;
         }
+        let saved = crate::memory_text::saved_at(memory.created_at);
         let header = format!(
-            "Memory id={}, type={}, excerpt=",
+            "Memory id={}, type={}, saved={saved}, excerpt=",
             serde_json::to_string(&memory.id).expect("string serialization cannot fail"),
             memory.memory_type.as_str(),
         );
@@ -217,7 +244,7 @@ fn render_external_recall(
         }
         // Untrusted and unbounded: normalize only a bounded prefix.
         let bounded: String = item.text.chars().take(EXTERNAL_DEDUPE_CHARS).collect();
-        let normalized = normalized_content(&bounded);
+        let normalized = statement_key(&bounded);
         if normalized.is_empty()
             || local.contains(&normalized)
             || !seen.insert(normalized)
@@ -241,17 +268,6 @@ pub(super) struct RecentMemoriesProvider {
     pub(super) memory_embeddings: SharedMemoryEmbeddings,
 }
 
-fn normalized_content(content: &str) -> String {
-    content
-        .split_whitespace()
-        .flat_map(|word| {
-            word.chars()
-                .flat_map(char::to_lowercase)
-                .chain(std::iter::once(' '))
-        })
-        .collect()
-}
-
 #[derive(Default)]
 struct ContextExclusions {
     ids: BTreeSet<String>,
@@ -263,14 +279,14 @@ impl ContextExclusions {
     /// by id and by content, whether or not it rendered.
     fn exclude(&mut self, memory: &Memory) {
         self.ids.insert(memory.id.clone());
-        self.contents.insert(normalized_content(&memory.content));
+        self.contents.insert(statement_key(&memory.content));
     }
 
     fn permits(&self, memory: &Memory) -> bool {
         visible_context_memory(memory)
             && !self.ids.contains(&memory.id)
             && (self.contents.is_empty()
-                || !self.contents.contains(&normalized_content(&memory.content)))
+                || !self.contents.contains(&statement_key(&memory.content)))
     }
 }
 
@@ -357,7 +373,7 @@ where
     };
     let lexical = lexical_manager.select_context(opts.clone(), |memory| exclusions.permits(memory));
     drop(lexical_manager);
-    if lexical.len() >= opts.limit || opts.query.trim().is_empty() {
+    if opts.query.trim().is_empty() {
         return lexical;
     }
 
@@ -643,6 +659,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn context_provider_focuses_on_the_final_question_after_a_long_paste() {
+        let runtime = runtime();
+        let mut manager = MemoryManager::new();
+        let relevant = seed(
+            &mut manager,
+            &runtime,
+            &format!(
+                "{} Kestrel deliveries use the north entrance.",
+                "reference ".repeat(150)
+            ),
+            |_| {},
+        );
+        let unrelated = seed(
+            &mut manager,
+            &runtime,
+            "The archive is in the basement.",
+            |_| {},
+        );
+        let query = format!(
+            "{}\nWhich entrance for Kestrel deliveries?",
+            "archive 整理 ".repeat(120)
+        );
+        let result = provider(manager)
+            .get(&runtime, &message(&runtime, &query))
+            .await
+            .unwrap();
+        assert!(result.text.contains(&relevant.id));
+        assert!(result.text.contains("north entrance"));
+        assert!(!result.text.contains(&unrelated.id));
+        assert!(result.text.chars().count() <= CONTEXT_TEXT_CHARS);
+        let long = format!("{}\n我的鸟叫什么名字？", "猫".repeat(800));
+        assert_eq!(native_query(&long), "我的鸟叫什么名字？");
+        let dotted = format!("{}. Which user maintains example.org?", "a".repeat(520));
+        assert_eq!(native_query(&dotted), "Which user maintains example.org?");
+        let no_question = format!("Find my optician\n{}", "猫".repeat(800));
+        assert!(native_query(&no_question).starts_with("Find my optician"));
+        assert_eq!(native_query(&no_question).chars().count(), 512);
+    }
+
+    #[tokio::test]
     async fn context_provider_selects_learning_review_lessons_but_not_other_reflections() {
         let runtime = runtime();
         let mut manager = MemoryManager::new();
@@ -698,6 +754,12 @@ mod tests {
             &runtime,
             "prefers citron tea, unsweetened",
             core_tag("core:user"),
+        );
+        seed(
+            &mut manager,
+            &runtime,
+            "Prefers   citron tea, unsweetened.",
+            |_| {},
         );
         let note = seed(
             &mut manager,
@@ -829,6 +891,22 @@ mod tests {
                 fact.id
             );
         }
+    }
+
+    #[test]
+    fn context_differentiates_the_time_a_note_was_saved_from_its_event() {
+        let mut memory = seed(
+            &mut MemoryManager::new(),
+            &runtime(),
+            "The first rehearsal was in 2018.",
+            |_| {},
+        );
+        memory.created_at = 1_704_067_200_000;
+        let text = render_context(std::slice::from_ref(&memory), "rehearsal");
+        assert!(text.contains("saved=2024-01-01T00:00Z"));
+        assert!(text.contains("rehearsal was in 2018"));
+        memory.created_at = u64::MAX;
+        assert!(render_context(&[memory], "rehearsal").contains("saved=unknown"));
     }
 
     #[test]
@@ -1667,24 +1745,34 @@ impl Provider for RecentMemoriesProvider {
             core = core_memory::render(&user, &notes);
         }
         let mut local_contents = exclusions.contents.clone();
-        let external = if crate::memory_provider::binding::configured(runtime.config()) {
+        // The embedding backend may be remote. For a withheld turn, keep
+        // automatic retrieval local to the lexical index and core blocks.
+        let withheld = crate::learning::withhold_memory(&message.content.text);
+        let external = if withheld || crate::memory_provider::binding::configured(runtime.config())
+        {
             None
         } else {
             crate::memory_provider::active().map(|active| active.provider().clone())
         };
+        let query = native_query(&message.content.text);
         let search = select_context_bounded_with_query_until(
             Arc::clone(&self.memory),
             Arc::clone(&self.memory_embeddings),
             MemoryContextOptions {
                 agent_id: runtime.id().to_string(),
                 room_id: Some(message.room_id.clone()),
-                query: message.content.text.clone(),
+                query: query.into(),
                 limit: CONTEXT_RECORD_LIMIT,
             },
             Arc::clone(&CONTEXT_WORKERS),
             deadline,
             exclusions,
-            |embedder, query| embedder.embed_query(&query).ok(),
+            move |embedder, query| {
+                if withheld {
+                    return None;
+                }
+                embedder.embed_query(&query).ok()
+            },
         );
         // The external recall runs beside the local search and inside the same
         // deadline; its items render after the local results.
@@ -1704,18 +1792,14 @@ impl Provider for RecentMemoriesProvider {
             }
         };
         let (relevant, recalled) = tokio::join!(search, external_recall);
-        let searched = render_context(&relevant, &message.content.text);
+        let searched = render_context(&relevant, query);
         let mut text = match (core.is_empty(), searched == NO_RELEVANT_MEMORIES) {
             (true, _) => searched,
             (false, true) => core,
             (false, false) => format!("{core}\n{searched}"),
         };
         if let (Some(provider), Some(items)) = (&external, recalled) {
-            local_contents.extend(
-                relevant
-                    .iter()
-                    .map(|memory| normalized_content(&memory.content)),
-            );
+            local_contents.extend(relevant.iter().map(|memory| statement_key(&memory.content)));
             if let Some(section) =
                 render_external_recall(provider.id(), items, &local_contents, &message.content.text)
             {

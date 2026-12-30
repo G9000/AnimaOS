@@ -577,6 +577,7 @@ describe('@animaos/sdk daemon clients', () => {
         minImportance: 0.2,
         maxMemories: 100,
         decayHalfLifeMillis: 86_400_000,
+        protectImportantFacts: true,
       }),
     ).resolves.toMatchObject({
       decayedMemories: [expect.objectContaining({ memoryId: 'memory-9' })],
@@ -665,6 +666,7 @@ describe('@animaos/sdk daemon clients', () => {
           minImportance: 0.2,
           maxMemories: 100,
           decayHalfLifeMillis: 86_400_000,
+          protectImportantFacts: true,
         }),
       }),
     );

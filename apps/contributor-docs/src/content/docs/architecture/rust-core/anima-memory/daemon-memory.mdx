@@ -16,7 +16,7 @@ Each agent has two small always-on blocks shown at the top of every run's contex
 
 One entry is at most 500 characters. Budgets count characters, not bytes. An entry is an ordinary **private `Fact`** in the memory store tagged `core:user` or `core:notes`, with importance 0.9, so history, export, retention protection and threat scanning apply to it. A block pushed over budget by older data renders until the budget is reached and ends with `- … N more not shown`.
 
-- **Tool:** `core_memory { action: add | replace | remove, block: user | notes, text?, old_text? }`. `old_text` is a unique substring of one entry, matched with whitespace collapsed. A full block refuses `add`; an exact duplicate is a no-op; text the threat scanner flags is refused.
+- The `core_memory` tool supports `add`, `replace` and `remove` in the `user` and `notes` blocks. `old_text` must uniquely match an entry after collapsing whitespace. A repeated statement within one block reuses its original entry, even when the block is full. The tool refuses flagged text.
 - **Owner routes** (local owner, `no-store`): `GET /api/agents/{agent_id}/core-memory`, `POST .../core-memory/{block}`, `PATCH .../core-memory/{block}/{entry_id}`, `DELETE .../core-memory/{block}/{entry_id}`. Same budgets; flagged text is saved with `warnings`. Generic memory routes refuse to edit a core entry or add a core tag.
 - **Flagged entries** render as `[entry hidden: flagged <ids>]` in context and in `memory_search` / `recent_memories`, which still show their id.
 - **File copy:** after every change and once at boot the daemon writes read-only `USER.md` and `MEMORY.md` under `<workspace>/.animaos-swarm/agent-profiles/<hex agent id>/`. Edits to them are overwritten, and agent writes to them are refused.
@@ -25,13 +25,24 @@ One entry is at most 500 characters. Budgets count characters, not bytes. An ent
 
 ## Conversation Reviews
 
-Every 10 owner messages per agent (`CONVERSATION_EVERY` in `learning/records.rs`), when learning is on for the agent, the daemon reviews the recent conversation (`learning/conversation.rs`). Counted turns are completed, top-level runs the owner started from web, API or an owner-only Telegram or Discord chat on the agent itself; check-ins, silent replies, helpers, delegations, peers and swarm traffic do not count. A review may propose up to 5 core-memory edits plus lessons:
+When learning is enabled, every ten eligible owner turns make a conversation review due. The daemon counts completed, top-level runs from the web console, API and owner-only Telegram or Discord chats. Check-ins, silent replies, helper or peer traffic and runs using workspace-primary memory stay out of the native review queue. The daily limits are eight conversation reviews and two task reviews per agent.
 
-- **Free** autonomy: edits apply at once through the `core_memory` rules, each with Undo.
-- **Strict**: edits wait on the review card for the owner.
-- An edit that breaks a rule shows as failed with the reason.
-- Limits: 8 conversation reviews per agent per 24 hours (`CONVERSATION_DAILY_LIMIT`); task reviews keep 2 per day (`DAILY_LIMIT`).
-- The external memory provider's turn sync uses the same "owner turn" filter.
+The model judges meaning, in whatever language the owner writes: what will matter later, what is only a joke, quotation or passing request, and which turns the owner wants kept private. The daemon checks what it can prove:
+
+- The quote is the owner's exact text from the numbered turn. A reply cannot support an edit.
+- No quote, saved text or lesson matches a credential format.
+- Nothing from a turn listed in `withheld` is kept. The model may name a turn by number or anchor. An unclear entry fails the whole review.
+- The saved text fits the core-memory limits and does not repeat an entry.
+
+Each edit carries the owner's exact words (`quote`), the entry to save (`text`), a reason and, for a replacement or removal, the complete old entry. The saved text may resolve a pronoun or turn a relative date into a calendar date, so the owner sees it with its source turn. The daemon cannot prove that a rewording is faithful. Undo and the source link cover that case.
+
+Before any model call, the host also screens the full turn for common opt-out phrases and credential formats. This is a safety floor with known phrases in a few languages. It suppresses the automatic reply copy, learning and external turn sync. An explicit request to withhold the last message can remove the previous pending owner turn in the same chat. Persisted chats and past reviews stay intact. An opt-out that the floor does not recognize still reaches the configured reviewer, which has to report it.
+
+A turn's evidence includes its date. When the budget is tight, long messages keep their beginning and end, and replies shrink before the owner's words.
+
+- In **Strict** mode changes await the owner.
+- In **Free** mode an addition applies immediately. A replacement or removal applies only when the model reports that the owner said the old entry is wrong or asked for the change, and the turn was read in full. Otherwise the proposal has `inferred: true` and waits for the owner. The commit checks the entry again under the memory lock.
+- A repeated lesson or addition gets no new Undo target. Undo checks for later edits before reverting a saved lesson.
 
 ## Stores and Persistence
 
@@ -42,7 +53,7 @@ The daemon owns one `MemoryManager` (built from `ANIMAOS_RS_MEMORY_TEXT_ANALYZER
 3. Otherwise, when `ANIMAOS_RS_CONTROL_PLANE_FILE` is set: `memory.sqlite` in the same directory.
 4. Otherwise memory-only.
 
-Retention runs (`POST /api/memories/retention`) call `apply_retention_protecting`, which skips core entries.
+Retention runs (`POST /api/memories/retention`) protect core entries. By default `apply_strict_retention_at` enforces the requested age limit and half-life. Setting `protectImportantFacts` to `true` selects [priority-based aging](/architecture/rust-core/anima-memory/#retention). Importance and capacity limits still apply.
 
 ## Embeddings
 
@@ -60,11 +71,21 @@ Retention runs (`POST /api/memories/retention`) call `apply_retention_protecting
 
 ## Automatic Context
 
-Before a run, the `recent_memories` provider (`components/providers.rs`) selects up to six of the agent's own `Fact` and `Reflection` memories: lexical matches first, spare slots filled with eligible semantic matches (`select_context_with_vector_index`). Context is frozen for the run and bounded by 800 characters per excerpt and 4,800 in total. Two process-wide worker slots and a five-second deadline bound the blocking lookup; a late or unavailable lookup falls back to the lexical result. Saved-from-chat facts and review lessons reach this context.
+Before a run, the `recent_memories` provider selects up to six of the agent's own Facts and learning-review Reflections with the shared [chat ranking](/architecture/rust-core/anima-memory/recall/#chat-ranking). It always offers the closest notes, even when none answers the question. The section tells the model that they may not be relevant, to use one only if it fits the person, time and topic, and never to mention or stretch the others.
+
+For a long paste that ends in a short question, native recall uses that question for selection, embedding and excerpt placement. A withheld turn skips automatic external recall and query embeddings. Local keyword matches and the core blocks remain available.
+
+Context is frozen for the run. Each native search excerpt has an 800-character limit. The whole native search section fits in 3,200 characters, including guidance, escaped quotes and record headers. Headers show the original save time in UTC so the model can distinguish it from the event described. The always-on core blocks and any external section have separate budgets. Two process-wide worker slots and a five-second deadline bound the blocking lookup. A late or unavailable lookup falls back to the keyword result.
 
 ## Memory Tools
 
-Native tools an agent can call (an agent only gets the tools in its configuration; `memory_remove` and `memory_consolidate` are never granted by default): `memory_search`, `recent_memories`, `memory_add` (an exact duplicate default-scope fact returns the existing record), `memory_update`, `memory_remove` (hard-removes one own active Fact; needs `id` and the full `expected_content`; the console checkbox is **Allow removing saved facts**), `memory_consolidate` (two to eight source facts with exact `expected_content`; summary Fact plus archived sources; **Allow consolidating saved facts**), and `core_memory`. Risk classes: reads for search and recent; writes for the rest (see [Runs and Sessions](/hosts/rust-daemon/runs/)).
+The daemon scopes tools to the agent's grants. See [Runs and Sessions](/hosts/rust-daemon/runs/) for approval rules.
+
+- `memory_search` prints the date each result was saved.
+- `memory_search` and `recent_memories` exclude automatic assistant reply copies before applying result limits, including legacy copies tagged `runtime` and `task-result`. Explicit task results remain searchable. Eligible automatic copies have importance 0.25 and stay available to owner history and inspection.
+- `memory_add` screens proposed text and returns the original ID and text for a repeated visible Fact. Defaults are 0.70 for a Fact, 0.55 for a Reflection, 0.40 for a TaskResult and 0.35 for an Observation. An explicit valid importance overrides the default.
+- `memory_update` uses the ID and full current text for corrections. Withheld turns cannot add, replace or consolidate through native memory tools. Removal remains available under its usual checks.
+- `memory_remove` requires **Allow removing saved facts** and the full current text of an active Fact. `memory_consolidate` requires **Allow consolidating saved facts** and exact texts for two to eight same-scope Facts. It creates a summary and archives the sources. Both grants are off by default.
 
 ## Export
 

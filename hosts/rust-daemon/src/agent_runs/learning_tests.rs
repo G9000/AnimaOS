@@ -252,6 +252,69 @@ async fn reviewed_long_task_with_fallbacks(
 }
 
 #[tokio::test]
+async fn repeated_lessons_share_one_record_and_only_the_original_can_undo_it() {
+    let mut steps = long_task_steps();
+    steps.push(Step::Text(vec![r#"{"proposals":[
+        {"observation":"Five repeated checks.","suggestion":"Check a sum once, then move on.","anchors":["input"]},
+        {"observation":"No new evidence.","suggestion":"check a sum once,  then move on","anchors":["input"]}
+    ]}"#]));
+    let (coordinator, agent, state, review, path) =
+        reviewed_long_task_with(LearningMode::Free, ScriptedModel::new(steps), None).await;
+    let memory = state.read().await.memory_handle();
+    let id = review.proposals[0].memory_id.as_ref().unwrap();
+    let repeated = &review.proposals[1];
+    assert_eq!(repeated.decision, LearningDecision::Acknowledged);
+    assert!(repeated.memory_id.is_none());
+    assert!(coordinator
+        .learning()
+        .undo_lesson(&agent, &review.id, &repeated.id, repeated.decision_version)
+        .await
+        .is_err());
+    let saved = memory.read().await.snapshot().memories;
+    let reflections = saved
+        .iter()
+        .filter(|m| m.memory_type == anima_memory::MemoryType::Reflection)
+        .map(|m| &m.id)
+        .collect::<Vec<_>>();
+    assert_eq!(reflections, [id]);
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn undo_does_not_remove_a_lesson_the_owner_has_since_corrected() {
+    let (coordinator, agent, state, review, path) = reviewed_long_task(LearningMode::Free).await;
+    let lesson = &review.proposals[0];
+    let id = lesson.memory_id.as_deref().unwrap();
+    let memory = state.read().await.memory_handle();
+    let corrected = "Recheck sums against the signed ledger before closing.";
+    memory
+        .write()
+        .await
+        .update_memory(
+            id,
+            anima_memory::MemoryPatch {
+                content: Some(corrected.into()),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+    let error = coordinator
+        .learning()
+        .undo_lesson(&agent, &review.id, &lesson.id, lesson.decision_version)
+        .await
+        .unwrap_err();
+    assert_eq!(error.status(), axum::http::StatusCode::CONFLICT);
+    assert_eq!(memory.read().await.get(id).unwrap().content, corrected);
+    let current = coordinator.learning().list(&agent).await.unwrap();
+    assert_eq!(
+        current[0].proposals[0].decision,
+        LearningDecision::Acknowledged
+    );
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
 async fn free_mode_keeps_a_lesson_in_memory_and_undo_forgets_it() {
     let (coordinator, agent, state, review, path) = reviewed_long_task(LearningMode::Free).await;
     let lesson = &review.proposals[0];

@@ -294,22 +294,32 @@ async fn add_evaluated_memory_merges_duplicate_without_appending() {
 
     let (create_status, create_response) =
         send_json_request(&app, "POST", "/api/memories", original_body).await;
-    let original_id = extract_json_string_field(&create_response, "id");
+    assert_eq!(create_status, StatusCode::CREATED);
+    let mut promoted = parse_json_body(&create_response);
+    promoted["importance"] = Value::from(0.9);
     let (duplicate_status, duplicate_response) =
         send_json_request(&app, "POST", "/api/memories/evaluated", duplicate_body).await;
-    let (_, recent_response) =
-        send_empty_request(&app, "GET", "/api/memories/recent?agentId=agent-1&limit=5").await;
-
-    assert_eq!(create_status, StatusCode::CREATED);
     assert_eq!(duplicate_status, StatusCode::OK);
     let outcome = parse_json_body(&duplicate_response);
     assert_eq!(outcome["evaluation"]["decision"], "merge");
+    assert_eq!(outcome["evaluation"]["duplicateMemoryId"], promoted["id"]);
+    assert_eq!(outcome["memory"], promoted);
+
+    let (repeat_status, repeat_response) =
+        send_json_request(&app, "POST", "/api/memories/evaluated", duplicate_body).await;
+    assert_eq!(repeat_status, StatusCode::OK);
+    let repeat = parse_json_body(&repeat_response);
+    assert_eq!(repeat["evaluation"]["decision"], "merge");
+    assert_eq!(repeat["evaluation"]["duplicateMemoryId"], promoted["id"]);
+    assert!(repeat["memory"].is_null());
+
+    let (recent_status, recent_response) =
+        send_empty_request(&app, "GET", "/api/memories/recent?agentId=agent-1&limit=5").await;
+    assert_eq!(recent_status, StatusCode::OK);
     assert_eq!(
-        outcome["evaluation"]["duplicateMemoryId"].as_str(),
-        Some(original_id.as_str())
+        parse_json_body(&recent_response)["memories"],
+        serde_json::json!([promoted])
     );
-    assert!(outcome["memory"].is_null());
-    assert_eq!(recent_response.matches("duplicate marker exact").count(), 1);
 }
 
 #[tokio::test]

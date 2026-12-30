@@ -761,6 +761,62 @@ fn delete_memory_removes_the_memory_and_its_index_entry() {
 }
 
 #[test]
+fn bulk_removal_and_forget_prune_only_citations_to_removed_records() {
+    for action in ["forget", "retention", "clear"] {
+        let mut manager = MemoryManager::new();
+        let mut transient = new_memory("old-agent", "temporary delivery instructions");
+        transient.importance = 0.03;
+        let old = manager.add(transient).unwrap();
+        let current = add(&mut manager, "other-agent", "current delivery instructions");
+        let ids = [&old.id[..], &current.id[..]];
+        let unrelated = manager
+            .upsert_agent_relationship(relationship((Agent, "a"), (User, "u"), &[]))
+            .unwrap();
+        let link = manager
+            .upsert_agent_relationship(relationship((Agent, "b"), (User, "u"), &ids))
+            .unwrap();
+        let temporal = manager
+            .add_temporal_relationship(temporal_relationship((Agent, "a"), (User, "u"), &ids))
+            .unwrap();
+        let fact = manager
+            .add_temporal_fact(fact((User, "u"), None, &ids))
+            .unwrap();
+        match action {
+            "forget" => manager.forget(&old.id),
+            "retention" => {
+                let report = manager
+                    .apply_retention(super::MemoryRetentionPolicy {
+                        min_importance: Some(0.1),
+                        ..Default::default()
+                    })
+                    .unwrap();
+                assert!(report.removed_relationship_ids.is_empty());
+            }
+            _ => manager.clear(Some("old-agent")),
+        }
+        let mut restored = MemoryManager::new();
+        restored.replace_snapshot(manager.snapshot());
+        assert!(restored.get(&old.id).is_none(), "{action}");
+        assert_eq!(
+            restored.agent_relationships.get(&unrelated.id),
+            Some(&unrelated),
+            "{action}"
+        );
+        for evidence in [
+            &restored.agent_relationships[&link.id].evidence_memory_ids,
+            &restored.temporal_facts[&fact.id].evidence_memory_ids,
+            &restored.temporal_relationships[&temporal.id].evidence_memory_ids,
+        ] {
+            assert_eq!(
+                evidence.as_slice(),
+                std::slice::from_ref(&current.id),
+                "{action}"
+            );
+        }
+    }
+}
+
+#[test]
 fn delete_memory_removes_citations_from_facts_and_relationships() {
     let mut manager = MemoryManager::new();
     let a = add(&mut manager, "a1", "memory A");

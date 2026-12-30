@@ -1,6 +1,6 @@
 use anima_memory::{
     baseline_memory_eval_cases, run_memory_eval_cases, Memory, MemoryScope, MemorySearchOptions,
-    RecentMemoryOptions,
+    NewMemory, RecentMemoryOptions,
 };
 use tracing::warn;
 
@@ -21,14 +21,7 @@ use crate::memory_embeddings::SharedMemoryEmbeddings;
 use crate::memory_store::{MemoryMutation, MemoryStoreConfig};
 use crate::memory_text::{has_hidden_text, MEMORY_TEXT_HIDDEN};
 
-pub(crate) async fn handle_create_memory(
-    body: Vec<u8>,
-    state: &SharedDaemonState,
-) -> Result<MemoryResponse, ApiError> {
-    let request: MemoryCreateRequest = super::parse_json_body(body)?;
-    let new_memory = request
-        .into_domain()
-        .map_err(ApiError::bad_request_static)?;
+fn validate_candidate(new_memory: &NewMemory) -> Result<(), ApiError> {
     if has_hidden_text(&new_memory.content)
         || new_memory
             .tags
@@ -46,6 +39,18 @@ pub(crate) async fn handle_create_memory(
     {
         return Err(ApiError::bad_request_static(core_memory::CORE_TAG_RESERVED));
     }
+    Ok(())
+}
+
+pub(crate) async fn handle_create_memory(
+    body: Vec<u8>,
+    state: &SharedDaemonState,
+) -> Result<MemoryResponse, ApiError> {
+    let request: MemoryCreateRequest = super::parse_json_body(body)?;
+    let new_memory = request
+        .into_domain()
+        .map_err(ApiError::bad_request_static)?;
+    validate_candidate(&new_memory)?;
 
     let (memory_handle, embeddings_handle, memory_store) = {
         let guard = state.read().await;
@@ -208,6 +213,7 @@ pub(crate) async fn handle_evaluate_memory(
     let (new_memory, options) = request
         .into_domain()
         .map_err(ApiError::bad_request_static)?;
+    validate_candidate(&new_memory)?;
 
     let evaluation = {
         let memory = { state.read().await.memory_handle() };
@@ -228,13 +234,7 @@ pub(crate) async fn handle_add_evaluated_memory(
     let (new_memory, options) = request
         .into_domain()
         .map_err(ApiError::bad_request_static)?;
-    if new_memory
-        .tags
-        .as_deref()
-        .is_some_and(core_memory::names_core_tag)
-    {
-        return Err(ApiError::bad_request_static(core_memory::CORE_TAG_RESERVED));
-    }
+    validate_candidate(&new_memory)?;
 
     let (memory_handle, embeddings_handle, memory_store) = {
         let guard = state.read().await;
@@ -250,6 +250,15 @@ pub(crate) async fn handle_add_evaluated_memory(
         let outcome = memory_guard
             .add_evaluated(new_memory, options)
             .map_err(|error| ApiError::bad_request(error.message()))?;
+        if outcome
+            .memory
+            .as_ref()
+            .is_some_and(core_memory::is_core_entry)
+        {
+            return Err(ApiError::bad_request_static(
+                core_memory::CORE_ENTRY_ROUTE_REFUSED,
+            ));
+        }
         if outcome.memory.is_some() {
             persist_memory_store(
                 memory_store.as_ref(),
@@ -260,7 +269,11 @@ pub(crate) async fn handle_add_evaluated_memory(
         }
         outcome
     };
-    if let Some(memory) = &outcome.memory {
+    if let Some(memory) = outcome
+        .memory
+        .as_ref()
+        .filter(|_| outcome.evaluation.decision == anima_memory::MemoryEvaluationDecision::Store)
+    {
         index_memory_embedding(&embeddings_handle, memory).await;
     }
 
@@ -343,6 +356,7 @@ pub(crate) async fn handle_apply_memory_retention(
     state: &SharedDaemonState,
 ) -> Result<MemoryRetentionReportResponse, ApiError> {
     let request: MemoryRetentionRequest = super::parse_json_body(body)?;
+    let protect_important_facts = request.protect_important_facts.unwrap_or(false);
     let policy = request
         .into_domain()
         .map_err(ApiError::bad_request_static)?;
@@ -358,11 +372,17 @@ pub(crate) async fn handle_apply_memory_retention(
     let report = {
         let mut memory_guard = memory_handle.write().await;
         let mut memory_guard = MemoryMutation::new(&mut memory_guard);
-        let report = memory_guard
-            // Core entries are the owner's always-on notes: retention never
-            // decays or deletes them (the core-memory routes do).
-            .apply_retention_protecting(policy, core_memory::is_core_entry)
-            .map_err(|error| ApiError::bad_request(error.message()))?;
+        // Explicit owner expiry remains strict by default. Core entries are always exempt.
+        let report = if protect_important_facts {
+            memory_guard.apply_retention_protecting(policy, core_memory::is_core_entry)
+        } else {
+            memory_guard.apply_strict_retention_at(
+                policy,
+                anima_core::primitives::now_millis(),
+                core_memory::is_core_entry,
+            )
+        }
+        .map_err(|error| ApiError::bad_request(error.message()))?;
         if !report.decayed_memories.is_empty()
             || !report.removed_memory_ids.is_empty()
             || !report.removed_relationship_ids.is_empty()

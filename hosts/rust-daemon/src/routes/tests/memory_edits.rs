@@ -822,6 +822,113 @@ async fn delete_unknown_memory_is_404() {
 }
 
 #[tokio::test]
+async fn evaluation_preview_and_commit_reject_the_same_hidden_or_reserved_input() {
+    let state = daemon();
+    let app = router(Arc::clone(&state), DaemonConfig::default());
+    for (content, tags) in [
+        ("tea\u{202E}", json!([])),
+        ("tea", json!(["\u{202E}flip"])),
+        ("tea", json!(["core:user"])),
+    ] {
+        let candidate = json!({
+            "agentId": "companion", "agentName": "Companion", "type": "fact",
+            "content": content, "tags": tags, "importance": 0.7,
+        });
+        for uri in ["/api/memories/evaluations", "/api/memories/evaluated"] {
+            let response = send(&app, "POST", uri, Some(candidate.clone())).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
+        }
+    }
+    assert!(search_ids(&state, "tea").await.is_empty());
+}
+
+#[tokio::test]
+async fn explicit_expiry_is_strict_unless_priority_aging_is_requested() {
+    let state = daemon();
+    let app = router(Arc::clone(&state), DaemonConfig::default());
+    let message = seed(&app, "I always need a step-free entrance.", None).await;
+    let id = message["id"].as_str().unwrap();
+    {
+        let memory = state.read().await.memory_handle();
+        let mut guard = memory.write().await;
+        let mut snapshot = guard.snapshot();
+        let note = snapshot.memories.iter_mut().find(|m| m.id == id).unwrap();
+        note.importance = 0.95;
+        note.created_at = anima_core::primitives::now_millis() - 180_000;
+        guard.replace_snapshot(snapshot);
+    }
+    let protected = send(
+        &app,
+        "POST",
+        "/api/memories/retention",
+        Some(json!({"maxAgeMillis": 120_000, "protectImportantFacts": true})),
+    )
+    .await;
+    assert_eq!(protected.status(), StatusCode::OK);
+    assert!(stored(&state, id).await.is_some());
+    let strict = send(
+        &app,
+        "POST",
+        "/api/memories/retention",
+        Some(json!({"maxAgeMillis": 120_000})),
+    )
+    .await;
+    assert_eq!(strict.status(), StatusCode::OK);
+    assert_eq!(json_body(strict).await["removedMemoryIds"], json!([id]));
+    assert!(stored(&state, id).await.is_none());
+}
+
+#[tokio::test]
+async fn evaluated_merge_promotes_one_fact_durably_and_rolls_back_a_failed_promotion() {
+    let state = daemon();
+    let dir = tempfile::tempdir().unwrap();
+    let store = MemoryStoreConfig::Json(dir.path().join("records.json"));
+    state.write().await.set_memory_store(Some(store.clone()));
+    let app = router(Arc::clone(&state), DaemonConfig::default());
+    let original = seed(
+        &app,
+        "Ravi needs step-free access.",
+        Some(json!(["source"])),
+    )
+    .await;
+    let id = original["id"].as_str().unwrap();
+    let repeat = |importance: f64| {
+        Some(json!({
+            "agentId": "companion", "agentName": "Companion", "type": "fact",
+            "content": "ravi needs   step-free access", "importance": importance,
+        }))
+    };
+    let preview = send(&app, "POST", "/api/memories/evaluations", repeat(0.88)).await;
+    assert_eq!(json_body(preview).await["duplicateMemoryId"], id);
+    assert_eq!(stored(&state, id).await.unwrap().importance, 0.5);
+    let response = send(&app, "POST", "/api/memories/evaluated", repeat(0.88)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = json_body(response).await;
+    assert_eq!(body["evaluation"]["decision"], "merge");
+    assert_eq!(body["memory"]["id"], id);
+    let snapshot = crate::memory_store::load_memory_snapshot(&store)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(snapshot.memories.len(), 1);
+    let saved = &snapshot.memories[0];
+    assert_eq!(saved.content, original["content"]);
+    assert_eq!(saved.importance, 0.88);
+    assert_eq!(saved.tags.as_deref().unwrap(), ["source"]);
+
+    state
+        .write()
+        .await
+        .set_memory_store(Some(MemoryStoreConfig::Json(dir.path().into())));
+    let noop = send(&app, "POST", "/api/memories/evaluated", repeat(0.8)).await;
+    assert_eq!(noop.status(), StatusCode::OK);
+    assert!(json_body(noop).await["memory"].is_null());
+    let failed = send(&app, "POST", "/api/memories/evaluated", repeat(0.98)).await;
+    assert_eq!(failed.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(stored(&state, id).await.as_ref(), Some(saved));
+}
+
+#[tokio::test]
 async fn a_failed_save_restores_the_memory_and_answers_503() {
     let state = daemon();
     let id = {

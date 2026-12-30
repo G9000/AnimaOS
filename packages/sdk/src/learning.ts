@@ -53,6 +53,8 @@ export interface LearningCoreEdit {
   block: 'user' | 'notes';
   text?: string | null;
   oldText?: string | null;
+  /** The owner did not say the old entry changed, so Free mode asks first. */
+  inferred?: boolean;
   /** Why a core-memory rule refused it (budget, no match, scanner). */
   error?: string | null;
   /** A replaced entry's text before the edit. */

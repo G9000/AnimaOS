@@ -17,19 +17,37 @@ pub struct MemoryEvaluation {
 }
 ```
 
-| Decision | When                                                                                                                                     | Effect of `add_evaluated`                                                                                                          |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `Ignore` | The trimmed content is empty, or it is shorter than `min_content_chars` **and** its importance is below `min_importance`                 | Nothing is stored                                                                                                                  |
-| `Merge`  | An existing memory has the same agent, type, scope, room, world and session and the same content after whitespace and case normalization | Nothing is stored; `duplicate_memory_id` names the existing record and `suggested_importance` is the larger of the two importances |
-| `Store`  | Otherwise                                                                                                                                | Stored with `importance = suggested_importance`                                                                                    |
+| Decision | When | Effect of `add_evaluated` |
+| --- | --- | --- |
+| `Ignore` | Empty content, an Observation below the importance floor, or other content below both the length and importance floors | No change |
+| `Merge` | The same statement already exists for the same agent, type, scope, room, world and session | Identify the oldest match, breaking ties by ID. Raise its importance only when the repeat has a higher value. |
+| `Store` | Distinct evidence | Save a new record with the suggested importance. |
 
 `MemoryEvaluationOptions` defaults: `min_content_chars = 12`, `min_importance = 0.15`. Importance values must be between 0 and 1 (`MemoryError::InvalidImportance`).
 
 The `Store` score is `min(1, 0.6 * importance + type_weight + tag_weight + context_weight)`, where `type_weight` is 0.20 for `Fact` and `Reflection`, 0.15 for `TaskResult` and 0.12 for `Observation`; `tag_weight` is 0.10 when any tag is non-blank; `context_weight` is 0.10 when a room, world or session id is set. `suggested_importance` is `max(score, importance)` capped at 1. `Merge` carries a fixed score of 0.15.
 
-`add_evaluated` returns a `MemoryEvaluationOutcome` (`evaluation` plus the stored `memory`, if any). **A `Merge` does not update the existing memory**; it only reports it. The decision is deterministic and does no semantic comparison.
+The comparison tolerates ordinary prose case, whitespace and a final full stop.
+Quoted literals, code, identifiers and numbers receive more conservative
+treatment. A changed qualifier, different number or negation remains distinct.
+Archived sources and retired preferences cannot absorb a repeat. A
+paraphrase is stored as a new record. Similarity scores alone never authorize a merge.
 
-The daemon exposes this as `POST /api/memories/evaluations` (evaluate only) and `POST /api/memories/evaluated` (evaluate and store). There is no per-reply memory evaluator in the agent loop; agents write memory through tools (`core_memory`, `memory_add`, ...) and conversation or task reviews.
+The evaluation never reads a statement as a replacement for another. To correct
+a note, update or remove the old one. A daemon that ran an earlier build can hold
+Reflections tagged `superseded-by:`. They stay out of chat and remain available to
+owner search and export.
+
+`POST /api/memories/evaluations` previews the decision without changing the
+store. `POST /api/memories/evaluated` returns an evaluation and the changed
+memory, if any. A promotion keeps the original ID, text, tags, date and
+evidence. The write returns no memory for an unchanged repeat or ignored input.
+
+The daemon's `memory_add` tool uses `evaluate_chat_write` with a visibility
+check. It deduplicates Facts only, preserves the existing importance on a
+repeat and allows two separate events to have identical text. The host
+applies its privacy and text checks before storage. Corrections use
+`memory_update` with the full current text.
 
 ## Evaluation Harness
 
@@ -90,7 +108,7 @@ The abilities follow published taxonomies, checked against the papers:
   - The `tool` profile calls the same `recall_for_chat` entry as native `memory_search`, using the agent and room, no recent-only candidates and a default of three results.
   - The `context` profile mirrors prompt injection: `select_context`, top 6.
   - The `recall` profile calls the HTTP recall with explicit filters.
-- **Write decisions are graded on outcomes.** The evaluated HTTP path is graded against what a careful note-taker would keep. The `memory_add` tool path (exact Fact lookup, then add) is graded the same way.
+- **Write decisions are graded on outcomes.** The runner uses the same engine decisions as the evaluated HTTP path and the `memory_add` tool. Host-specific privacy, persistence and approval behavior has separate daemon tests.
 - **Gating.** Each case runs three times on fresh managers, and the outcomes must agree. A case that fails without a `known_gap` fails the gate. So does a `known_gap` case that starts passing: remove the label when the product is fixed. Each ability file also carries `thresholds` (`<metric>_min` or `<metric>_max`) on the aggregate metrics.
 - **Metrics per ability.**
   - Pass rate, overall and split by positive and negative cases.
@@ -99,41 +117,33 @@ The abilities follow published taxonomies, checked against the papers:
   - Write probes: decision accuracy.
 - **Reports.** Each test writes `test-output/memory-eval/<ability>.json`. `all_abilities_summary` writes `summary.json` and prints one table.
 
-Recall scores are normalised to the best hit, so no calibrated score threshold separates a weak match from a good one. Abstention is therefore graded on whether any result carries evidence at all.
+Recall offers the closest notes and leaves the decision to the agent’s model, so most unanswerable questions return something here. The suite records how often. It cannot show whether the model then ignores the note.
 
 ### Measured results and gates
 
-The chat retrieval run passed 137 of 173 cases. The prior run passed 115. All 22 newly passing cases now act as regression tests. No previously passing case failed, and each case returned the same outcome on three fresh managers. The existing thresholds and expected answers stayed fixed.
+The engine passes 135 of 173 cases across nine suites. The other 38 are labelled known gaps. Each case agreed across three fresh managers. These suites use keyword recall alone, its weakest mode.
 
 | Ability (eval) | Cases (+/-) | Passed | Known gaps | Key metrics measured | Gate thresholds |
 | --- | --- | --- | --- | --- | --- |
-| `information_extraction` | 24 (21/3) | 21 | 3 | pass 0.875, hit 0.870, MRR 0.812 | pass ≥ 0.77, hit ≥ 0.80, MRR ≥ 0.71 |
-| `multi_session` | 19 (17/2) | 14 | 5 | hit 0.895, all-evidence 0.737, recall@k 0.825, MRR 0.842 | hit ≥ 0.87, all-evidence ≥ 0.45, recall@k ≥ 0.66, MRR ≥ 0.66 |
-| `temporal_reasoning` | 20 (15/5) | 18 | 2 | pass 0.900, hit 0.818, MRR 0.818 | pass ≥ 0.83, hit ≥ 0.79, MRR ≥ 0.75 |
-| `knowledge_updates` | 19 (14/5) | 13 | 6 | pass 0.684, hit 0.917, MRR 0.792, forbidden-in-k 0.750 | pass ≥ 0.50, hit ≥ 0.89, MRR ≥ 0.64 |
-| `abstention` | 22 (4/18) | 13 | 9 | false-positive rate 0.500, control hit 1.000 | FPR ≤ 0.91, control hit ≥ 0.98 |
-| `write_decisions` | 23 (11/12) | 14 | 9 | decision accuracy 0.591 | accuracy ≥ 0.57 |
+| `information_extraction` | 24 (21/3) | 20 | 4 | pass 0.833, hit 0.826, MRR 0.775 | pass ≥ 0.77, hit ≥ 0.80, MRR ≥ 0.71 |
+| `multi_session` | 19 (17/2) | 13 | 6 | hit 0.947, all-evidence 0.684, recall@k 0.807, MRR 0.826 | hit ≥ 0.87, all-evidence ≥ 0.45, recall@k ≥ 0.66, MRR ≥ 0.66 |
+| `temporal_reasoning` | 20 (15/5) | 17 | 3 | pass 0.850, hit 0.727, MRR 0.727 | pass ≥ 0.83, hit ≥ 0.72, MRR ≥ 0.72 |
+| `knowledge_updates` | 19 (14/5) | 11 | 8 | pass 0.579, hit 0.917, MRR 0.708, forbidden-in-k 0.833 | pass ≥ 0.50, hit ≥ 0.89, MRR ≥ 0.64 |
+| `abstention` | 22 (4/18) | 8 | 14 | false-positive rate 0.778, control hit 1.000 | FPR ≤ 0.91, control hit ≥ 0.98 |
+| `write_decisions` | 23 (11/12) | 20 | 3 | decision accuracy 0.864 | accuracy ≥ 0.57 |
 | `scope_isolation` | 21 (4/17) | 21 | 0 | pass 1.000, FPR 0.000, control hit 1.000 | pass ≥ 0.88, FPR ≤ 0.02, hit ≥ 0.98 |
-| `retention` | 14 (8/6) | 12 | 2 | pass 0.857 | pass ≥ 0.69 |
+| `retention` | 14 (8/6) | 14 | 0 | pass 1.000 | pass ≥ 0.69 |
 | `persistence` | 11 (6/5) | 11 | 0 | pass 1.000 | pass ≥ 0.98 |
 
-The deterministic tier exercises lexical, relationship and temporal retrieval. In the daemon, a configured vector index can also contribute to tool results and fill unused prompt slots. These tests do not measure the behavior of a live model or embeddings on real chats.
+The deterministic tier exercises lexical, relationship and temporal retrieval. In the daemon, a configured vector index can also contribute to tool results. These tests do not measure the behavior of a live model or embeddings on real chats.
 
 ### Known gaps
 
-The remaining 36 cases carry a `known_gap` annotation. A passing annotated case fails its gate until the annotation is removed.
+Fourteen of the 38 gaps are unanswerable questions, where offering the closest notes is by design. The others are knowledge updates (8), multi-session evidence (6), extracting a detail (4), temporal questions (3) and write decisions (3). They need a link between different words, a word form with a different beginning, or a guess that one note replaced another.
 
-- **Plausible distractors** still surface for some unanswerable questions (`ab-03` through `ab-09`, `ab-14`, `ab-16`). For instance, asking about one person’s allergies can retrieve someone else’s allergy.
-- **Vocabulary and implicit connections** still cause misses (`ie-03`, `ie-18`, `ie-20`, `ms-01`, `ms-07`, `ms-10`, `ms-12`, `ms-18`). Word variants alone cannot connect “dog” to “greyhound” or infer travel from every event.
-- **Time and conversations** still need links between separate records (`tr-14`) and a way to select a whole earlier session (`tr-16`).
-- **Unlinked corrections** can lose to older records with stronger word overlap (`ku-02`, `ku-03`, `ku-06`, `ku-18`). Storing a new preference does not automatically retire the old one (`ku-13`). A merge does not apply the higher suggested importance (`ku-14`).
-- **Write decisions** still admit punctuation variants and paraphrases (`wd-06` through `wd-08`), long low-value chatter (`wd-12` through `wd-14`) and some duplicates through the exact-match `memory_add` tool (`wd-20` through `wd-22`).
-- **Retention** can remove an important fact by age or decay (`rt-03`, `rt-05`). The caller can protect records explicitly.
+Recall has no word lists, question types or topic rules. Do not add one to pass a case. Leave the miss labelled, and judge changes on questions the author has not seen. An earlier version passed all 173 with such rules and did no better on sealed questions. The temporal hit and MRR thresholds went from 0.79 and 0.75 to 0.72 when English stop words and suffix rules were removed. See the testing guide in `docs/testing.md` for results with the local embedding model.
 
-Not covered:
-- The sqlite store crate (`anima-memory-store-sqlite`). Persistence is tested through the JSON snapshot round-trip only.
-- Semantic recall with real embeddings.
-- `Shared`-scope visibility across agents, because the intended semantics are not documented.
+These are fixed regression cases. The score does not establish that every returned note is correct. Some current-state tests require newer evidence to outrank an earlier statement and still allow both to appear. The `forbidden-in-k` diagnostic counts those older matches. Check the original text before treating a plan as an event that happened.
 
 ### Commands
 

@@ -74,7 +74,7 @@ $env:LOCOMO_DATASET_JSON = (Resolve-Path -LiteralPath .cache/locomo/locomo_datas
 bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test -p anima-memory --features locomo-eval --test locomo_dataset locomo_chat_retrieval_at_three -- --nocapture
 ```
 
-Across 5,882 turns and 1,531 questions with resolvable evidence, raw recall found at least one supporting turn in the first three results for 728 questions. Chat retrieval did so for 849. Complete evidence rose from 609 to 697 questions. Mean reciprocal rank rose from 0.3901 to 0.4605. These scores measure evidence retrieval only. The separate tuned benchmark above uses a different scope and result limit.
+Across 5,882 turns and 1,531 questions with resolvable evidence, chat retrieval found at least one supporting turn among the first three results for 842 questions and all of them for 683, with a mean reciprocal rank of 0.4651. Raw recall found 728 and 609, with 0.3901. The version with English stop words and suffix rules found 881 and 711 with 0.4807. It did better on this English-only data without embeddings and worse with them, as shown below. This run measures evidence retrieval only. The separate tuned benchmark above uses a different scope and result limit.
 
 ### End-to-end LoCoMo agent benchmark
 
@@ -178,7 +178,7 @@ bun run --filter core-rust memory-ability-information-extraction     # single-ho
 bun run --filter core-rust memory-ability-multi-session              # evidence from several sessions (all-evidence recall@k)
 bun run --filter core-rust memory-ability-temporal-reasoning         # valid_at/supersession, date-anchored and order questions
 bun run --filter core-rust memory-ability-knowledge-updates          # newer fact beats older, edits/deletes, Merge behaviour
-bun run --filter core-rust memory-ability-abstention                 # unanswerable questions return nothing (false-positive rate)
+bun run --filter core-rust memory-ability-abstention                 # unanswerable questions: how often a note is offered
 bun run --filter core-rust memory-ability-write-decisions            # Store/Merge/Ignore and memory_add dedupe
 bun run --filter core-rust memory-ability-scope-isolation            # agent/room/world/session isolation and MemoryAuthority grants
 bun run --filter core-rust memory-ability-retention                  # pruning, decay and consolidation outcomes
@@ -191,21 +191,41 @@ Each test writes `test-output/memory-eval/<ability>.json`. A case fails the gate
 - it is marked `known_gap` but starts passing (remove the label once the product is fixed);
 - its three trials disagree.
 
-The chat retrieval run passed 137 of 173 cases across all nine suites, up from 115. Each case produced the same outcome in all three trials. The original thresholds and expected answers are unchanged.
+135 of 173 cases across nine suites pass. The other 38 are labelled known gaps. Each case agreed across three independent trials.
+
+These suites run keyword recall alone, without the meaning search the daemon uses, so they show its weakest mode. Fourteen gaps are unanswerable questions: recall offers the closest notes by design and leaves the decision to the agent's model. The rest need links between different words, word forms with a different beginning, or a guess that one note replaced another.
+
+Recall has no word lists, question types or topic rules. Do not add one to pass a case. Leave the miss labelled, and judge changes on questions the author has not seen. An earlier version passed all 173 with such rules and did no better on sealed questions. Removing its English stop words and suffix rules lowered temporal hit rate and MRR in this mode, so those two thresholds went from 0.79 and 0.75 to 0.72.
 
 | Eval                   | Cases | Passed | Known gaps | Measured                                                 | Threshold                           |
 | ---------------------- | ----- | ------ | ---------- | -------------------------------------------------------- | ----------------------------------- |
-| information_extraction | 24    | 21     | 3          | pass 0.875, hit 0.870, MRR 0.812                         | hit ≥ 0.80, MRR ≥ 0.71, pass ≥ 0.77 |
-| multi_session          | 19    | 14     | 5          | hit 0.895, all-evidence 0.737, recall@k 0.825, MRR 0.842 | 0.87 / 0.45 / 0.66 / 0.66           |
-| temporal_reasoning     | 20    | 18     | 2          | pass 0.900, hit 0.818, MRR 0.818                         | 0.83 / 0.79 / 0.75                  |
-| knowledge_updates      | 19    | 13     | 6          | pass 0.684, hit 0.917, MRR 0.792, forbidden-in-k 0.750   | 0.50 / 0.89 / 0.64                  |
-| abstention             | 22    | 13     | 9          | false-positive rate 0.500, control hit 1.000             | FPR ≤ 0.91, hit ≥ 0.98              |
-| write_decisions        | 23    | 14     | 9          | decision accuracy 0.591                                  | ≥ 0.57                              |
+| information_extraction | 24    | 20     | 4          | pass 0.833, hit 0.826, MRR 0.775                         | hit ≥ 0.80, MRR ≥ 0.71, pass ≥ 0.77 |
+| multi_session          | 19    | 13     | 6          | hit 0.947, all-evidence 0.684, recall@k 0.807, MRR 0.826 | 0.87 / 0.45 / 0.66 / 0.66           |
+| temporal_reasoning     | 20    | 17     | 3          | pass 0.850, hit 0.727, MRR 0.727                         | 0.83 / 0.72 / 0.72                  |
+| knowledge_updates      | 19    | 11     | 8          | pass 0.579, hit 0.917, MRR 0.708, forbidden-in-k 0.833   | 0.50 / 0.89 / 0.64                  |
+| abstention             | 22    | 8      | 14         | false-positive rate 0.778, control hit 1.000             | FPR ≤ 0.91, hit ≥ 0.98              |
+| write_decisions        | 23    | 20     | 3          | decision accuracy 0.864                                  | ≥ 0.57                              |
 | scope_isolation        | 21    | 21     | 0          | pass 1.000, FPR 0.000, control hit 1.000                 | pass ≥ 0.88, FPR ≤ 0.02             |
-| retention              | 14    | 12     | 2          | pass 0.857                                               | ≥ 0.69                              |
+| retention              | 14    | 14     | 0          | pass 1.000                                               | ≥ 0.69                              |
 | persistence            | 11    | 11     | 0          | pass 1.000                                               | ≥ 0.98                              |
 
-The contributor guide at `architecture/rust-core/anima-memory/evaluation` lists all 36 known misses. They include questions with plausible distractors, missing links between related events, conflicting statements without an explicit replacement, write decisions and retention of important facts. The deterministic suite uses the local memory engine and JSON snapshots. SQLite persistence and live model behavior need separate checks.
+These tests use local memory and JSON snapshots. SQLite persistence and live answer generation need separate checks.
+
+The daemon has a separate offline check for local multilingual E5. Point `ANIMA_TEST_E5_SNAPSHOT` at an existing `intfloat/multilingual-e5-small` snapshot containing `onnx/model.onnx`, the tokenizer and its configuration. These checks load only local weights and synthetic notes.
+
+```powershell
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- bun tools/workspace-dev/scripts/run-rust-daemon-tests.ts --lib -- --ignored offline_e5_chat_puts_a_paraphrase_first_and_never_offers_foreign_notes multilingual_recall_cached_e5_ranks_cross_language_facts_and_resolves_complete_records offline_e5_recall_profiles_stay_above_the_measured_floor --test-threads=1
+```
+
+The first check contrasts ordinary positive cosine matches with chat evidence, including a stronger match in another agent’s store. The second checks cross-language retrieval through the native search tool. The third replays `hosts/rust-daemon/tests/fixtures/memory/recall-profiles.json` against the local model. Its 64 supported questions count as found when the specified note is returned, and the test requires at least 60. Each question runs through one route, either prompt context (six slots) or tool search (three slots). Earlier work used these questions, so this is a regression floor, not an estimate of quality. The 64 unanswerable questions in the file are not scored, because the closest notes are always offered.
+
+For a less biased estimate, a separate writer who had not seen the code wrote 128 questions in several languages, half of them unanswerable. The right note reaches the model for 60 of the 64 answerable ones, up from 50 with the earlier rules. The set has been replayed a few times during this work, so treat it as lightly used rather than unseen.
+
+Offering a note for every question is only safe if the model ignores the ones that do not fit. A small model that saw only the offered notes and the prompt text, from a slightly earlier ranking, answered 57 of 64 correctly and gave no answer to all 64 unanswerable questions. That is 121 of 128 right, against 75 when rules decided whether to return anything. This was a one-off check with a single model, not a gate.
+
+On the 1,531 dialogue questions above, recall with E5 returns some supporting evidence for 922 and all of it for 755, up from 905 and 737.
+
+Conversation review was checked once with six new conversations in Arabic, Hindi, Spanish, Japanese, Swahili and mixed English and Malay. A separate writer, who had not seen the prompt, labelled what should be kept. A small model kept 25 of 28 expected facts, recognized all six private messages and kept nothing it should have left out. Every quote matched the owner's text. The three misses were two deadlines and one weak skill.
 
 Live behaviour eval (opt-in, report-only, real model calls):
 

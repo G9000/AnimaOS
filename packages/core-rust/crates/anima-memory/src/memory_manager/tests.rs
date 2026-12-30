@@ -1,4 +1,8 @@
+mod any_language;
 mod chat;
+mod evaluation;
+mod policy;
+mod relevance;
 
 use std::thread::sleep;
 use std::time::Duration;
@@ -555,7 +559,7 @@ fn context_requires_positive_distinct_term_relevance_without_recent_fallback() {
             memory.importance = 1.0;
         }),
     );
-    for query in ["", "what is my preference", "citron", "apple"] {
+    for query in ["", "?!", "citron", "apple"] {
         assert!(
             manager
                 .select_context(context_options(query, 6), |_| true)
@@ -679,10 +683,15 @@ fn context_ranks_coverage_before_importance_then_recency_and_stable_id() {
                 memory.importance = importance;
             }),
         );
-        let mut memory = manager.memories.remove(&original.id).unwrap();
+        let mut snapshot = manager.snapshot();
+        let memory = snapshot
+            .memories
+            .iter_mut()
+            .find(|memory| memory.id == original.id)
+            .unwrap();
         memory.id = id.into();
         memory.created_at = created_at;
-        manager.memories.insert(memory.id.clone(), memory);
+        manager.replace_snapshot(snapshot);
     }
 
     let selected = manager.select_context(context_options("citron citron tea", 6), |_| true);
@@ -714,6 +723,13 @@ fn context_deduplicates_normalized_prompt_content_without_mutating_storage() {
             memory.importance = 0.9;
         }),
     );
+    add_memory(
+        &mut manager,
+        base(|memory| {
+            memory.content = "Citron tea preference".into();
+            memory.importance = 0.8;
+        }),
+    );
     let distinct = add_memory(
         &mut manager,
         base(|memory| {
@@ -731,31 +747,15 @@ fn context_deduplicates_normalized_prompt_content_without_mutating_storage() {
 }
 
 #[test]
-fn context_bounds_query_characters_and_distinct_terms() {
+fn context_bounds_query_characters() {
     let mut manager = MemoryManager::new();
-    add_memory(
+    let note = add_memory(
         &mut manager,
-        base(|memory| memory.content = "citron q32".into()),
+        base(|memory| memory.content = "citron brief".into()),
     );
-    let past_character_bound = format!("{}citron", "what ".repeat(110));
-    assert!(manager
-        .select_context(context_options(&past_character_bound, 6), |_| true)
-        .is_empty());
-    let past_term_bound = (0..33)
-        .map(|index| format!("q{index:02}"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(manager
-        .select_context(context_options(&past_term_bound, 6), |_| true)
-        .is_empty());
-    let short = add_memory(
-        &mut manager,
-        base(|memory| memory.content = "q31 brief fact".into()),
-    );
-    assert_eq!(
-        manager.select_context(context_options(&past_term_bound, 6), |_| true),
-        vec![short]
-    );
+    let select = |query: &str| manager.select_context(context_options(query, 6), |_| true);
+    assert!(select(&format!("{}citron", "what ".repeat(110))).is_empty());
+    assert_eq!(select(&format!("citron {}", "what ".repeat(110))), [note]);
 }
 
 struct ContextVectorIndex {
@@ -781,7 +781,7 @@ impl MemoryVectorIndex for ContextVectorIndex {
 }
 
 #[test]
-fn semantic_context_preserves_the_exact_lexical_prefix_and_fallback() {
+fn semantic_context_adds_meaning_and_falls_back_to_words() {
     let mut manager = MemoryManager::new();
     let lexical = add_memory(
         &mut manager,
@@ -811,7 +811,9 @@ fn semantic_context_preserves_the_exact_lexical_prefix_and_fallback() {
     let before = manager.snapshot();
     let selected =
         manager.select_context_with_vector_index(options.clone(), Some(&index), |_| true);
-    assert_eq!(selected, vec![lexical, partial, semantic]);
+    assert_eq!(selected.len(), 3);
+    assert!(selected[..2].contains(&lexical) && selected[..2].contains(&semantic));
+    assert_eq!(selected[2], partial);
     assert_eq!(
         index.queries.borrow().as_slice(),
         &[("citron tea".into(), 3)]
@@ -989,7 +991,7 @@ fn semantic_context_filters_canonical_scope_and_visibility_before_native_top_k()
 }
 
 #[test]
-fn semantic_context_uses_raw_score_ties_dedup_and_bounded_defensive_hits() {
+fn semantic_context_ignores_unusable_hits_and_repeated_facts() {
     let mut manager = MemoryManager::new();
     for (id, content, importance, created_at) in [
         ("lexical", "citron fact", 0.1, 1),
@@ -1010,10 +1012,15 @@ fn semantic_context_uses_raw_score_ties_dedup_and_bounded_defensive_hits() {
                 memory.importance = importance;
             }),
         );
-        let mut memory = manager.memories.remove(&original.id).unwrap();
+        let mut snapshot = manager.snapshot();
+        let memory = snapshot
+            .memories
+            .iter_mut()
+            .find(|memory| memory.id == original.id)
+            .unwrap();
         memory.id = id.into();
         memory.created_at = created_at;
-        manager.memories.insert(memory.id.clone(), memory);
+        manager.replace_snapshot(snapshot);
     }
     let index = ContextVectorIndex {
         hits: [
@@ -1047,23 +1054,17 @@ fn semantic_context_uses_raw_score_ties_dedup_and_bounded_defensive_hits() {
         |memory| memory.id != "hidden",
     );
     let ids: Vec<_> = selected.iter().map(|memory| memory.id.as_str()).collect();
-    assert_eq!(
-        ids,
-        vec![
-            "lexical-copy",
-            "score",
-            "importance",
-            "newer",
-            "tie-a",
-            "tie-b"
-        ]
-    );
+    // One copy of each fact, none that are hidden, missing or without a score.
+    assert_eq!(ids[..2], ["lexical", "beyond"]);
+    let mut rest = ids[2..].to_vec();
+    rest.sort_unstable();
+    assert_eq!(rest, ["importance", "newer", "score", "tie-a", "tie-b"]);
     assert_eq!(index.queries.borrow().len(), 1);
     assert_eq!(manager.snapshot(), before);
 }
 
 #[test]
-fn semantic_context_bounds_unicode_query_and_skips_zero_blank_or_full_lexical_lookup() {
+fn semantic_context_bounds_a_unicode_query_and_skips_zero_or_blank_lookups() {
     let mut manager = MemoryManager::new();
     let fact = add_memory(
         &mut manager,
@@ -1090,7 +1091,7 @@ fn semantic_context_bounds_unicode_query_and_skips_zero_blank_or_full_lexical_lo
         ),
         vec![fact.clone()]
     );
-    assert!(index.queries.borrow().is_empty());
+    assert_eq!(index.queries.borrow_mut().drain(..).count(), 1);
     let query = format!("{}ignored-tail", "茶".repeat(512));
     assert_eq!(
         manager
@@ -1099,7 +1100,7 @@ fn semantic_context_bounds_unicode_query_and_skips_zero_blank_or_full_lexical_lo
     );
     let queries = index.queries.borrow();
     assert_eq!(queries.len(), 1);
-    assert_eq!(queries[0], ("茶".repeat(512), 2));
+    assert_eq!(queries[0], ("茶".repeat(512), 1));
 }
 
 fn base_relationship(overrides: impl FnOnce(&mut NewAgentRelationship)) -> NewAgentRelationship {

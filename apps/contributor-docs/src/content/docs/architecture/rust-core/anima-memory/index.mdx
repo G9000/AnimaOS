@@ -60,7 +60,7 @@ Validation errors are a `MemoryError` enum with fixed messages (for example `imp
 | Recall | `recall`, `recall_with_vector_index`, `recall_with_vector_index_filtered`, `select_context`, `select_context_with_vector_index` (see [Recall Fusion](/architecture/rust-core/anima-memory/recall/)) |
 | Graph | `upsert_entity`, `list_entities`, `upsert_agent_relationship`, `list_agent_relationships`, `add_temporal_fact`, `list_temporal_facts`, `add_temporal_relationship`, `list_temporal_relationships`, `forget_*` |
 | Owner edits | `update_memory` (`MemoryPatch`), `delete_memory`, `delete_entity`, `detach_session`, `consolidate_facts` |
-| Lifecycle | `apply_retention`, `apply_retention_protecting`, `forget`, `clear`, `snapshot`, `replace_snapshot`, counters |
+| Lifecycle | `apply_retention`, `apply_retention_protecting`, `apply_strict_retention_at`, `forget`, `clear`, `snapshot`, `replace_snapshot`, counters |
 
 ### Owner edits (`memory_manager/edit.rs`)
 
@@ -71,7 +71,9 @@ Validation errors are a `MemoryError` enum with fixed messages (for example `imp
 
 ## Retention
 
-`MemoryRetentionPolicy` has `max_age_millis`, `min_importance`, `max_memories` and `decay_half_life_millis`. `apply_retention` first decays importance by `0.5 ^ (age / half_life)`, then removes by age, by minimum importance, then keeps only the top `max_memories` by importance (ties newer first). `apply_retention_protecting` skips memories a predicate protects; they are neither decayed, removed nor counted toward `max_memories`. The daemon uses it so core memory entries survive. Relationships left with no evidence are pruned.
+`MemoryRetentionPolicy` has `max_age_millis`, `min_importance`, `max_memories` and `decay_half_life_millis`. `apply_retention` scales both the age limit and half-life for facts according to their importance at the start of the pass. The multiplier is 4 at or above 0.9, 2 at or above 0.8 and 1 otherwise. Other memory types always use 1. `apply_strict_retention_at` uses 1 for every record. The daemon uses strict expiry unless the owner opts into priority-based aging.
+
+With decay enabled, importance is multiplied by `0.5 ^ (age / effective_half_life)`. The pass removes entries over the effective age limit or below minimum importance, then keeps the top `max_memories` by importance, newer first on ties. Protected entries skip decay, removal and the capacity count. The daemon protects core entries in both modes. Relationships left with no evidence are pruned.
 
 ## Snapshot Boundary
 

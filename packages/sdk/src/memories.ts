@@ -163,6 +163,8 @@ export interface MemoryRetentionInput {
   minImportance?: number;
   maxMemories?: number;
   decayHalfLifeMillis?: number;
+  /** Extend age and half-life for important facts. Defaults to strict expiry. */
+  protectImportantFacts?: boolean;
 }
 
 export interface MemoryRetentionReport {

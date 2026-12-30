@@ -735,7 +735,7 @@ async fn configure_memory_embeddings(
     let memories = {
         let memory = { state.read().await.memory_handle() };
         let memory_guard = memory.read().await;
-        memory_guard.get_recent(RecentMemoryOptions {
+        memory_guard.get_recent_with_history(RecentMemoryOptions {
             limit: Some(usize::MAX),
             ..RecentMemoryOptions::default()
         })

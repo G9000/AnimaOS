@@ -143,7 +143,7 @@ for (const proposal of reviews[0].proposals) {
 | `cancelReview(agentId, reviewId)` | Cancel a pending review |
 | `createSkillDraft(agentId, reviewId, proposalId, input)` | Turn a lesson into a pending skill draft |
 
-Conversation reviews run every 10 owner messages per agent when learning is on, and may propose up to 5 [core-memory](/sdk/memories/core/) edits plus lessons (`proposal.coreEdit` marks an edit). In Free mode the edits apply at once, each with Undo; in Strict mode they wait for the owner. Conversation reviews are limited to 8 per agent per 24 hours. Policy fields such as `dailyLimit`, `remaining` and `nextAvailableAtMs` report the current budget.
+Conversation reviews run every 10 owner messages per agent when learning is on, and may propose up to 5 [core-memory](/sdk/memories/core/) edits plus lessons (`proposal.coreEdit` marks an edit). In Free mode the edits apply at once, each with Undo, except a replacement or removal the reviewer only inferred (`coreEdit.inferred`), which waits for the owner. In Strict mode they all wait. Conversation reviews are limited to 8 per agent per 24 hours. Policy fields such as `dailyLimit`, `remaining` and `nextAvailableAtMs` report the current budget.
 
 <Aside type="note">
   A learning review is a model call, and its usage is recorded. A timeout or cancellation can still incur provider charges; the deadline is not a hard billing cap.

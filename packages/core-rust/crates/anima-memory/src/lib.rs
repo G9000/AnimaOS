@@ -43,8 +43,8 @@ pub use locomo_eval::{
     LocomoRelationshipSeed, LocomoRequiredSignal, LocomoVectorHitSeed,
 };
 pub use memory_manager::{
-    context_excerpt, AgentRelationship, AgentRelationshipOptions, EntityDeletion, Memory,
-    MemoryConsolidation, MemoryConsolidationError, MemoryConsolidationSource,
+    context_excerpt, statement_key, AgentRelationship, AgentRelationshipOptions, EntityDeletion,
+    Memory, MemoryConsolidation, MemoryConsolidationError, MemoryConsolidationSource,
     MemoryConsolidationState, MemoryContextOptions, MemoryDeletion, MemoryEntity,
     MemoryEntityOptions, MemoryError, MemoryEvaluation, MemoryEvaluationDecision,
     MemoryEvaluationOptions, MemoryEvaluationOutcome, MemoryEvidenceTrace,

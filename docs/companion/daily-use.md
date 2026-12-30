@@ -211,6 +211,11 @@ permission update to enable this new tool; saving unrelated settings does not ad
 For corrections, search for the complete current record before updating it; a
 context excerpt is not the full text. Save compact durable facts and preferences,
 use Tasks for temporary progress, and review reusable procedures as skills.
+Search results show when each note was saved. If notes disagree, the agent can
+compare the dates, and a recorded replacement appears above the earlier
+statement. The closest notes are offered even when none answers the question,
+so the agent may still say it does not know.
+
 To let the companion remove an obsolete saved fact, explicitly enable **Allow
 removing saved facts** in its settings. This grants the optional `memory_remove`
 tool; it does not remove anything when enabled. Other custom permissions stay
@@ -232,9 +237,26 @@ operation saves that new Fact and moves the originals to historical Reflections,
 preserving their original text, IDs and citations. A changed source refuses the
 whole batch; search again before proposing another batch. General memory search
 can still return those historical notes. This reduces active facts, not storage,
-and the summary still needs judgment about accuracy. Exact duplicate default-scope
-Fact saves reuse the existing record without changing its importance or tags;
-paraphrases and case differences remain separate.
+and the summary still needs judgment about accuracy.
+
+When your companion saves a fact, small differences in capitalization, spacing
+or a final period usually reuse the original note. A different number, negation
+or exception can change the meaning. To correct an existing fact, ask your
+companion to replace it. A new note can leave the old one in place.
+
+For a preference you want applied later, include the reason and any exception.
+For example, “I prefer direct flights because long layovers hurt my knees,
+unless the connection includes an overnight stay.” Conversation reviews work
+in the language you write in and link each suggestion to your own words in that
+turn. A replacement you did not ask for waits for you to confirm it.
+
+“Don't save this” on a message keeps the turn out of automatic native capture,
+learning and turn sync. “Don't save my last message” can withdraw the preceding
+message in this chat from a pending review. Common phrases are caught before
+anything is sent for review. If you put it another way, the review itself has to
+recognize the request, and it can miss one. Neither phrase erases chat history,
+completed reviews or an existing saved fact. Use the corresponding delete
+control to remove an existing record.
 
 A bounded synthetic acceptance also exercised one model-authored consolidation
 of two dragonfruit-allergy facts and one fresh Spanish recall after a quiet

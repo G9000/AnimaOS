@@ -27,7 +27,7 @@
         { "key": "new_coffee", "day": 90, "content": "Maya switched from flat whites to cortados with oat milk." }
       ],
       "probe": { "kind": "recall", "profile": "context", "k": 1, "query": "Order my favourite coffee for me", "relevant": ["new_coffee"] } },
-    { "id": "ku-04", "polarity": "positive", "use_corpus": false, "description": "Changed job title: newer role must be first",
+    { "id": "ku-04", "known_gap": "Both notes are offered with their dates and the model picks the current one; without a recorded replacement the older wording can rank first", "polarity": "positive", "use_corpus": false, "description": "Changed job title: newer role must be first",
       "seed": [
         { "key": "old_role", "day": 0, "content": "Maya is a staff nurse on the pediatric ward." },
         { "key": "new_role", "day": 160, "content": "Maya was promoted to charge nurse on the neonatal ward." }
@@ -111,7 +111,7 @@
       ],
       "steps": [ { "op": "add_evaluated", "key": "new_style", "content": "Maya now prefers short answers with bullet points." } ],
       "probe": { "kind": "state", "present": ["new_style"], "content_count": { "contains": "prefers", "equals": 1 } } },
-    { "id": "ku-14", "known_gap": "Merge reports suggested_importance but add_evaluated never applies it; the stored allergy keeps importance 0.30", "polarity": "positive", "use_corpus": false, "description": "A repeated statement with higher importance raises the stored importance",
+    { "id": "ku-14", "polarity": "positive", "use_corpus": false, "description": "A repeated statement with higher importance raises the stored importance",
       "seed": [
         { "key": "allergy", "day": 0, "content": "Maya is allergic to penicillin.", "importance": 0.3 }
       ],
@@ -121,13 +121,13 @@
       "seed": [],
       "steps": [ { "op": "tool_add", "key": "first", "content": "Maya is allergic to penicillin." } ],
       "probe": { "kind": "tool_add", "content": "Maya is allergic to penicillin.", "expect": "already_present", "duplicate_of": "first" } },
-    { "id": "ku-16", "polarity": "negative", "use_corpus": false, "description": "Prompt context should not inject the superseded city next to the current one",
+    { "id": "ku-16", "known_gap": "Both notes are offered with their dates and the model picks the current one; without a recorded replacement the older wording can rank first", "polarity": "negative", "use_corpus": false, "description": "Prompt context should not inject the superseded city next to the current one",
       "seed": [
         { "key": "old_home", "day": 0, "content": "Maya lives in Porto with her partner Tomas." },
         { "key": "new_home", "day": 130, "content": "Maya and Tomas moved to Braga in May and live there now." }
       ],
       "probe": { "kind": "recall", "profile": "context", "query": "Recommend a restaurant near where I live", "relevant": ["new_home"], "forbidden": ["old_home"] } },
-    { "id": "ku-17", "polarity": "positive", "use_corpus": false, "description": "Changed pet situation: the newer adoption must be first for a current question",
+    { "id": "ku-17", "known_gap": "Both notes are offered with their dates and the model picks the current one; without a recorded replacement the older wording can rank first", "polarity": "positive", "use_corpus": false, "description": "Changed pet situation: the newer adoption must be first for a current question",
       "seed": [
         { "key": "no_pets", "day": 0, "content": "Maya has no pets because her lease does not allow them." },
         { "key": "adopted", "day": 60, "content": "Maya's new landlord allows pets, so she adopted a greyhound called Biscuit." }

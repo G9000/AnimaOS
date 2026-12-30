@@ -1,6 +1,5 @@
 mod chat;
 
-pub(crate) use chat::{conversation_stop_word, remove_question_framing};
 use std::collections::HashMap;
 use std::fmt;
 
@@ -133,6 +132,7 @@ struct Frequency {
 struct DocEntry {
     id: String,
     len: usize,
+    content_len: usize,
     term_freqs: HashMap<String, Frequency>,
 }
 
@@ -209,7 +209,8 @@ impl BM25 {
         self.remove_document(&id);
         let terms = self.text_analyzer.tokenize(text);
         let extra = self.text_analyzer.tokenize(metadata);
-        let len = terms.len() + extra.len();
+        let content_len = terms.len();
+        let len = content_len + extra.len();
         let mut term_freqs: HashMap<String, Frequency> = HashMap::new();
         for term in terms {
             let count = term_freqs.entry(term).or_default();
@@ -228,6 +229,7 @@ impl BM25 {
             DocEntry {
                 id,
                 len,
+                content_len,
                 term_freqs,
             },
         );
@@ -266,19 +268,13 @@ impl BM25 {
         eligible: impl Fn(&str) -> bool,
     ) -> Vec<SearchResult> {
         let terms = tokenize_query(query, &self.query_expander, &self.text_analyzer);
-        self.rank(
-            terms.into_iter().map(|term| (term, 1.0)),
-            limit,
-            false,
-            eligible,
-        )
+        self.rank(terms, limit, eligible)
     }
 
     fn rank(
         &self,
-        terms: impl IntoIterator<Item = (String, f64)>,
+        terms: Vec<String>,
         limit: usize,
-        content_only: bool,
         eligible: impl Fn(&str) -> bool,
     ) -> Vec<SearchResult> {
         if self.total_terms == 0 || limit == 0 {
@@ -290,10 +286,10 @@ impl BM25 {
         let avg_len = self.total_terms as f64 / total_docs;
         let terms: Vec<_> = terms
             .into_iter()
-            .filter_map(|(term, weight)| {
+            .filter_map(|term| {
                 let df = *self.doc_freq.get(&term)? as f64;
                 let idf = (1.0 + (total_docs - df + 0.5) / (df + 0.5)).ln();
-                Some((term, idf * weight))
+                Some((term, idf))
             })
             .collect();
         if terms.is_empty() {
@@ -308,11 +304,7 @@ impl BM25 {
                 let Some(freq) = doc.term_freqs.get(term) else {
                     continue;
                 };
-                let tf = if content_only {
-                    freq.content
-                } else {
-                    freq.total
-                } as f64;
+                let tf = freq.total as f64;
                 if tf > 0.0 {
                     score += weight * ((tf * (self.k1 + 1.0)) / (tf + norm));
                 }
@@ -361,13 +353,13 @@ fn tokenize(text: &str) -> Vec<String> {
     let mut cjk_run = Vec::new();
 
     for character in text.chars() {
-        if is_cjk(character) {
+        if is_unspaced(character) {
             flush_word(&mut word, &mut terms);
             cjk_run.push(character);
             continue;
         }
 
-        if character.is_alphanumeric() {
+        if character.is_alphanumeric() || (!word.is_empty() && joins_word(character)) {
             flush_cjk_run(&mut cjk_run, &mut terms);
             for lowercase in character.to_lowercase() {
                 word.push(lowercase);
@@ -416,10 +408,26 @@ fn push_unique_terms(terms: &mut Vec<String>, expansions: &[&str], text_analyzer
     }
 }
 
-pub(crate) fn is_cjk(character: char) -> bool {
+/// Scripts written without spaces between words are matched in pairs of
+/// characters.
+pub(crate) fn is_unspaced(character: char) -> bool {
     matches!(
         character as u32,
-        0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xac00..=0xd7af
+        0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xac00..=0xd7af // CJK
+            | 0x0e01..=0x0e4e // Thai
+            | 0x0e81..=0x0ecd // Lao
+            | 0x1000..=0x103f // Burmese
+            | 0x1780..=0x17d3 // Khmer
+    )
+}
+
+/// Marks that belong inside a word but are not letters: the virama of Indic
+/// scripts, Arabic and Hebrew vowel marks and the zero-width joiners.
+pub(crate) fn joins_word(character: char) -> bool {
+    matches!(
+        character as u32,
+        0x094d | 0x09cd | 0x0a4d | 0x0acd | 0x0b4d | 0x0bcd | 0x0c4d | 0x0ccd | 0x0d4d | 0x0dca
+            | 0x0300..=0x036f | 0x0591..=0x05c7 | 0x064b..=0x065f | 0x0670 | 0x200c | 0x200d
     )
 }
 

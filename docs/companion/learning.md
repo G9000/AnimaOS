@@ -6,7 +6,17 @@ The Rust daemon reviews useful task evidence and can turn a correction or workin
 
 Free autonomy reviews eligible completed tasks automatically. Strict and Custom require the existing automatic-review opt-in, or an explicit **Look back** request. Task reviews share a limit of two reservations per rolling 24 hours. Ordinary tasks need five settled durable tool calls. A skill load, an owner correction signal or a demonstrated repeatable method can make a shorter task eligible within the same budget. Success on a different tool after a failure does not qualify a short task.
 
-The separate conversation review still runs after ten counted owner messages and proposes durable core-memory edits. Its existing limits and approval rules remain.
+Conversation review becomes due after ten eligible owner messages. A model reads
+them in whatever language you write and decides what will still matter later. It
+leaves out passing requests, jokes, quotations and anything you asked it not to
+keep. Each suggestion must quote your exact words from one message, and the
+daemon checks the quote. Replies do not establish facts about you. A recognized
+opt-out or credential disclosure is never sent for review.
+
+Strict and Custom leave core suggestions for the owner to decide. Free saves an
+addition at once, with Undo. It replaces or removes an entry only when you said
+the old one is wrong or asked for the change. An inferred change waits for
+confirmation. A repeated suggestion has no separate Undo target.
 
 Task evidence contains bounded owner input/reply excerpts, settled tool names/statuses, selected paths or arithmetic/verification arguments, and up to two freshly read approved skill excerpts. Arbitrary file bodies and tool output remain omitted. Secret-line filtering is heuristic, not an exhaustive secret detector. Source material remains untrusted data. Automatic procedural learning is limited to direct owner web/API work and proven owner-only connector chats; shared/external senders gain no skill-writing authority.
 

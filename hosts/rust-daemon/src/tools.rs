@@ -1496,7 +1496,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "memory_search",
-                "Search your durable memories. source defaults to native, retaining your own memory. Choose source mother explicitly for a configured additive shared garden; formulate a concise query from the user's intent in any language, translate or reformulate if coverage is limited, and judge complete records against the original question. Mother mode is hybrid, semantic or literal (contiguous substring); kind optionally narrows v1 records. exact_names are optional explicit entity constraints, never inferred from capitalization. include_graph defaults true and adds bounded A6 literal graph reads under existing grants. Mother results carry distinct provider locators, current records and coverage; they are not native IDs for editing or sharing. No publication occurs. Native results return each visible ID, type and full content; correct facts with memory_update and exact current text, including obsolete duplicates. Historical reflections need not be rewritten.",
+                "Search your durable memories. source defaults to native, retaining your own memory. Choose source mother explicitly for a configured additive shared garden; formulate a concise query from the user's intent in any language, translate or reformulate if coverage is limited, and judge complete records against the original question. Mother mode is hybrid, semantic or literal (contiguous substring); kind optionally narrows v1 records. exact_names are optional explicit entity constraints, never inferred from capitalization. include_graph defaults true and adds bounded A6 literal graph reads under existing grants. Mother results carry distinct provider locators, current records and coverage; they are not native IDs for editing or sharing. No publication occurs. Native results include IDs, types and full text. Verify the person, time and property match before answering. Say when evidence is missing. Use chat history for past assistant replies. Correct current facts with memory_update and exact text, including obsolete duplicates. Keep historical reflections intact.",
                 object_parameters(vec![
                     required_parameter(
                         "query",
@@ -1518,11 +1518,11 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "memory_add",
-                "Save compact declarative durable facts, preferences and standing context. Skip trivial facts, raw transcripts, temporary task progress and completed-work logs. Do not add an already represented fact again. Adding does not replace a fact: search and use memory_update on every obsolete current fact; do not claim replacement after memory_add alone. Keep procedures in existing skill workflows and approvals; this guidance grants no skill write.",
+                "Save one confirmed detail that will change a future answer, such as a lasting preference, decision, milestone or commitment. Keep who it concerns, when it applies, the reason and exceptions the owner gave. Skip guesses, credentials, private turns, chatter, transcripts and progress logs. Search first. For corrections use memory_update on every obsolete current fact. memory_add alone never replaces a fact. Procedures follow existing skill workflows and approvals.",
                 object_parameters(vec![
                     required_parameter(
                         "content",
-                        non_blank_string_parameter("Memory content to persist"),
+                        non_blank_string_parameter("A standalone statement in the owner's language, up to 8000 characters"),
                     ),
                     optional_parameter(
                         "type",
@@ -1533,7 +1533,7 @@ impl ToolRegistry {
                     ),
                     optional_parameter(
                         "importance",
-                        number_parameter("Memory importance from 0 to 1", 0.0, 1.0),
+                        number_parameter("Leave unset for the type default. Reserve high importance for lasting constraints and explicit priorities.", 0.0, 1.0),
                     ),
                 ]),
             ),
@@ -1659,7 +1659,7 @@ impl ToolRegistry {
         registry.register(
             tool_descriptor(
                 "recent_memories",
-                "Read your most recently stored visible durable memories, including each record's ID, type and full content. To correct current facts, first use memory_search for exact IDs and full current text, then memory_update on every obsolete duplicate current fact; memory_add does not replace them. Context provider excerpts are not exact edit input.",
+                "Read recent visible durable memories with ID, type and full content. Automatic copies of assistant replies stay in chat history. To correct current facts, first use memory_search for exact IDs and full current text, then memory_update on every obsolete duplicate current fact; memory_add does not replace them. Context provider excerpts are not exact edit input.",
                 object_parameters(vec![optional_parameter(
                     "limit",
                     integer_parameter("Maximum number of memories to return", 1),

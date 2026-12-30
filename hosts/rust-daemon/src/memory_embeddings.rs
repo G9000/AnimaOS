@@ -729,7 +729,7 @@ fn run_model_load(
     let plan = {
         // Snapshot and swap under one memory read, so no write slips between them.
         let memory = memory.blocking_read();
-        let memories = memory.get_recent(RecentMemoryOptions {
+        let memories = memory.get_recent_with_history(RecentMemoryOptions {
             limit: Some(usize::MAX),
             ..RecentMemoryOptions::default()
         });
@@ -1973,7 +1973,7 @@ pub(crate) mod test_support {
         reembedded: &[&str],
     ) {
         let (loaded, _) = fake_model(dimension);
-        let all = memories.get_recent(RecentMemoryOptions {
+        let all = memories.get_recent_with_history(RecentMemoryOptions {
             limit: Some(usize::MAX),
             ..RecentMemoryOptions::default()
         });
@@ -2731,6 +2731,87 @@ mod tests {
         assert!(query.iter().all(|value| value.is_finite()));
         assert!(cosine(&memory, &query) > 0.0);
         drop(guards);
+    }
+
+    #[test]
+    #[ignore = "requires ANIMA_TEST_E5_SNAPSHOT with local model files, no downloads"]
+    fn offline_e5_chat_puts_a_paraphrase_first_and_never_offers_foreign_notes() {
+        use anima_memory::{MemoryContextOptions, MemoryRecallOptions};
+        let directory = std::env::var_os("ANIMA_TEST_E5_SNAPSHOT").expect("local E5 snapshot");
+        let mut runtime = cached_multilingual(std::path::Path::new(&directory));
+        let unrelated = "Tell me about the history of ballet.";
+        let paraphrase = "How much can I spend on cloud hosting?";
+        let mut notes = vec![
+            test_memory(
+                "currency",
+                "The payment service only accepts card transactions in euros.",
+            ),
+            test_memory("logs", "Audit events are retained for thirty days."),
+            test_memory(
+                "demo",
+                "We promised the client an offline demo on Thursday.",
+            ),
+            test_memory("release", "Our release captain is Yuna."),
+            test_memory(
+                "docs",
+                "The documentation site uses the dark theme by default.",
+            ),
+            test_memory("backup", "Database backups go to encrypted portable disks."),
+            test_memory(
+                "budget",
+                "The monthly compute allowance is six hundred dollars.",
+            ),
+            test_memory("printing", "Print the exhibit handout on recycled paper."),
+        ];
+        let mut foreign = test_memory("foreign", unrelated);
+        foreign.agent_id = "other".into();
+        notes.push(foreign);
+        for note in &notes {
+            runtime.upsert_memory(note).unwrap();
+        }
+        let mut manager = MemoryManager::new();
+        manager.replace_snapshot(anima_memory::MemoryManagerSnapshot {
+            memories: notes,
+            ..Default::default()
+        });
+        let index = runtime.for_memories(&manager);
+        let raw = index.search_filtered(unrelated, 8, &|id| id != "foreign");
+        assert_eq!(raw.len(), 8);
+        assert!(raw.iter().all(|h| h.score > 0.0));
+        let prompt = |query: &str| {
+            manager.select_context_with_vector_index(
+                MemoryContextOptions {
+                    agent_id: "agent-1".into(),
+                    room_id: None,
+                    query: query.into(),
+                    limit: 1,
+                },
+                Some(&index),
+                |_| true,
+            )
+        };
+        let tool = |query: &str| {
+            manager.recall_for_chat(
+                query,
+                "agent-1",
+                None,
+                MemoryRecallOptions {
+                    limit: Some(1),
+                    ..Default::default()
+                },
+                Some(&index),
+                |_| true,
+            )
+        };
+        // Another agent's note has these exact words.
+        assert_ne!(prompt(unrelated)[0].id, "foreign");
+        assert_ne!(tool(unrelated)[0].memory.id, "foreign");
+        assert_eq!(prompt(paraphrase)[0].id, "budget");
+        assert_eq!(tool(paraphrase)[0].memory.id, "budget");
+        assert_eq!(
+            index.search_filtered(unrelated, 8, &|id| id != "foreign"),
+            raw
+        );
     }
 
     #[tokio::test]
