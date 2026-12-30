@@ -64,9 +64,12 @@ import type { NativeVoiceScope } from '../voice/NativeTranscription';
 import { NativeSpeech } from '../voice/NativeSpeech';
 import { SessionSkillDrafts } from '../learning/SessionSkillDrafts';
 import { ChatOptions } from './ChatOptions';
+import { PhosphorIcon } from '../PhosphorIcon';
 import {
-  ContextNote,
+  ChatUsage,
+  ContextWarning,
   SessionContinuity,
+  getChatUsage,
   sessionTokenLine,
 } from './SessionContinuity';
 import { useSessionInteractions } from '../../hooks/useSessionInteractions';
@@ -269,7 +272,7 @@ function SessionHeader({
   onExport,
   automation,
   onEditAutomation,
-  usageLine,
+  usage,
 }: {
   session: Session;
   projectActions: ReactNode;
@@ -279,8 +282,7 @@ function SessionHeader({
   onExport: () => void;
   automation: Automation | null;
   onEditAutomation?: (automation: Automation) => void;
-  /** Tokens and cost so far, e.g. '12.3k tokens · $0.04'. */
-  usageLine: string | null;
+  usage: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(session.title);
@@ -333,7 +335,7 @@ function SessionHeader({
           ? ` · ${revealInvisible(describeTrigger(automation.trigger)).text}`
           : ''}
       </span>
-      {usageLine && <span className="session-usage-line">{usageLine}</span>}
+      {usage}
       {!editing && session.capabilities.rename && (
         <button
           type="button"
@@ -341,6 +343,7 @@ function SessionHeader({
           data-stays=""
           onClick={() => setEditing(true)}
         >
+          <PhosphorIcon name="pencil" />
           Rename
         </button>
       )}
@@ -350,11 +353,13 @@ function SessionHeader({
           className={ghostBtnCls}
           onClick={onToggleArchived}
         >
+          <PhosphorIcon name={session.archived ? 'return' : 'inbox'} />
           {session.archived ? 'Unarchive' : 'Archive'}
         </button>
       )}
       {session.capabilities.export && (
         <button type="button" className={ghostBtnCls} onClick={onExport}>
+          <PhosphorIcon name="download" />
           Export
         </button>
       )}
@@ -364,6 +369,7 @@ function SessionHeader({
           className={ghostBtnCls}
           onClick={() => onEditAutomation(automation)}
         >
+          <PhosphorIcon name="clock" />
           Edit automation
         </button>
       )}
@@ -925,17 +931,47 @@ export function SessionView({
       }
     />
   );
+  const usage =
+    footer.kind === 'composer' && session && !missing
+      ? getChatUsage({
+          model: composer.model,
+          totals: sessionDetails.usage,
+          usage: composer.offline
+            ? undefined
+            : sessionDetails.settled
+              ? sessionDetails.contextUsage
+              : session.contextUsage,
+        })
+      : null;
+  const usageLine =
+    footer.kind === 'note' ? sessionTokenLine(sessionDetails.usage) : null;
+  const usageOption =
+    usage && session ? (
+      <ChatUsage
+        key={JSON.stringify([
+          session.agentId,
+          session.id,
+          session.clearGeneration,
+        ])}
+        data={usage}
+        stale={sessionDetails.stale}
+      />
+    ) : usageLine ? (
+      <span className="session-usage-line">{usageLine}</span>
+    ) : null;
   const projectId = session?.projectId;
   const projectActions =
     session && (onMoveToProject || (projectId && onOpenProject)) ? (
       <>
         {projectId && onOpenProject && (
           <button type="button" onClick={() => onOpenProject(projectId)}>
+            <PhosphorIcon name="folder" size={16} />
             Open project
           </button>
         )}
         {onMoveToProject && (
           <button type="button" onClick={onMoveToProject}>
+            <PhosphorIcon name="folder" size={16} />
             Move to project
           </button>
         )}
@@ -978,14 +1014,13 @@ export function SessionView({
           onExport={onExport}
           automation={automation}
           onEditAutomation={onEditAutomation}
-          usageLine={
-            footer.kind === 'composer'
-              ? null
-              : sessionTokenLine(sessionDetails.usage)
-          }
+          usage={usageOption}
         />
-      ) : projectActions ? (
-        <ChatOptions>{projectActions}</ChatOptions>
+      ) : usageOption || projectActions ? (
+        <ChatOptions>
+          {usageOption}
+          {projectActions}
+        </ChatOptions>
       ) : null}
       {/* Notices start below the bar; the messages start behind it. */}
       <div className="chat-notices">
@@ -1098,25 +1133,8 @@ export function SessionView({
       {footer.kind !== 'composer' && (
         <div className="session-tools">{sessionTools}</div>
       )}
-      {footer.kind === 'composer' && session && !missing && (
-        <ContextNote
-          key={JSON.stringify([
-            session.agentId,
-            session.id,
-            session.clearGeneration,
-          ])}
-          agentName={agent.name}
-          model={composer.model}
-          totals={sessionDetails.usage}
-          stale={sessionDetails.stale}
-          usage={
-            composer.offline
-              ? undefined
-              : sessionDetails.settled
-                ? sessionDetails.contextUsage
-                : session.contextUsage
-          }
-        />
+      {usage?.context && (
+        <ContextWarning usage={usage.context} agentName={agent.name} />
       )}
       {footer.kind === 'composer' ? (
         <Composer

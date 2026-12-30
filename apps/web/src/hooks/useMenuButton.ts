@@ -8,13 +8,32 @@ import {
   type RefObject,
 } from 'react';
 
-function choices(menu: HTMLDivElement | null) {
-  return Array.from(menu?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? []);
+function choices(menu: HTMLDivElement | null, role: 'menu' | 'group') {
+  const selector =
+    role === 'menu'
+      ? 'button:enabled'
+      : 'button:enabled:not(details:not([open]) *), details > summary';
+  return Array.from(menu?.querySelectorAll<HTMLElement>(selector) ?? []);
 }
 
 /** A menu of buttons beside its trigger. Tab leaves the whole menu, arrows
  * navigate within it, and a selection or Escape returns to the opener. */
-export function useMenuButton(triggerRef?: RefObject<HTMLButtonElement | null>) {
+export function useMenuButton(
+  triggerRef?: RefObject<HTMLButtonElement | null>,
+) {
+  return useButtonPanel('menu', false, triggerRef);
+}
+
+/** A group can also contain disclosures and fields, so retain native Tab and editing keys. */
+export function useOptionsButton(keepOpen: boolean) {
+  return useButtonPanel('group', keepOpen);
+}
+
+function useButtonPanel(
+  role: 'menu' | 'group',
+  keepOpen: boolean,
+  triggerRef?: RefObject<HTMLButtonElement | null>,
+) {
   const ownTrigger = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? ownTrigger;
   const menu = useRef<HTMLDivElement>(null);
@@ -28,11 +47,13 @@ export function useMenuButton(triggerRef?: RefObject<HTMLButtonElement | null>) 
   }, [trigger]);
 
   useLayoutEffect(() => {
-    if (!start) return;
-    const items = choices(menu.current);
-    items.at(start === 'first' ? 0 : -1)?.focus();
+    if (!start || keepOpen) return;
+    choices(menu.current, role)
+      .at(start === 'first' ? 0 : -1)
+      ?.focus();
     const outside = (event: Event) => {
-      if (!trigger.current?.parentElement?.contains(event.target as Node)) setStart(null);
+      if (!trigger.current?.parentElement?.contains(event.target as Node))
+        setStart(null);
     };
     // A file picker or a disabled item can leave focus outside the menu.
     // Dismiss this layer before Escape reaches a parent dialog.
@@ -50,24 +71,36 @@ export function useMenuButton(triggerRef?: RefObject<HTMLButtonElement | null>) 
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('focusin', outside);
     };
-  }, [start, trigger, close]);
+  }, [start, trigger, close, role, keepOpen]);
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
     const { key } = event;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (
+      keepOpen ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.nativeEvent.isComposing
+    )
+      return;
+    if (
+      role === 'group' &&
+      !(event.target as Element).matches('button, summary')
+    )
+      return;
     if (!open) {
       if (key !== 'ArrowDown' && key !== 'ArrowUp') return;
       event.preventDefault();
       setStart(key === 'ArrowUp' ? 'last' : 'first');
       return;
     }
-    if (key === 'Tab') {
+    if (key === 'Tab' && role === 'menu') {
       close();
       return;
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return;
     event.preventDefault();
-    const items = choices(menu.current);
+    const items = choices(menu.current, role);
     const index = items.findIndex((item) => item === document.activeElement);
     if (key === 'Home') items[0]?.focus();
     if (key === 'End') items.at(-1)?.focus();
@@ -80,12 +113,12 @@ export function useMenuButton(triggerRef?: RefObject<HTMLButtonElement | null>) 
     close,
     triggerProps: {
       ref: trigger,
-      'aria-haspopup': 'menu' as const,
+      'aria-haspopup': role === 'menu' ? role : undefined,
       'aria-expanded': open,
       'aria-controls': open ? id : undefined,
-      onClick: () => setStart(open ? null : 'first'),
+      onClick: () => setStart(open && !keepOpen ? null : 'first'),
       onKeyDown,
     },
-    menuProps: { ref: menu, role: 'menu' as const, id, onKeyDown },
+    menuProps: { ref: menu, role, id, onKeyDown },
   };
 }

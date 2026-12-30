@@ -981,7 +981,7 @@ describe('SessionView', () => {
     expect(meter).toHaveAttribute('max', '1000');
     expect(meter).toHaveAttribute('value', '820');
     expect(
-      screen.getByText(/getting long · 82% of Nova’s working memory/),
+      screen.getByText(/82% of Nova’s working memory/),
     ).toBeVisible();
     for (const excluded of [
       'instructions',
@@ -1275,7 +1275,8 @@ describe('SessionView', () => {
     expect(saved.agentName).toBeTruthy();
   });
 
-  it('shows usage once above the composer, including when chat options opens', async () => {
+  it('keeps a saved chat’s usage inside Chat options and closes it with Escape', async () => {
+    const user = userEvent.setup();
     vi.mocked(daemon.getSession).mockResolvedValue(
       sessionFixture('room-7', {
         usage: totalsFixture({
@@ -1286,10 +1287,84 @@ describe('SessionView', () => {
       }),
     );
     renderView({ session: sessionFixture('room-7') });
-    expect(await screen.findByText('12.3k tokens · $0.04')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
-    expect(screen.getAllByText('12.3k tokens · $0.04')).toHaveLength(1);
+    await act(async () => undefined);
+    expect(screen.queryByText(/Total tokens|\$0\.04/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /usage/i })).toBeNull();
+    const options = screen.getByRole('button', { name: 'Chat options' });
+    await user.click(options);
+    const panel = within(screen.getByRole('group', { name: 'Chat options' }));
+    const usage = panel.getByRole('button', { name: 'Usage' });
+    expect(usage).toHaveAttribute('aria-expanded', 'false');
+    await user.click(usage);
+    expect(panel.getByText('Cost').nextElementSibling).toHaveTextContent(
+      '$0.04',
+    );
+    expect(
+      panel.getByText('Total tokens').nextElementSibling,
+    ).toHaveTextContent((12_300).toLocaleString());
+    expect(panel.getByRole('button', { name: 'Rename' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(options).toHaveFocus();
+    expect(screen.queryByText(/Total tokens|\$0\.04/)).toBeNull();
+    await user.click(options);
+    expect(screen.getByRole('button', { name: 'Usage' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     expect(daemon.getSession).toHaveBeenCalledWith('agent-main', 'room-7');
+  });
+
+  it('keeps plan and empty history out of the main chat even without project actions', async () => {
+    const user = userEvent.setup();
+    const session = sessionFixture('chat:main', {
+      mainChat: true,
+      contextUsage: {
+        estimatedTokens: 0,
+        budgetTokens: 6000,
+        replyReserveTokens: 512,
+      },
+    });
+    vi.mocked(daemon.getSession).mockResolvedValue(session);
+    const view = renderView({ session });
+    view.rerender({
+      composer: {
+        ...view.composer,
+        model: {
+          provider: 'chatgpt',
+          current: 'plan-model',
+          connection: 'ready',
+          onPick: vi.fn(),
+        },
+      },
+    });
+    await act(async () => undefined);
+    expect(
+      screen.queryByText(/ChatGPT plan|history budget|0 tokens/),
+    ).toBeNull();
+    const options = screen.getByRole('button', { name: 'Chat options' });
+    await user.click(options);
+    expect(
+      screen.queryByText(/ChatGPT plan|history budget|0 tokens/),
+    ).toBeNull();
+    const usage = screen.getByRole('button', { name: 'Usage' });
+    expect(usage).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('ChatGPT plan')).toBeVisible();
+    expect(screen.getByText('plan-model')).toBeVisible();
+    expect(
+      screen.getByRole('meter', { name: 'Context used' }),
+    ).toHaveTextContent('0%');
+    expect(screen.queryByText('Total tokens')).toBeNull();
+    await user.click(screen.getByPlaceholderText('Message Nova…'));
+    expect(screen.queryByRole('group', { name: 'Chat options' })).toBeNull();
+  });
+
+  it('leaves out Chat options when the main chat has no usage or actions', async () => {
+    const session = sessionFixture('chat:main', { mainChat: true });
+    vi.mocked(daemon.getSession).mockResolvedValue(session);
+    renderView({ session });
+    await act(async () => undefined);
+    expect(screen.queryByRole('button', { name: 'Chat options' })).toBeNull();
   });
 
   it('keeps usage in chat options for read-only sessions', async () => {
@@ -1305,7 +1380,7 @@ describe('SessionView', () => {
     renderView({ session: sessionFixture('job:done', { kind: 'job' }) });
     fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
     expect(await screen.findByText('500 tokens · $0.01')).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Token usage/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Usage' })).toBeNull();
   });
 
   it('refreshes main chat history on model changes and drops the previous budget immediately', async () => {
@@ -1322,9 +1397,13 @@ describe('SessionView', () => {
       contextUsage,
     });
     const view = renderView({ session });
-    const trigger = await screen.findByRole('button', { name: /Token usage/ });
-    expect(trigger).toHaveTextContent('450 tokens');
-    expect(trigger).toHaveTextContent('20% history');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Chat options' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Usage' }));
+    const details = screen.getByRole('region', { name: 'Token usage details' });
+    expect(details).toHaveTextContent('450');
+    expect(within(details).getByRole('meter')).toHaveTextContent('20%');
     get.mockResolvedValueOnce({
       ...session,
       usage,
@@ -1332,18 +1411,19 @@ describe('SessionView', () => {
     });
     const model = { provider: 'vllm', current: 'local/one', onPick: vi.fn() };
     view.rerender({ composer: { ...view.composer, model } });
-    expect(trigger).not.toHaveTextContent('20% history');
-    await waitFor(() => expect(trigger).toHaveTextContent('10% history'));
+    expect(within(details).queryByRole('meter')).toBeNull();
+    expect(await within(details).findByRole('meter')).toHaveTextContent('10%');
     get.mockRejectedValueOnce(new Error('read failed'));
     view.rerender({
       composer: { ...view.composer, model: { ...model, current: 'local/two' } },
     });
     await act(async () => undefined);
-    expect(trigger).toHaveTextContent('Last known · 450 tokens');
-    expect(trigger).not.toHaveTextContent('10% history');
+    expect(details).toHaveTextContent(/last known usage/i);
+    expect(details).toHaveTextContent('450');
+    expect(within(details).queryByRole('meter')).toBeNull();
     expect(get).toHaveBeenCalledTimes(3);
     view.rerender({ session: { ...session, clearGeneration: 1 } });
-    expect(screen.queryByText(/450 tokens/)).not.toBeInTheDocument();
+    expect(screen.queryByText('450')).not.toBeInTheDocument();
   });
 
   it('shows no usage line for a session without calls', async () => {
@@ -1356,7 +1436,7 @@ describe('SessionView', () => {
     expect(screen.queryByText(/tokens ·/)).not.toBeInTheDocument();
   });
 
-  it('the line refreshes when a run finishes', async () => {
+  it('refreshes open usage details when a run finishes', async () => {
     const working = runFixture('run_1', { status: 'working' });
     const done = runFixture('run_1', { status: 'completed' });
     vi.mocked(daemon.getSession).mockResolvedValue(
@@ -1373,7 +1453,11 @@ describe('SessionView', () => {
       runs: [emptyLiveRun(working)],
     });
     fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
-    expect(await screen.findByText('100 tokens · $0.01')).toBeVisible();
+    await userEvent.click(await screen.findByRole('button', { name: 'Usage' }));
+    expect(await screen.findByText('$0.01')).toBeVisible();
+    expect(
+      screen.getByText('Total tokens').nextElementSibling,
+    ).toHaveTextContent('100');
     expect(daemon.getSession).toHaveBeenCalledTimes(1);
 
     vi.mocked(daemon.getSession).mockResolvedValue(
@@ -1386,7 +1470,10 @@ describe('SessionView', () => {
       }),
     );
     props.rerender({ runs: [emptyLiveRun(done)] });
-    expect(await screen.findByText('250 tokens · $0.02')).toBeVisible();
+    expect(await screen.findByText('$0.02')).toBeVisible();
+    expect(
+      screen.getByText('Total tokens').nextElementSibling,
+    ).toHaveTextContent('250');
     expect(daemon.getSession).toHaveBeenCalledTimes(2);
   });
 

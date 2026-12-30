@@ -7,6 +7,7 @@ import type {
 } from '@animaos/sdk';
 import type { ChatMessage } from '../../lib/types';
 import { ghostBtnCls } from '../ui-bits';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { isOwnerWritten } from '../../lib/transcript';
 import { useAppearancePreferences } from '../../lib/appearance-preferences';
 
@@ -59,13 +60,16 @@ export function ConversationRevisions({
           className={ghostBtnCls}
           onClick={() => onOpenSource(session.parentSessionId!)}
         >
+          <PhosphorIcon name="return" />
           Open original chat
         </button>
       )}
       {onRevise && (
         <details>
           <summary className="cursor-pointer">
+            <PhosphorIcon name="workflow" />
             {revising ? 'Opening revision…' : 'Branch, undo or retry'}
+            <PhosphorIcon name="down" className="chat-options-chevron" />
           </summary>
           <p className="my-2">
             Revisions preserve the original chat and cannot reverse completed

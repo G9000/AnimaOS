@@ -1,11 +1,7 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
-} from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Button } from '@ui-sdk/react/button';
+import { useOptionsButton } from '../../hooks/useMenuButton';
 import { useHeaderContextState } from '../../lib/header-context';
 import { PhosphorIcon } from '../PhosphorIcon';
 
@@ -21,52 +17,24 @@ export function ChatOptions({
   children: ReactNode;
 }) {
   const header = useHeaderContextState();
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open || keepOpen) return;
-    const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      trigger.current?.focus();
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [open, keepOpen]);
+  const { open, close, triggerProps, menuProps } = useOptionsButton(keepOpen);
 
   // An action closes the panel; one that edits in place marks itself.
   const act = (event: ReactMouseEvent) => {
     const button = (event.target as Element).closest('button');
     if (!button || button.dataset.stays !== undefined) return;
-    setOpen(false);
-    trigger.current?.focus();
+    close();
   };
 
   const options = (
-    <div className="chat-options" ref={root}>
-      <button
-        ref={trigger}
-        type="button"
-        aria-label="Chat options"
-        aria-expanded={open}
-        title="Chat options"
-        onClick={() => setOpen((value) => !value || keepOpen)}
-      >
+    <div className="chat-options">
+      <Button {...triggerProps} aria-label="Chat options" title="Chat options">
         <PhosphorIcon name="more" />
-      </button>
+      </Button>
       {open && (
         <div
+          {...menuProps}
           className="chat-options-panel"
-          role="group"
           aria-label="Chat options"
           onClick={act}
         >

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import type { AgentSnapshot } from '@animaos/sdk';
 import { expect, test } from '@playwright/test';
 import { consoleLaunchUrl } from '../../../../tools/workspace-dev/src/owner-console';
-import { openRow } from './fixtures/journeys';
+import { openChatUsage, openRow } from './fixtures/journeys';
 import { staticAsset } from './fixtures/static';
 
 const LOOPBACK = '127.0.0.1';
@@ -459,13 +459,12 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     const reply = page.getByText(REPLY, { exact: true });
     await expect(reply).toHaveCount(1);
     await expect(reply).toBeVisible();
-    const usage = page.getByRole('button', { name: /Token usage.*OpenAI/ });
-    const details = page.getByRole('region', { name: 'Token usage details' });
-    await usage.click();
-    await expect(details).toContainText('Next reply · OpenAI · ' + MODEL);
+    const details = await openChatUsage(page);
+    await expect(details.getByText('OpenAI', { exact: true })).toBeVisible();
+    await expect(details.getByText(MODEL, { exact: true })).toBeVisible();
     await expect(details).toContainText('19,986 of 20,000 tokens left');
     await expect(details).toContainText('Total tokens');
-    await usage.click();
+    await page.keyboard.press('Escape');
     // Windows process.kill('SIGTERM') can terminate the daemon before its history flush.
     const shutdown = await fetch(
       new URL('/api/system/shutdown', daemonOrigin),
@@ -538,7 +537,7 @@ test('first-run recovery completes one real daemon run and persists its reply', 
     await expect(reply).toHaveCount(1);
     await expect(reply).toBeVisible();
 
-    await usage.click();
+    await openChatUsage(page);
     await expect(details).toContainText('Total tokens');
     await expect(details).not.toContainText('19,986');
     expect(modelLists).toBe(1);

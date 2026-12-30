@@ -43,6 +43,19 @@ export async function pickFromMenu(page: Page, name: string): Promise<void> {
   await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
+export async function openChatUsage(page: Page) {
+  await page.getByRole('button', { name: 'Chat options' }).click();
+  const options = page.getByRole('group', { name: 'Chat options' });
+  await options.getByRole('button', { name: 'Usage', exact: true }).click();
+  const details = options.getByRole('region', { name: 'Token usage details' });
+  await expect(details).toBeVisible();
+  await expect(options).toBeInViewport({ ratio: 1 });
+  expect(await options.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  return details;
+}
+
 /** A Settings row by its title, opened as a click on it does. */
 export async function openRow(
   scope: Page | Locator,

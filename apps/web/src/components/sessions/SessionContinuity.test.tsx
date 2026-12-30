@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
 import { describe, expect, it } from 'vitest';
 import { groupFixture, totalsFixture } from '../../test/usage';
-import { ContextNote } from './SessionContinuity';
+import { ChatOptions } from './ChatOptions';
+import { ChatUsage, getChatUsage } from './SessionContinuity';
 
 const usage = {
   estimatedTokens: 200,
@@ -11,12 +12,16 @@ const usage = {
   replyReserveTokens: 500,
 };
 
+function Usage(props: Parameters<typeof getChatUsage>[0]) {
+  const data = getChatUsage(props);
+  return data && <ChatUsage data={data} />;
+}
+
 describe('chat token usage', () => {
   it('opens exact counts and the separate history estimate from the keyboard', async () => {
     const user = userEvent.setup();
     render(
-      <ContextNote
-        agentName="Nova"
+      <Usage
         totals={{
           ...totalsFixture({
             calls: 2,
@@ -35,19 +40,30 @@ describe('chat token usage', () => {
         usage={usage}
       />,
     );
-    const trigger = screen.getByRole('button', { name: /Token usage/ });
-    expect(trigger).toHaveTextContent('12.3k tokens');
-    expect(trigger).toHaveTextContent('20% history');
-    expect(trigger).not.toHaveTextContent('$0.00');
+    const trigger = screen.getByRole('button', { name: 'Usage' });
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await user.tab();
     expect(trigger).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    expect(
-      screen.getByRole('region', { name: 'Token usage details' }),
-    ).toBeVisible();
+    const details = screen.getByRole('region', { name: 'Token usage details' });
+    expect(details).toBeVisible();
+    expect(details).not.toHaveTextContent('12.3k tokens');
+    const meter = screen.getByRole('meter', { name: 'Context used' });
+    expect(meter).toHaveTextContent('20%');
+    expect(meter).toHaveAttribute(
+      'aria-valuetext',
+      expect.stringContaining('20%'),
+    );
+    expect(details).not.toHaveTextContent('$0.00');
+    expect(screen.queryByText('Input')).toBeNull();
+    await user.tab();
+    const breakdown = screen.getByRole('button', { name: 'Token breakdown' });
+    expect(breakdown).toHaveFocus();
+    await user.keyboard(' ');
+    expect(breakdown).toHaveAttribute('aria-expanded', 'true');
     for (const [label, count] of [
+      ['Model requests', 2],
       ['Total tokens', 12_345],
       ['Input', 11_000],
       ['Output', 1_345],
@@ -64,6 +80,9 @@ describe('chat token usage', () => {
     expect(screen.getByText(/800 tokens left/)).toBeVisible();
     expect(screen.getByText(/500 tokens reserved/)).toBeVisible();
     await user.keyboard(' ');
+    expect(breakdown).toHaveFocus();
+    await user.tab({ shift: true });
+    await user.keyboard(' ');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(trigger).toHaveFocus();
   });
@@ -71,8 +90,7 @@ describe('chat token usage', () => {
   it('keeps partial, missing, and over-budget reports honest', async () => {
     const user = userEvent.setup();
     const view = render(
-      <ContextNote
-        agentName="Nova"
+      <Usage
         usage={{ ...usage, estimatedTokens: 1_200 }}
         totals={{
           ...totalsFixture({
@@ -92,10 +110,13 @@ describe('chat token usage', () => {
         }}
       />,
     );
-    const trigger = screen.getByRole('button', { name: /Token usage/ });
-    expect(trigger).toHaveTextContent('240 tokens reported');
+    const trigger = screen.getByRole('button', { name: 'Usage' });
     await user.click(trigger);
+    expect(
+      screen.getByText('Reported tokens').nextElementSibling,
+    ).toHaveTextContent('240');
     expect(screen.getByText(/incomplete/i)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Token breakdown' }));
     expect(screen.getByText('Output').nextElementSibling).toHaveTextContent(
       'Unavailable',
     );
@@ -106,29 +127,64 @@ describe('chat token usage', () => {
       'Unavailable',
     );
     expect(screen.getByText(/0 tokens left/)).toBeVisible();
-    expect(screen.getByText(/120% of Nova/)).toBeVisible();
+    expect(screen.getByRole('meter')).toHaveTextContent('120%');
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '1000');
     view.rerender(
-      <ContextNote
-        agentName="Nova"
+      <Usage
         usage={undefined}
         totals={totalsFixture({ calls: 1, usageStatus: 'unknown' })}
       />,
     );
-    expect(trigger).toHaveTextContent('Token count unavailable');
-    expect(screen.queryByText('Total tokens')).not.toBeInTheDocument();
+    expect(screen.getByText(/did not report token counts/)).toBeVisible();
+    expect(
+      screen.getByText('Total tokens').nextElementSibling,
+    ).toHaveTextContent('Not reported');
     expect(screen.queryByText(/0 tokens/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByRole('meter')).not.toBeInTheDocument();
+  });
+
+  it('can show provider limits without inventing usage for a new chat', async () => {
+    render(
+      <Usage
+        usage={undefined}
+        model={{
+          provider: 'openai',
+          current: 'test-model',
+          connection: 'limited',
+          limits: [
+            { observedAtMs: Date.now(), remainingTokens: 0, limitTokens: 1500 },
+          ],
+        }}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Usage' }));
+    expect(screen.getByText('Usage limited')).toBeVisible();
+    expect(
+      screen.getByText('Last key’s rate limit').nextElementSibling,
+    ).toHaveTextContent(`0 of ${(1500).toLocaleString()} tokens left`);
+    expect(screen.queryByRole('meter')).toBeNull();
+    expect(screen.queryByText('Total tokens')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Token breakdown' }),
+    ).toBeNull();
   });
 
   it('lets an agent inspect usage even when the daemon has no history estimate', async () => {
     const agent = createAgent();
     render(
-      <ContextNote
-        agentName="Nova"
-        usage={undefined}
-        totals={totalsFixture({ calls: 1, totalTokens: 987 })}
-      />,
+      <ChatOptions>
+        <Usage
+          usage={undefined}
+          totals={totalsFixture({ calls: 1, totalTokens: 987 })}
+        />
+      </ChatOptions>,
     );
+    await act(async () => {
+      const result = await agent.act({
+        steps: [{ ref: 'Chat options', action: 'press' }],
+      });
+      expect(result.ok, result.error?.message).toBe(true);
+    });
     const labels = agent
       .snapshot()
       .filter(
@@ -139,21 +195,29 @@ describe('chat token usage', () => {
         expect(entry.label).toBeTruthy();
         return entry.label;
       });
-    expect(labels).toContainEqual(expect.stringContaining('Token usage'));
+    expect(labels).toContain('Chat options');
+    expect(labels).toContain('Usage');
     await act(async () => {
       const result = await agent.act({
-        steps: [{ ref: 'Token usage', action: 'setOpen', args: [true] }],
+        steps: [{ ref: 'Usage', action: 'setOpen', args: [true] }],
       });
       expect(result.ok, result.error?.message).toBe(true);
     });
     expect(screen.getByText('Total tokens')).toBeVisible();
-    expect(screen.getByText(/History estimate unavailable/)).toBeVisible();
+    expect(screen.queryByText(/Context estimate unavailable/)).toBeNull();
+    await act(async () => {
+      const result = await agent.act({
+        steps: [{ ref: 'Token breakdown', action: 'setOpen', args: [true] }],
+      });
+      expect(result.ok, result.error?.message).toBe(true);
+    });
+    expect(screen.getByText('Input')).toBeVisible();
+    expect(screen.getByText(/Context estimate unavailable/)).toBeVisible();
   });
 
   it('exposes estimates and omissions even when history usage is low', async () => {
     render(
-      <ContextNote
-        agentName="Nova"
+      <Usage
         usage={{
           estimatedTokens: 5,
           budgetTokens: 10000,
@@ -191,17 +255,19 @@ describe('chat token usage', () => {
         }}
       />,
     );
-    await userEvent.click(screen.getByRole('button', { name: /Token usage/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Usage' }));
+    expect(screen.getByRole('meter')).toHaveTextContent('<1%');
+    expect(screen.queryByText('System instructions')).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Token breakdown' }),
+    );
     expect(screen.getByText('System instructions')).toBeVisible();
     expect(screen.getAllByText('Unavailable')).toHaveLength(2);
     expect(screen.getByText(/dynamic provider context/)).toBeVisible();
-    expect(
-      screen.getByText(/Selected source 1 · ready · shortened/),
-    ).toBeVisible();
+    expect(screen.getByText('Source 1 · ready (shortened)')).toBeVisible();
     expect(
       screen.getByText('Shared project context').nextElementSibling,
     ).toHaveTextContent('~42');
-    expect(screen.getByText(/history budget/i)).toBeVisible();
-    expect(screen.queryByText(/getting long/)).not.toBeInTheDocument();
+    expect(screen.getByText('Chat history')).toBeVisible();
   });
 });

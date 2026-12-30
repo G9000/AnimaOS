@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { installConsoleFixture } from './fixtures/api';
-import { openRow } from './fixtures/journeys';
+import { openChatUsage, openRow } from './fixtures/journeys';
 import { createState, session } from './fixtures/state';
 
 const totals = {
@@ -206,7 +206,8 @@ for (const width of [1280, 390]) {
   });
 
   test(
-    'chat switches providers and updates the visible token budget at ' + width,
+    'chat switches providers and updates the budget in Chat options at ' +
+      width,
     async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       const state = createState();
@@ -302,22 +303,31 @@ for (const width of [1280, 390]) {
         );
       });
       await page.goto('/');
-      const usage = page.getByRole('button', { name: /Token usage/ });
-      await expect(usage).toContainText('10% history');
-      await usage.click();
-      const detail = page.getByRole('region', { name: 'Token usage details' });
-      await expect(detail).toContainText('Next reply · OpenAI · test-model');
+      const detail = await openChatUsage(page);
+      const meter = detail.getByRole('meter', { name: 'Context used' });
+      await expect(meter).toContainText('10%');
+      await expect(detail.getByText('OpenAI', { exact: true })).toBeVisible();
+      await expect(
+        detail.getByText('test-model', { exact: true }),
+      ).toBeVisible();
       await expect(detail).toContainText('Connected');
       await expect(detail).toContainText('1,600');
+      await expect(detail.getByText('Tokens by purpose')).toHaveCount(0);
+      await snapshot(page, 'usage');
+      await detail.getByRole('button', { name: 'Token breakdown' }).click();
       await expect(detail).toContainText('Tokens by purpose');
       await expect(detail).toContainText('1,540');
       await expect(detail.getByText('Titles', { exact: true })).toBeVisible();
-      await expect(detail.getByText(/5,400 tokens left/)).toBeInViewport({
-        ratio: 1,
-      });
-      await expect(detail).toContainText('2 calls used your ChatGPT plan');
+      const remaining = detail.getByText(/5,400 tokens left/);
+      await remaining.scrollIntoViewIfNeeded();
+      await expect(remaining).toBeInViewport({ ratio: 1 });
+      await expect(detail).toContainText('2 requests used your ChatGPT plan');
       await snapshot(page, 'tokens');
-      await usage.click();
+      await page.keyboard.press('Escape');
+      await expect(detail).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: 'Chat options' }),
+      ).toBeFocused();
       const chip = page.getByRole('button', { name: /Change how it works/ });
       await chip.click();
       const local = page.getByRole('menuitemradio', {
@@ -326,11 +336,14 @@ for (const width of [1280, 390]) {
       await expect(local).toBeEnabled();
       await snapshot(page, 'picker');
       await local.click();
-      await expect(usage).toContainText('20% history');
-      await expect(usage).toContainText('vLLM');
+      await openChatUsage(page);
+      await expect(meter).toContainText('20%');
+      await expect(detail).toContainText('vLLM');
+      await page.keyboard.press('Escape');
       await chip.click();
       await page.getByRole('menuitem', { name: 'Use agent default' }).click();
-      await expect(usage).toContainText('10% history');
+      await openChatUsage(page);
+      await expect(meter).toContainText('10%');
       expect(writes).toEqual([
         {
           primary: { mode: 'override', provider: 'vllm', model: 'test-model' },
@@ -343,7 +356,7 @@ for (const width of [1280, 390]) {
   );
 }
 
-test('simple input shows the active provider without adding a model control to the input', async ({
+test('simple input keeps provider and usage details in Chat options', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 780 });
@@ -380,12 +393,80 @@ test('simple input shows the active provider without adding a model control to t
   await expect(
     page.getByRole('button', { name: /Change how it works/ }),
   ).toHaveCount(0);
-  const usage = page.getByRole('button', { name: /Token usage.*ChatGPT plan/ });
-  await usage.click();
-  const details = page.getByRole('region', { name: 'Token usage details' });
-  await expect(details).toContainText('Next reply · ChatGPT plan · plan-model');
-  await expect(details).toContainText('Weekly · 65% used');
+  await expect(
+    page.getByRole('button', { name: 'Chat options' }),
+  ).toBeVisible();
+  const stats = page.getByText(
+    /ChatGPT plan|Context used|Total tokens|1\.6k tokens/,
+  );
+  await expect(stats).toHaveCount(0);
+  const details = await openChatUsage(page);
+  await expect(details.getByText('plan-model')).toBeVisible();
+  await expect(details.getByText('ChatGPT plan')).toBeVisible();
+  await expect(details.getByText('Weekly limit')).toBeVisible();
+  await expect(details.getByText('65% used')).toBeVisible();
   await expect(details).toContainText('1,600');
   await snapshot(page, 'simple');
+  await page.keyboard.press('Escape');
+  await expect(stats).toHaveCount(0);
+  fixture.assertClean();
+});
+
+test('a long saved chat keeps its warning and draft when Usage opens on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'anima.appearance',
+      JSON.stringify({ theme: 'light', textSize: 'large' }),
+    );
+  });
+  const state = createState();
+  const chat = {
+    ...session('chat:long', 'Workshop'),
+    usage: totals,
+    contextUsage: {
+      estimatedTokens: 4500,
+      budgetTokens: 6000,
+      replyReserveTokens: 512,
+    },
+  };
+  state.sessions.push(chat);
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.goto('/#/s/' + encodeURIComponent(chat.id));
+  const warning = page.getByRole('progressbar', {
+    name: 'Estimated conversation context',
+  });
+  await expect(warning).toBeInViewport();
+  const composer = page.getByPlaceholder('Message Anima…');
+  await composer.fill('Keep this draft');
+  const before = await composer.boundingBox();
+  const details = await openChatUsage(page);
+  await expect(
+    details.getByRole('meter', { name: 'Context used' }),
+  ).toContainText('75%');
+  await snapshot(page, 'side');
+  expect(await composer.boundingBox()).toEqual(before);
+  const options = page.getByRole('group', { name: 'Chat options' });
+  const rename = options.getByRole('button', { name: 'Rename' });
+  await page.keyboard.press('ArrowDown');
+  await expect(
+    details.getByRole('button', { name: 'Token breakdown' }),
+  ).toBeFocused();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await expect(rename).toBeFocused();
+  await expect(rename).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('End');
+  await expect(options.getByText('Branch, undo or retry')).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(
+    options.getByRole('button', { name: 'Usage', exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
+  await expect(warning).toBeInViewport();
+  await expect(composer).toHaveValue('Keep this draft');
   fixture.assertClean();
 });
