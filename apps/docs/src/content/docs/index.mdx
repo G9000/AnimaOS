@@ -1,57 +1,65 @@
 ---
 title: animaOS Documentation
 description: Embed the Rust core in your application or use the TypeScript SDK, CLI and terminal UI with the animaOS daemon.
-last_edited: 2026-12-13
+last_edited: 2027-01-01
 template: splash
 hero:
-  tagline: An agentic operating system. Persistent agents with memory, tools, delegation and schedules, on your own machine.
+  title: Build with Anima
+  tagline: Agents that remember, use tools and keep working, on your own machine. Use them from TypeScript, Rust or a terminal.
   actions:
-    - text: Overview
-      link: /overview/
-      icon: right-arrow
-    - text: SDK Quick Start
+    - text: Start with the SDK
       link: /sdk/quickstart/
-      variant: minimal
-      icon: right-arrow
-    - text: API Reference
-      link: /sdk/reference/
-      variant: minimal
-      icon: external
+      variant: primary
+    - text: What Anima is
+      link: /overview/
+      variant: secondary
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import Directory from '../../components/Directory.astro';
 
-<CardGrid>
-  <Card title="Overview" icon="seti:rust">
-    What animaOS is, how the Rust daemon, web console, SDK, CLI and TUI fit
-    together, and how to run it.
-  </Card>
-  <Card title="Rust Core" icon="seti:rust">
-    [Run an agent in your Rust app](/rust-core/) with a fixed reply first, then
-    connect a model and try a tool.
-  </Card>
-  <Card title="SDK" icon="seti:typescript">
-    TypeScript client for the daemon: agents, swarms, memories, sessions and
-    runs, approvals, automations, MCP and skills, usage and logs.
-  </Card>
-  <Card title="Agents" icon="seti:html">
-    Persistent agents with tools, an approval policy, a main conversation and
-    long-term memory.
-  </Card>
-  <Card title="Sessions & Runs" icon="seti:docker">
-    Send messages, follow runs on a live event stream, steer or stop them. The
-    model the web console uses.
-  </Card>
-  <Card title="Memories" icon="seti:db">
-    Keyword search, hybrid recall, always-on core memory, owner edits and
-    export.
-  </Card>
-  <Card title="CLI" icon="seti:powershell">
-    The `animaos` command: scaffold an agent workspace, run an agent or swarm,
-    chat, and inspect agents on the daemon.
-  </Card>
-  <Card title="TUI" icon="seti:terminal">
-    Terminal UI for watching a swarm run, with history, retry and daemon health
-    checks.
-  </Card>
-</CardGrid>
+<Directory
+  items={[
+    {
+      icon: 'code',
+      title: 'TypeScript SDK',
+      href: '/sdk/quickstart/',
+      text: 'Create agents, send messages, follow work live and manage everything the daemon runs.',
+    },
+    {
+      icon: 'chip',
+      title: 'Rust core',
+      href: '/rust-core/',
+      text: 'Run an agent inside your own Rust app. The first example needs no key.',
+    },
+    {
+      icon: 'chat',
+      title: 'Sessions and runs',
+      href: '/sdk/sessions/',
+      text: 'Send a message, follow it on a live stream, steer it or stop it.',
+    },
+    {
+      icon: 'agents',
+      title: 'Agents',
+      href: '/sdk/agents/',
+      text: 'Persistent agents with tools, an approval policy and long-term memory.',
+    },
+    {
+      icon: 'memory',
+      title: 'Memories',
+      href: '/sdk/memories/',
+      text: 'Search, recall, correct and export what an agent remembers.',
+    },
+    {
+      icon: 'terminal',
+      title: 'Command line',
+      href: '/cli/',
+      text: 'Create a workspace, run a task or chat from the animaos command.',
+    },
+    {
+      icon: 'list',
+      title: 'API reference',
+      href: '/sdk/reference/',
+      text: 'Every client, method and type in the SDK.',
+    },
+  ]}
+/>

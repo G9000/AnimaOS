@@ -38,7 +38,12 @@ export default defineConfig({
     starlight({
       title: 'animaOS Contributors',
       description: 'Contributor documentation for the animaOS monorepo',
-      logo: { src: './src/assets/anima-mark.svg', replacesTitle: false },
+      logo: {
+        dark: './src/assets/anima-wordmark-dark.svg',
+        light: './src/assets/anima-wordmark-light.svg',
+        alt: 'Anima contributor docs',
+        replacesTitle: true,
+      },
       social: [
         {
           icon: 'github',
@@ -66,19 +71,35 @@ export default defineConfig({
           label: 'Rust Core',
           collapsed: false,
           items: [
-            { label: 'Why Rust?', link: '/architecture/why-rust/' },
             { label: 'Overview', link: '/architecture/rust-core/' },
             {
-              label: 'anima-core',
-              collapsed: false,
+              label: 'How a turn works',
+              link: '/architecture/rust-core/agent-loop/',
+            },
+            {
+              label: 'Crash safety',
+              link: '/architecture/rust-core/crash-safety/',
+            },
+            { label: 'Why Rust?', link: '/architecture/why-rust/' },
+            {
+              label: 'Building & extending',
+              link: '/architecture/rust-core/building/',
+            },
+            {
+              label: 'Agent loops',
+              collapsed: true,
               items: [
                 {
-                  label: 'Overview',
+                  label: 'anima-core',
                   link: '/architecture/rust-core/anima-core/',
                 },
                 {
                   label: 'AgentRuntime',
                   link: '/architecture/rust-core/anima-core/agent-runtime/',
+                },
+                {
+                  label: 'Durable Engine',
+                  link: '/architecture/rust-core/anima-core/durable-engine/',
                 },
                 {
                   label: 'Traits',
@@ -89,25 +110,25 @@ export default defineConfig({
                   link: '/architecture/rust-core/anima-core/events/',
                 },
                 {
-                  label: 'Durable Engine',
-                  link: '/architecture/rust-core/anima-core/durable-engine/',
+                  label: 'anima-harness',
+                  link: '/architecture/rust-core/anima-harness/',
                 },
               ],
             },
             {
-              label: 'anima-memory',
-              collapsed: false,
+              label: 'Memory',
+              collapsed: true,
               items: [
                 {
-                  label: 'Overview',
+                  label: 'anima-memory',
                   link: '/architecture/rust-core/anima-memory/',
                 },
                 {
-                  label: 'Search Pipeline',
+                  label: 'Search',
                   link: '/architecture/rust-core/anima-memory/search/',
                 },
                 {
-                  label: 'Recall Fusion',
+                  label: 'Recall',
                   link: '/architecture/rust-core/anima-memory/recall/',
                 },
                 {
@@ -115,17 +136,17 @@ export default defineConfig({
                   link: '/architecture/rust-core/anima-memory/evaluation/',
                 },
                 {
-                  label: 'Memory in the Daemon',
+                  label: 'In the daemon',
                   link: '/architecture/rust-core/anima-memory/daemon-memory/',
                 },
               ],
             },
             {
-              label: 'anima-swarm',
-              collapsed: false,
+              label: 'Swarms',
+              collapsed: true,
               items: [
                 {
-                  label: 'Overview',
+                  label: 'anima-swarm',
                   link: '/architecture/rust-core/anima-swarm/',
                 },
                 {
@@ -133,30 +154,28 @@ export default defineConfig({
                   link: '/architecture/rust-core/anima-swarm/strategies/',
                 },
                 {
-                  label: 'Message Bus',
+                  label: 'Message bus',
                   link: '/architecture/rust-core/anima-swarm/message-bus/',
                 },
               ],
             },
             {
-              label: 'Model Adapters',
-              link: '/architecture/rust-core/model-adapters/',
-            },
-            {
-              label: 'anima-harness',
-              link: '/architecture/rust-core/anima-harness/',
-            },
-            {
-              label: 'anima-schedule',
-              link: '/architecture/rust-core/anima-schedule/',
-            },
-            {
-              label: 'Supporting Crates',
-              link: '/architecture/rust-core/supporting-crates/',
-            },
-            {
-              label: 'Building & Extending',
-              link: '/architecture/rust-core/building/',
+              label: 'Other crates',
+              collapsed: true,
+              items: [
+                {
+                  label: 'Model adapters',
+                  link: '/architecture/rust-core/model-adapters/',
+                },
+                {
+                  label: 'anima-schedule',
+                  link: '/architecture/rust-core/anima-schedule/',
+                },
+                {
+                  label: 'Supporting crates',
+                  link: '/architecture/rust-core/supporting-crates/',
+                },
+              ],
             },
           ],
         },

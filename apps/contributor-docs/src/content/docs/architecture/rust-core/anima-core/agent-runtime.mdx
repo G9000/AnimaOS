@@ -1,8 +1,10 @@
 ---
 title: AgentRuntime
 description: The agent execution loop, state machine, stop and steering controls
-last_edited: 2026-12-13
+last_edited: 2027-01-01
 ---
+
+import TurnLoop from '../../../../../components/TurnLoop.astro';
 
 `AgentRuntime` is the stateful executor at the center of `anima-core`. It lives in `packages/core-rust/crates/anima-core/src/runtime.rs`, with run control, live frames, run deltas and failure guards in `runtime/`. It drives one task at a time through the loop below.
 
@@ -67,28 +69,18 @@ runtime.set_database(Arc::new(my_db));           // optional step persistence
 
 ## The Task Loop
 
-```
-run_in_room_with_context_and_tools(room, history, input, execute_tool)
-│
-├─ mark_running()                       status = Running; agent:started, task:started
-├─ record the user message in the room  agent:message
-│
-└─ loop:
-     ├─ stop checkpoint                 → finish as stopped
-     ├─ drain the steering inbox        steered messages join as user messages
-     ├─ build provider context          providers by priority; one snapshot per run
-     ├─ build the system prompt
-     ├─ stream or stream_controlled    frames forwarded to the RunObserver
-     ├─ record usage                    agent:tokens
-     └─ on the stop reason:
-          End | MaxTokens  → run evaluators → Accept: complete
-          │                                   Retry:  revise (max 2) and loop
-          │                                   Abort:  fail with the reason
-          ToolCall         → validate tools are configured
-                             prepare steps (persistence, retry-key reuse)
-                             run the batch in parallel (join_all)
-                             record tool results, loop again
-```
+<TurnLoop />
+
+`run_in_room_with_context_and_tools` is the general form. Each pass does this:
+
+1. **Check for a stop**, then take in any steering messages as user messages.
+2. **Build the request.** Providers run by priority, once per run, and the system prompt is put together.
+3. **Call the model** with `stream` or `stream_controlled`. Text goes to the `RunObserver` as it arrives, and token use is recorded as `agent:tokens`.
+4. **Act on the stop reason.**
+   - `ToolCall`: check that the tools are configured, record each step as pending, run the batch, add the results and start again.
+   - `End` or `MaxTokens`: run the evaluators. `Accept` completes the run, `Retry` revises at most twice and `Abort` fails with the reason.
+
+The run starts with `mark_running()` and one `agent:message` for the user's message. See [How a turn works](/architecture/rust-core/agent-loop/) for the same loop in plain words.
 
 ### System prompt
 
@@ -125,9 +117,11 @@ A tool the model requests that is not in `config.tools` is refused: once per run
 
 Tool calls from one model response run together with `join_all`. Each receives a clone of `AgentState`, the user `Message` and its `ToolCall`. Results are appended to the conversation in the order the model requested them.
 
+A tool that panics returns an error for its own call, saying it may have taken effect. The other calls keep their results and the run continues. The panic message stays out of the conversation.
+
 ### Step persistence
 
-With a `DatabaseAdapter`, each tool call is written as a `Step` in two phases: `Pending` before execution, then `Done` or `Failed`. The idempotency key is a UUIDv5 over the agent id, the run id, the user message id, the room, the round, the call position and the call payload. If the input carries a `retryKey` / `retry_key` / `idempotencyKey` / `idempotency_key` in its metadata, the key uses that instead of the run id, so a re-run under a new host run finds the earlier steps and **reuses completed tool results** (`recovered: true` on `tool:after`). Persistence errors are non-fatal: they become `agent:message` events and the run continues.
+With a `DatabaseAdapter`, each tool call is written as a `Step` in two phases: `Pending` before execution, then `Done` or `Failed` as soon as that call finishes, without waiting for the rest of the batch. The idempotency key is a UUIDv5 over the agent id, the run id, the user message id, the room, the round, the call position and the call payload. If the input carries a `retryKey` / `retry_key` / `idempotencyKey` / `idempotency_key` in its metadata, the key uses that instead of the run id, so a re-run under a new host run finds the earlier steps and **reuses completed tool results** (`recovered: true` on `tool:after`). If a `Pending` step cannot be saved, no tool in the batch runs and the run fails. If a finished step cannot be saved, the failure becomes an `agent:message` event and the run continues.
 
 ## Stop and Steering
 
