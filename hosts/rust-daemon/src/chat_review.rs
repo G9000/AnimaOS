@@ -636,6 +636,7 @@ async fn run(
                 row.reviewer.as_ref().expect("admitted reviewer"),
             );
             let request = ModelGenerateRequest {
+                stable_system_len: None,
                 system: REVIEW_PROMPT.into(),
                 messages: vec![Message {
                     id: uuid::Uuid::new_v4().to_string(),

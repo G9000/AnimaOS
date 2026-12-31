@@ -142,6 +142,7 @@ mod tests {
 
     fn request(messages: Vec<Message>) -> ModelGenerateRequest {
         ModelGenerateRequest {
+            stable_system_len: None,
             system: "system".into(),
             messages,
             temperature: Some(0.2),

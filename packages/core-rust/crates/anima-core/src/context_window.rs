@@ -516,6 +516,7 @@ mod tests {
         )]));
         messages.push(steer);
         let mut request = crate::ModelGenerateRequest {
+            stable_system_len: None,
             messages,
             system: "pinned".into(),
             max_tokens: Some(100),
@@ -555,6 +556,7 @@ mod tests {
         messages.extend(turn(2));
         messages.push(message("active", MessageRole::User, 32));
         let mut request = crate::ModelGenerateRequest {
+            stable_system_len: None,
             messages,
             system: "system".into(),
             max_tokens: None,

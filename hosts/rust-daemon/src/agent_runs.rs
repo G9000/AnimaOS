@@ -2766,6 +2766,9 @@ impl AgentRunCoordinator {
                 .with_origins(delegated_parent.clone(), peer_sources.clone())
                 .with_plan_review(plan_review.clone())
             });
+        if let Some(catalog) = &tool_catalog {
+            catalog.recall_from_chat(runtime.messages());
+        }
         if let Some(catalog) = tool_catalog.as_mut().filter(|_| route_owner_request) {
             catalog.prepare_owner(&*self.state.read().await, &content.text);
             if navigation.is_some_and(|ids| ids.start_route_id.is_some()) {

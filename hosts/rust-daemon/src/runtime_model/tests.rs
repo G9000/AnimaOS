@@ -251,6 +251,7 @@ fn agent_config(provider: &str) -> AgentConfig {
 
 fn request() -> ModelGenerateRequest {
     ModelGenerateRequest {
+        stable_system_len: None,
         system: "You are a helpful assistant".into(),
         messages: vec![Message {
             id: "msg-1".into(),

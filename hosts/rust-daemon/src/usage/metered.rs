@@ -480,6 +480,7 @@ mod tests {
 
     fn request() -> ModelGenerateRequest {
         ModelGenerateRequest {
+            stable_system_len: None,
             system: String::new(),
             messages: Vec::new(),
             temperature: None,

@@ -13,6 +13,7 @@ mod tests {
         }))
         .unwrap();
         let request = ModelGenerateRequest {
+            stable_system_len: None,
             system: "Reply briefly.".into(),
             messages: vec![Message {
                 id: "smoke".into(),

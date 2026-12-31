@@ -233,6 +233,7 @@ impl RequestBudget {
         (omitted > 0).then(|| ModelGenerateRequest {
             messages: request.messages[omitted..].to_vec(),
             system: trimmed_system(&request.system),
+            stable_system_len: request.stable_system_len,
             max_tokens: request.max_tokens,
             temperature: request.temperature,
         })

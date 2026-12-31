@@ -63,6 +63,21 @@ let adapter = ProviderModelAdapter::new(ProviderAdapterConfig {
 - Keys come from `ProviderCredential.api_key`, or from a `KeySource` when set (see below). A missing key returns a message naming the environment variable.
 - Image attachments are only sent to models for which `model_supports_images(provider, model)` is true; other models get a text reference. See [Runs and Sessions](/hosts/rust-daemon/runs/) for the daemon's attachment limits.
 
+### Prompt reuse
+
+Providers charge less and answer sooner when a request starts exactly like an earlier one. When `ModelGenerateRequest.cacheable_system()` returns the fixed and changing instructions, these adapters send the changing part after the conversation:
+
+| Provider                         | Fixed instructions                  | Changing instructions                                         |
+| -------------------------------- | ----------------------------------- | ------------------------------------------------------------- |
+| `chatgpt`                        | `instructions`                      | Last `developer` item                                         |
+| `openai` at its default endpoint | First `system` message              | Last `system` message                                         |
+| `anthropic`                      | `system` block with a cache mark    | `<anima_context>` text block at the end of the last user turn |
+| All others                       | One `system` text, fixed part first | Same text, after the fixed part                               |
+
+Anthropic requests also mark the end of the previous request and of the current one, before the changing block. Marks last five minutes. Claude charges 1.25 times the input price to save text for reuse and far less to read it again. `price_usage` counts saved text at the normal input price, so its estimate is slightly low for calls that save a lot.
+
+Many other servers and local chat templates refuse a `system` message after the conversation. Check a provider's behavior before moving it to this group.
+
 ### KeySource
 
 ```rust

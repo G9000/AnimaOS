@@ -18,6 +18,13 @@ pub trait Provider: Send + Sync {
     fn refresh_each_model_request(&self) -> bool {
         false
     }
+    /// Whether this text normally stays the same from one message to the next
+    /// in a conversation. Such text goes with the fixed instructions, so the
+    /// provider can reuse the conversation after it. Anything that depends on
+    /// the time, the message or the work in progress must keep the default.
+    fn stable_between_messages(&self) -> bool {
+        false
+    }
     async fn get(
         &self,
         runtime: &AgentRuntime,

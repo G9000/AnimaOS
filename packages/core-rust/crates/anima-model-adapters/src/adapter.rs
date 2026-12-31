@@ -39,6 +39,9 @@ pub(crate) struct OpenAiRequestShape {
     pub(crate) max_completion_tokens: bool,
     /// Leave `temperature` out.
     pub(crate) omit_temperature: bool,
+    /// Send changing instructions as a system message after the conversation,
+    /// so the provider can reuse everything before it.
+    pub(crate) changing_system_last: bool,
 }
 
 /// `stream_options.include_usage` goes to OpenAI and DeepSeek, to vLLM and
@@ -52,7 +55,8 @@ pub(crate) struct OpenAiRequestShape {
 /// `max_completion_tokens`, which its reasoning models require instead of
 /// `max_tokens` (spec §12.4), and no `temperature` for those reasoning models,
 /// which reject any but the default (so a 0.2 compaction or title call still
-/// works for them).
+/// works for them). Only that endpoint gets a system message after the
+/// conversation: several other providers and local chat templates refuse one.
 pub(crate) fn openai_request_shape(
     definition: &ProviderDefinition,
     base_url: &str,
@@ -69,6 +73,7 @@ pub(crate) fn openai_request_shape(
         omit_temperature: definition.id == "openai"
             && default_endpoint
             && is_openai_reasoning_model(model),
+        changing_system_last: definition.id == "openai" && default_endpoint,
     }
 }
 
@@ -82,7 +87,11 @@ fn is_openai_reasoning_model(model: &str) -> bool {
         || (model.starts_with("gpt-5") && !model.contains("-chat"))
 }
 
-pub(crate) fn shape_openai_body(body: &mut serde_json::Value, shape: OpenAiRequestShape) {
+pub(crate) fn shape_openai_body(
+    body: &mut serde_json::Value,
+    shape: OpenAiRequestShape,
+    request: &ModelGenerateRequest,
+) {
     let Some(object) = body.as_object_mut() else {
         return;
     };
@@ -96,6 +105,18 @@ pub(crate) fn shape_openai_body(body: &mut serde_json::Value, shape: OpenAiReque
     if shape.max_completion_tokens {
         if let Some(max_tokens) = object.remove("max_tokens") {
             object.insert("max_completion_tokens".into(), max_tokens);
+        }
+    }
+    if let Some((stable, current)) = request
+        .cacheable_system()
+        .filter(|(_, current)| shape.changing_system_last && !current.is_empty())
+    {
+        if let Some(messages) = object
+            .get_mut("messages")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            messages[0]["content"] = stable.into();
+            messages.push(serde_json::json!({"role": "system", "content": current}));
         }
     }
 }
@@ -287,7 +308,7 @@ impl ProviderModelAdapter {
         let provider_name = provider.label;
         let api_key = credential.api_key.as_deref();
         let mut body = build_openai_compatible_body(config, request)?;
-        shape_openai_body(&mut body, shape);
+        shape_openai_body(&mut body, shape, request);
         let mut builder = self
             .client
             .post(endpoint)
@@ -470,7 +491,7 @@ impl ProviderModelAdapter {
                     .bounded(async {
                         let sink: &dyn ModelStreamSink = &observed;
                         let mut body = build_openai_compatible_body(config, request)?;
-                        shape_openai_body(&mut body, shape);
+                        shape_openai_body(&mut body, shape, request);
                         body["stream"] = serde_json::Value::Bool(true);
                         if ask_usage {
                             body["stream_options"] = serde_json::json!({ "include_usage": true });

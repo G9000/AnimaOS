@@ -958,6 +958,7 @@ async fn attachment_model_runtime_hydrates_only_outbound_copy_after_restart() {
 
 fn request(agent: &str, session: &str, content: Content) -> ModelGenerateRequest {
     ModelGenerateRequest {
+        stable_system_len: None,
         system: "System".into(),
         temperature: None,
         max_tokens: None,

@@ -92,7 +92,7 @@ run_in_room_with_context_and_tools(room, history, input, execute_tool)
 
 ### System prompt
 
-Built in this order, joined with blank lines:
+Built in this order, joined with blank lines. Text that stays the same comes first, because a model provider can only reuse an unchanged beginning of the request:
 
 1. The current prompt context identity or an accepted identity file such as `SOUL.md`. If neither supplies an identity, use `bio`, `lore`, `adjectives` and `topics`.
 2. Nonempty `knowledge` as a bullet list, including when an identity is present.
@@ -100,12 +100,16 @@ Built in this order, joined with blank lines:
 4. Project context rendered from agent files.
 5. Host guidance.
 6. Tool guidance for the tools visible on this request.
-7. Provider output and any reference text from the prompt context under `## Context`.
-8. Applicable follow-through, failure or final-answer instructions for the current round.
+7. Output from providers that stay the same between messages, under `## Context`.
+8. Reply format guidance. `ModelGenerateRequest.stable_system_len` marks the end of this step.
+9. Output from all other providers and any reference text from the prompt context, under `## Current context`.
+10. Applicable follow-through, failure or final-answer instructions for the current round.
+
+The tool-free wrap-up has no mark. Its tool list differs from every other request, so there is nothing to reuse.
 
 ### Providers
 
-Providers run in descending `priority()` order (ties keep registration order). Each is called once per run and its text is reused for later model calls in the same run, unless the provider's `refresh_each_model_request()` returns true. A provider error fails the run with that error text.
+Providers run in descending `priority()` order (ties keep registration order). Each is called once per run and its text is reused for later model calls in the same run, unless the provider's `refresh_each_model_request()` returns true. Return true from `stable_between_messages()` only for text that normally stays the same from one message to the next, such as a list of skills or a summary of earlier turns. Anything that depends on the time, the message or the work in progress keeps the default. A provider error fails the run with that error text.
 
 ### Tool rounds and the budget wrap-up
 

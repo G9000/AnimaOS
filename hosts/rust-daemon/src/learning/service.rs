@@ -624,6 +624,7 @@ impl LearningService {
         config.provider = row.provider.clone();
         let conversation = row.trigger == LearningTrigger::Conversation;
         let request = ModelGenerateRequest {
+            stable_system_len: None,
             system: if conversation {
                 conversation_review_prompt()
             } else {

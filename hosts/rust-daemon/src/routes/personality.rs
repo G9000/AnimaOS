@@ -336,6 +336,7 @@ pub(super) async fn preview(
     config.tools = None;
     config.plugins = None;
     let model_request = ModelGenerateRequest {
+        stable_system_len: None,
         system,
         messages: vec![Message {
             id: String::new(),

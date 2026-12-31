@@ -153,4 +153,6 @@ impl std::fmt::Debug for ProviderAdapterConfig {
 #[cfg(test)]
 mod attachments_tests;
 #[cfg(test)]
+mod prompt_reuse_tests;
+#[cfg(test)]
 mod tests;

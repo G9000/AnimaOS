@@ -99,6 +99,11 @@ impl Provider for SkillContextProvider {
         self.description
     }
 
+    // The list outlives a message. Learning and a requested skill do not.
+    fn stable_between_messages(&self) -> bool {
+        self.name == SKILLS_INDEX_PROVIDER
+    }
+
     async fn get(
         &self,
         _runtime: &AgentRuntime,

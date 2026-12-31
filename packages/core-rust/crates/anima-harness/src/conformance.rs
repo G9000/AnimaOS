@@ -365,6 +365,7 @@ mod lifecycle_tests {
     impl LeakingFixture {
         fn capture(&mut self, system: &str) {
             self.calls.push(ModelGenerateRequest {
+                stable_system_len: None,
                 system: system.into(),
                 messages: vec![],
                 temperature: None,

@@ -565,6 +565,11 @@ impl Provider for SessionCheckpointProvider {
         "Historical task continuity for this session"
     }
 
+    // Only compaction rewrites it, and that shortens the conversation anyway.
+    fn stable_between_messages(&self) -> bool {
+        true
+    }
+
     async fn get(
         &self,
         _runtime: &AgentRuntime,
@@ -585,6 +590,10 @@ impl Provider for SessionSummaryProvider {
 
     fn description(&self) -> &str {
         "Summary of this session's earlier turns"
+    }
+
+    fn stable_between_messages(&self) -> bool {
+        true
     }
 
     async fn get(

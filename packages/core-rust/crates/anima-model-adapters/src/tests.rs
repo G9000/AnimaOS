@@ -976,6 +976,7 @@ fn agent_config(provider: &str, tools: bool) -> AgentConfig {
 
 fn request() -> ModelGenerateRequest {
     ModelGenerateRequest {
+        stable_system_len: None,
         system: "System".into(),
         messages: vec![Message {
             id: "message".into(),
@@ -2281,7 +2282,7 @@ fn openai_reasoning_models_get_no_temperature_and_max_completion_tokens() {
         assert_eq!(body["temperature"], 0.2, "the request asks for 0.2");
         assert_eq!(body["max_tokens"], 512);
         let shape = super::adapter::openai_request_shape(openai, base_url, model);
-        super::adapter::shape_openai_body(&mut body, shape);
+        super::adapter::shape_openai_body(&mut body, shape, &request());
         body
     };
 

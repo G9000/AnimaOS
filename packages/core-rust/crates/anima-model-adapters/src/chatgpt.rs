@@ -283,7 +283,10 @@ impl ModelStreamSink for FinalSink {
     }
 }
 
-fn request_body(config: &AgentConfig, request: &ModelGenerateRequest) -> Result<Value, String> {
+pub(crate) fn request_body(
+    config: &AgentConfig,
+    request: &ModelGenerateRequest,
+) -> Result<Value, String> {
     let supports_images = model_supports_images("chatgpt", &config.model);
     let mut input = Vec::new();
     for message in &request.messages {
@@ -308,9 +311,19 @@ fn request_body(config: &AgentConfig, request: &ModelGenerateRequest) -> Result<
                 "content":[{"type":"input_text", "text":message.content.text}]})),
         }
     }
+    // OpenAI reuses an unchanged start of the request, and marks the end of the
+    // latest user message or tool result as reusable. A developer note after it
+    // can change every time without costing the conversation before it.
+    let (instructions, current) = request
+        .cacheable_system()
+        .unwrap_or((request.system.as_str(), ""));
+    if !current.is_empty() {
+        input.push(json!({"role":"developer",
+            "content":[{"type":"input_text", "text":current}]}));
+    }
     // ChatGPT subscription transport requires streaming and store=false. API-only
     // temperature / max_tokens controls are deliberately not sent to reasoning models.
-    let mut body = json!({"model":config.model, "instructions":request.system, "input":input,
+    let mut body = json!({"model":config.model, "instructions":instructions, "input":input,
         "stream":true, "store":false});
     if let Some(effort) = crate::reasoning::effort(config) {
         body["reasoning"] = json!({"effort": effort});
