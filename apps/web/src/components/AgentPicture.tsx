@@ -54,37 +54,39 @@ export function AgentPicture({
         )
       }
     >
-      <AgentAvatar id={agent.id} name={agent.name} size={28} />
-      <button
-        type="button"
-        className="ui-button"
-        disabled={disabled || busy}
-        onClick={() => inputRef.current?.click()}
-      >
-        Use a photo
-      </button>
-      <button
-        type="button"
-        className="ui-button is-quiet"
-        disabled={disabled || busy}
-        onClick={() => void change(null)}
-      >
-        Remove
-      </button>
-      <input
-        ref={inputRef}
-        aria-label="Agent picture file"
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        disabled={disabled || busy}
-        className="sr-only"
-        tabIndex={-1}
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = '';
-          if (file) void change(file);
-        }}
-      />
+      <span className="sk-actions">
+        <AgentAvatar id={agent.id} name={agent.name} size={28} />
+        <button
+          type="button"
+          className="ui-button"
+          disabled={disabled || busy}
+          onClick={() => inputRef.current?.click()}
+        >
+          Use a photo
+        </button>
+        <button
+          type="button"
+          className="ui-button is-quiet"
+          disabled={disabled || busy}
+          onClick={() => void change(null)}
+        >
+          Remove
+        </button>
+        <input
+          ref={inputRef}
+          aria-label="Agent picture file"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          disabled={disabled || busy}
+          className="sr-only"
+          tabIndex={-1}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) void change(file);
+          }}
+        />
+      </span>
     </SettingsLine>
   );
 }

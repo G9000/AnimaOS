@@ -25,27 +25,33 @@
 }
 
 .unrestricted-notice label {
+  align-items: flex-start;
+  min-height: var(--ph-touch);
   padding-block: var(--ph-space-2);
   cursor: pointer;
-  font-weight: 550;
+  font-size: var(--ph-control-text);
+  font-weight: 530;
+  line-height: 1.5;
 }
 
 .unrestricted-notice [data-slot='checkbox'] {
   display: inline-grid;
-  flex: 0 0 18px;
-  width: 18px;
-  height: 18px;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin-top: calc(0.75em - 8px);
   place-items: center;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  color: var(--ph-ink);
+  border: 1px solid var(--ph-muted);
+  border-radius: var(--ph-radius);
+  background: var(--control-fill);
+}
+
+.unrestricted-notice [data-slot='checkbox'][data-checked] {
+  border-color: var(--ph-action-edge);
+  background: var(--ph-action);
 }
 
 .unrestricted-notice [data-slot='checkbox']:focus-visible {
   outline: 2px solid var(--ph-focus);
   outline-offset: 3px;
-}
-
-.unrestricted-notice [data-slot='checkbox-indicator']:not([hidden]) {
-  display: flex;
 }

@@ -397,6 +397,7 @@ describe('input controls', () => {
   });
 
   it('keeps manual checks available through Advanced input for requests without a suggestion', async () => {
+    const user = userEvent.setup();
     const composer = { ...composerWith(false), draft: 'Prepare the report' };
     const view = renderView({
       session: sessionFixture('chat:outcome'),
@@ -405,7 +406,14 @@ describe('input controls', () => {
     expect(screen.queryByText('Success criteria')).toBeNull();
     act(() => saveAppearancePreferences({ advancedInput: true }));
     view.rerender({});
-    fireEvent.click(screen.getByText('Success criteria'));
+    expect(screen.queryByText('Success criteria')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Success criteria' }),
+    );
+    expect(
+      screen.getByRole('checkbox', { name: 'Check this result' }),
+    ).not.toBeChecked();
     fireEvent.click(
       screen.getByRole('checkbox', { name: 'Check this result' }),
     );
@@ -425,14 +433,18 @@ describe('input controls', () => {
     });
   });
 
-  it('blocks an enabled empty criterion and ignores it after Advanced input is switched off', () => {
+  it('blocks an enabled empty criterion and ignores it after Advanced input is switched off', async () => {
+    const user = userEvent.setup();
     saveAppearancePreferences({ advancedInput: true });
     const composer = { ...composerWith(false), draft: 'Prepare the report' };
     const view = renderView({
       session: sessionFixture('chat:outcome'),
       composer,
     });
-    fireEvent.click(screen.getByText('Success criteria'));
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Success criteria' }),
+    );
     fireEvent.click(
       screen.getByRole('checkbox', { name: 'Check this result' }),
     );
@@ -1514,9 +1526,15 @@ describe('SessionView', () => {
     fireEvent.scroll(scroller);
     expect(props.onLoadOlder).toHaveBeenCalledOnce();
     await user.click(screen.getByRole('button', { name: 'Rename' }));
-    const title = screen.getByRole('textbox', { name: 'Session title' });
+    const title = screen.getByRole('textbox', { name: 'Chat title' });
+    expect(title).toHaveFocus();
+    expect(title).toHaveValue('Plans');
+    expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
     await user.clear(title);
-    await user.type(title, 'Offsite{Enter}');
+    await user.type(title, '   {Enter}');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(props.onRename).not.toHaveBeenCalled();
+    await user.type(title, 'Offsite {Enter}');
     expect(props.onRename).toHaveBeenCalledWith('Offsite');
     // Saving a name leaves the options open; any other action closes them.
     await user.click(screen.getByRole('button', { name: 'Archive' }));

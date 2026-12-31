@@ -7,6 +7,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { Button } from '@ui-sdk/react/button';
+import { Input } from '@ui-sdk/react/input';
 import {
   isTerminalRunStatus,
   type Automation,
@@ -284,51 +286,70 @@ function SessionHeader({
   onEditAutomation?: (automation: Automation) => void;
   usage: ReactNode;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(session.title);
-  useResetOnChange([editing, session.title], () => {
-    if (!editing) setTitle(session.title);
-  });
-  const cancel = () => {
-    setEditing(false);
-    setTitle(session.title);
-  };
+  const [title, setTitle] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  return (
-    <ChatOptions keepOpen={editing}>
-      {editing && (
+  if (title !== null) {
+    return (
+      <ChatOptions keepOpen>
         <form
-          onSubmit={(event) => {
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
             event.preventDefault();
-            void onRename(title).then((saved) => {
-              if (saved) setEditing(false);
-            });
+            event.stopPropagation();
+            if (!saving) setTitle(null);
+          }}
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (saving || !title.trim()) return;
+            setSaving(true);
+            try {
+              if (await onRename(title.trim())) setTitle(null);
+            } finally {
+              setSaving(false);
+            }
           }}
         >
-          <input
-            className="session-rename"
-            aria-label="Session title"
-            value={title}
-            maxLength={120}
-            autoFocus
-            onChange={(event) => setTitle(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') cancel();
-            }}
-          />
-          <button type="submit" className={ghostBtnCls} data-stays="">
-            Save
-          </button>
-          <button
+          <label>
+            {session.kind === 'chat' ? 'Chat title' : 'Session title'}
+            <Input
+              className="session-rename"
+              value={title}
+              maxLength={120}
+              autoFocus
+              readOnly={saving}
+              onFocus={({ currentTarget }) => {
+                currentTarget.select();
+                currentTarget.scrollLeft = 0;
+              }}
+              onValueChange={setTitle}
+            />
+          </label>
+          <Button
             type="button"
-            className={ghostBtnCls}
+            className="ui-button"
             data-stays=""
-            onClick={cancel}
+            disabled={saving}
+            onClick={() => setTitle(null)}
           >
             Cancel
-          </button>
+          </Button>
+          <Button
+            type="submit"
+            className="ui-button is-primary"
+            data-stays=""
+            disabled={saving || !title.trim()}
+            focusableWhenDisabled={saving}
+          >
+            {saving ? 'Saving…' : 'Save'}
+          </Button>
         </form>
-      )}
+      </ChatOptions>
+    );
+  }
+
+  return (
+    <ChatOptions>
       <span className="session-kind-badge">
         {SESSION_KIND_LABELS[session.kind]}
         {automation
@@ -336,12 +357,12 @@ function SessionHeader({
           : ''}
       </span>
       {usage}
-      {!editing && session.capabilities.rename && (
+      {session.capabilities.rename && (
         <button
           type="button"
           className={ghostBtnCls}
           data-stays=""
-          onClick={() => setEditing(true)}
+          onClick={() => setTitle(session.title)}
         >
           <PhosphorIcon name="pencil" />
           Rename
@@ -993,6 +1014,7 @@ export function SessionView({
     >
       {session && session.mainChat !== true ? (
         <SessionHeader
+          key={`${session.agentId}\u0000${session.id}`}
           session={session}
           projectActions={projectActions}
           revisions={
@@ -1191,6 +1213,7 @@ export function SessionView({
             session?.kind === 'discord' ? undefined : composer.attachments
           }
           savedAttachmentCount={composer.savedAttachmentCount}
+          onAddChecks={checks.addManual}
           mode={ownChat ? composer.mode : undefined}
           // Without the chip a planning chat says so above the draft, so it
           // never plans unseen.

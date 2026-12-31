@@ -31,9 +31,7 @@ export function UnrestrictedNotice(props: Props) {
               props.onConfirm(checked === true);
             }}
           >
-            <CheckboxIndicator aria-hidden="true">
-              <PhosphorIcon name="check" size={14} />
-            </CheckboxIndicator>
+            <CheckboxIndicator aria-hidden="true" className="ui-checkmark" />
           </Checkbox>
           I understand the risks and allow autonomous actions.
         </label>

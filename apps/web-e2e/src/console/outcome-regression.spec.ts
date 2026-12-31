@@ -293,11 +293,17 @@ for (const [name, viewport] of [
       .getByRole('switch', { name: /^Show Do, Plan and the model/ })
       .click();
     await page.getByRole('button', { name: 'Close settings' }).click();
-    await page
-      .locator('summary')
-      .filter({ hasText: /^Success criteria$/ })
-      .click();
-    await page.getByRole('checkbox', { name: 'Check this result' }).check();
+    await expect(page.locator('.composer-outcome')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Success criteria' }).click();
+    const check = page.getByRole('checkbox', { name: 'Check this result' });
+    await expect(check).toBeFocused();
+    await expect(check).not.toBeChecked();
+    await page.getByText('Success criteria', { exact: true }).click();
+    await expect(page.locator('.composer-outcome')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Success criteria' }).click();
+    await check.check();
     await page
       .getByPlaceholder('Message Anima…')
       .fill('Prepare a summary in the workspace.');

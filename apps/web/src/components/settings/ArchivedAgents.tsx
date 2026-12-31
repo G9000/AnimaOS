@@ -68,7 +68,9 @@ export function ArchivedAgents({
           </span>
           <Button
             type="button"
-            className="ui-button"
+            className={
+              agent.pendingErasure ? 'ui-button is-danger' : 'ui-button'
+            }
             disabled={disabled || !!busy}
             onClick={() => void recover(agent)}
           >

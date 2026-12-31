@@ -2983,6 +2983,7 @@ export function ViewHarness() {
           key={`${movingProjectChat.agentId}:${movingProjectChat.id}`}
           session={movingProjectChat}
           onClose={closeProjectMove}
+          onOpenProjects={() => navigate({ kind: 'project', projectId: null })}
           onMoved={() => {
             sessions.refresh();
             setSessionRereads((value) => value + 1);

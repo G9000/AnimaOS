@@ -22,20 +22,23 @@ const count = (n: number, singular: string, plural = singular + 's') =>
 const memories = (n: number) => count(n, 'private memory', 'private memories');
 
 function describe(action: Action, view: AgentLifecyclePreview) {
-  const chats = count(view.chats, 'chat');
+  const chats = view.chats ? count(view.chats, 'chat') : 'existing chats';
+  const privateData = view.privateMemories
+    ? memories(view.privateMemories)
+    : 'private memory';
   const helpers = count(view.helpers, 'helper');
   if (action === 'archive') {
-    return `Hide this agent and pause its work${view.helpers ? `, including ${helpers}` : ''}. Keep ${chats}, ${memories(view.privateMemories)} and current permissions. Restore it here to resume.`;
+    return `Hide this agent and pause its work${view.helpers ? `, including ${helpers}` : ''}. Keep ${chats}, ${privateData} and current permissions. Restore it here to resume.`;
   }
   if (action === 'delete') {
-    return `Permanently remove this agent, its ${chats}, ${memories(view.privateMemories)}, local automations and grants${view.helpers ? `, plus ${helpers} and their data` : ''}. Generated memory files are cleared. Shared memories, project files, personal instructions, usage totals, backups, past exports and remote copies remain. You can’t undo this.`;
+    return `Permanently remove this agent, its ${chats}, ${privateData}, local automations and grants${view.helpers ? `, plus ${helpers} and their data` : ''}. Generated memory files are cleared. Shared memories, project files, personal instructions, usage totals, backups, past exports and remote copies remain. You can’t undo this.`;
   }
   if (view.resetBlocked) return view.resetBlocked;
   const step =
     view.resetStage === 'personality'
       ? 'Private memory cleanup finished. Resume with the personality reset.'
-      : `${view.resetStage ? 'Finish clearing' : 'Clear'} ${memories(view.resetMemories)}, including private core notes.`;
-  return `${step} Restore Balanced, update personal instructions and generated memory files, and open a fresh main chat. Keep ${chats}, shared memories, helpers, permissions, project files and any remote copies.`;
+      : `${view.resetStage ? 'Finish clearing' : 'Clear'} ${view.resetMemories ? memories(view.resetMemories) : 'private memory'}, including private core notes.`;
+  return `${step} Restore the Balanced personality, update personal instructions and generated memory files, and start a new main chat. Keep ${chats}, shared memories, helpers, permissions, project files and any remote copies.`;
 }
 
 export function AgentManagement({
@@ -152,7 +155,9 @@ export function AgentManagement({
         >
           <AlertDialogTrigger
             data-agent-hidden
-            className="ui-button"
+            className={
+              action === 'delete' ? 'ui-button is-danger' : 'ui-button'
+            }
             aria-describedby={
               resetError && last === action ? 'settings-reset-error' : undefined
             }
@@ -160,11 +165,8 @@ export function AgentManagement({
           >
             {resetting && last === action ? 'Working…' : `${label}…`}
           </AlertDialogTrigger>
-          <AlertDialogBackdrop className="agent-action-backdrop" />
-          <AlertDialogContent
-            className="agent-action-dialog ph-dark"
-            data-agent-hidden
-          >
+          <AlertDialogBackdrop className="ui-dialog-backdrop" />
+          <AlertDialogContent className="ui-dialog" data-agent-hidden>
             <AlertDialogTitle>{title}?</AlertDialogTitle>
             <AlertDialogDescription aria-live="polite">
               {view
@@ -173,10 +175,14 @@ export function AgentManagement({
                   : describe(action, view)
                 : (error ?? 'Checking this agent’s data…')}
             </AlertDialogDescription>
-            <div>
+            <div className="ui-dialog-actions">
               <AlertDialogClose className="ui-button">Cancel</AlertDialogClose>
               <AlertDialogClose
-                className="ui-button"
+                className={
+                  action === 'archive'
+                    ? 'ui-button is-primary'
+                    : 'ui-button is-danger'
+                }
                 data-action={action}
                 value="confirm"
                 disabled={blocked}

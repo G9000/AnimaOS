@@ -13,6 +13,7 @@ import {
 import type { Session, SessionKind } from '@animaos/sdk';
 import { revealInvisible } from '../../lib/skills';
 import { PhosphorIcon } from '../PhosphorIcon';
+import { canMoveProjectChat } from '../projects/MoveChatDialog';
 
 import {
   SESSION_KIND_FILTER_LABELS,
@@ -120,7 +121,7 @@ function SessionRow({
     popup.toggleAttribute('data-above', above);
     popup.scrollIntoView?.({ block: 'nearest' });
     if (confirmDelete) {
-      popup.querySelector<HTMLButtonElement>('button:last-child')?.focus();
+      popup.querySelector<HTMLButtonElement>('button')?.focus();
     }
   }, [menu.open, menu.menuProps.ref, confirmDelete]);
 
@@ -164,12 +165,16 @@ function SessionRow({
             value={title}
             maxLength={120}
             autoFocus
+            onFocus={({ currentTarget }) => {
+              currentTarget.select();
+              currentTarget.scrollLeft = 0;
+            }}
             readOnly={saving}
             onChange={(event) => setTitle(event.target.value)}
           />
           <button
             type="submit"
-            className="studio-tool-button"
+            className="ui-button is-primary"
             disabled={!title.trim()}
             aria-disabled={saving || undefined}
           >
@@ -242,45 +247,49 @@ function SessionRow({
           aria-label={`${session.title} actions`}
         >
           {confirmDelete ? (
-            <>
-              <p className="px-2 py-1 text-xs text-ink-2">
-                Delete “{session.title}”? Its messages are removed; memories are
-                kept.
+            <div className="session-delete">
+              <strong>Delete “{session.title}”?</strong>
+              <p id={`${menu.menuProps.id}-effect`}>
+                Messages are deleted. Saved memories are kept.
               </p>
-              <button
-                type="button"
-                role="menuitem"
-                className="is-danger"
-                onClick={() => {
-                  menu.close();
-                  void actions.onDelete(session);
-                }}
-              >
-                Delete session
-              </button>
-              <button type="button" role="menuitem" onClick={menu.close}>
-                Cancel
-              </button>
-            </>
+              <div className="ui-dialog-actions">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ui-button"
+                  onClick={menu.close}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ui-button is-danger"
+                  aria-describedby={`${menu.menuProps.id}-effect`}
+                  onClick={() => {
+                    menu.close();
+                    void actions.onDelete(session);
+                  }}
+                >
+                  {session.kind === 'chat' ? 'Delete chat' : 'Delete session'}
+                </button>
+              </div>
+            </div>
           ) : (
             <>
-              {actions.onMoveToProject &&
-                session.kind === 'chat' &&
-                !session.mainChat &&
-                !session.parentRunId &&
-                ['web', 'api', 'import'].includes(session.origin) &&
-                session.activeRuns === 0 && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      menu.close();
-                      actions.onMoveToProject?.(session);
-                    }}
-                  >
-                    Move to project
-                  </button>
-                )}
+              {actions.onMoveToProject && canMoveProjectChat(session) && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    menu.close();
+                    actions.onMoveToProject?.(session);
+                  }}
+                >
+                  <PhosphorIcon name="folder" size={16} />
+                  Move to project
+                </button>
+              )}
               {session.capabilities.rename && (
                 <button
                   type="button"
@@ -291,6 +300,7 @@ function SessionRow({
                     setRenaming(true);
                   }}
                 >
+                  <PhosphorIcon name="pencil" />
                   Rename
                 </button>
               )}
@@ -303,6 +313,7 @@ function SessionRow({
                     void actions.onArchive(session, !session.archived);
                   }}
                 >
+                  <PhosphorIcon name={session.archived ? 'return' : 'inbox'} />
                   {session.archived ? 'Unarchive' : 'Archive'}
                 </button>
               )}
@@ -315,6 +326,7 @@ function SessionRow({
                     void actions.onExport(session);
                   }}
                 >
+                  <PhosphorIcon name="download" />
                   Export Markdown
                 </button>
               )}
@@ -325,6 +337,7 @@ function SessionRow({
                   className="is-danger"
                   onClick={() => setConfirmDelete(true)}
                 >
+                  <PhosphorIcon name="trash" />
                   Delete
                 </button>
               )}

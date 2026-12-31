@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { OutcomeCriterion } from '@animaos/sdk';
-import { XIcon } from '../icons';
+import { PhosphorIcon } from '../PhosphorIcon';
 import { describeOutcomeCriterion } from './OutcomeStatus';
 import { MAX_CHECKS, type OutcomeDraft } from './outcomeDraft';
 
@@ -47,10 +47,8 @@ function nextId(criteria: OutcomeCriterion[]) {
   return `check-${index}`;
 }
 
-const field =
-  'w-full min-w-0 rounded-md border border-line bg-panel px-2 py-1 text-ink';
-const button =
-  'shrink-0 rounded-md px-2 py-1.5 font-medium hover:bg-surface disabled:opacity-50';
+const field = 'field min-w-0';
+const button = 'ui-button is-quiet';
 
 function CheckSummary({ criteria }: Pick<OutcomeDraft, 'criteria'>) {
   const paths = new Set(
@@ -154,7 +152,7 @@ export function OutcomeControls({
   project?: boolean;
   disabled?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(mode === 'manual');
   const { criteria, enabled } = value;
   const toggle = () => onChange({ ...value, enabled: !enabled });
   const fields = (
@@ -164,7 +162,12 @@ export function OutcomeControls({
     >
       {mode === 'manual' && (
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={enabled} onChange={toggle} />
+          <input
+            type="checkbox"
+            autoFocus
+            checked={enabled}
+            onChange={toggle}
+          />
           Check this result
         </label>
       )}
@@ -212,7 +215,7 @@ export function OutcomeControls({
           {criteria.length < MAX_CHECKS && (
             <button
               type="button"
-              className={button + ' justify-self-start text-accent'}
+              className={button + ' justify-self-start'}
               onClick={() =>
                 onChange({
                   ...value,
@@ -227,14 +230,15 @@ export function OutcomeControls({
                 })
               }
             >
-              + Add check
+              <PhosphorIcon name="plus" />
+              Add check
             </button>
           )}
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2">
               Maximum automatic corrections
               <select
-                className="rounded-md border border-line bg-panel p-1"
+                className="field correction-limit"
                 value={value.maxCorrections}
                 onChange={(event) =>
                   onChange({
@@ -267,9 +271,19 @@ export function OutcomeControls({
 
   if (mode === 'manual')
     return (
-      <details className="composer-outcome mb-2 text-xs text-ink-2">
-        <summary className="cursor-pointer">
-          Success criteria{enabled ? ' · enabled for next message' : ''}
+      <details
+        className="composer-outcome"
+        open={expanded}
+        onToggle={(event) => {
+          const open = event.currentTarget.open;
+          setExpanded(open);
+          if (!open && !enabled) onDismiss?.();
+        }}
+      >
+        <summary>
+          <PhosphorIcon name="check" />
+          <span>Success criteria{enabled ? ' · On' : ''}</span>
+          <PhosphorIcon name="down" />
         </summary>
         {fields}
       </details>
@@ -283,13 +297,11 @@ export function OutcomeControls({
         : 'Suggested checks';
   const dismiss = enabled ? 'Remove checks' : 'Dismiss';
   return (
-    <section
-      aria-label={title}
-      className="composer-outcome mb-2 min-w-0 rounded-xl border border-line bg-panel px-3 py-2 text-xs text-ink-2"
-    >
-      <div className="flex items-center gap-1">
-        <strong className="mr-auto min-w-0 text-ink">
-          {title} · {criteria.length}
+    <section aria-label={title} className="composer-outcome">
+      <div className="outcome-heading">
+        <strong>
+          {title}
+          {criteria.length > 1 && ` · ${criteria.length}`}
         </strong>
         <button
           type="button"
@@ -303,7 +315,7 @@ export function OutcomeControls({
         {!enabled && (
           <button
             type="button"
-            className={button + ' bg-accent/10 text-accent'}
+            className="ui-button"
             disabled={disabled}
             onClick={() => {
               toggle();
@@ -321,7 +333,7 @@ export function OutcomeControls({
           disabled={disabled}
           onClick={onDismiss}
         >
-          <XIcon size={15} />
+          <PhosphorIcon name="close" />
         </button>
       </div>
       {!expanded && <CheckSummary criteria={criteria} />}

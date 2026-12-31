@@ -3833,7 +3833,7 @@ it('keeps an opened page when the open session finishes deleting behind it', asy
     await screen.findByRole('button', { name: 'Actions for Old plan' }),
   );
   await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Delete session' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Delete chat' }));
   await user.keyboard('{Escape}');
   await goToPage(user, 'Work');
   await act(async () => deletion.resolve());
@@ -4063,9 +4063,7 @@ it.each([
         .mockRejectedValue(new Error('delete refused')),
     run: async (user: ReturnType<typeof userEvent.setup>) => {
       await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
-      await user.click(
-        screen.getByRole('menuitem', { name: 'Delete session' }),
-      );
+      await user.click(screen.getByRole('menuitem', { name: 'Delete chat' }));
     },
     message: 'delete refused',
     kept: () =>
@@ -4995,7 +4993,7 @@ it('returns to the durable main chat when a historical session is deleted from t
     await screen.findByRole('button', { name: 'Actions for Old plan' }),
   );
   await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Delete session' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Delete chat' }));
 
   await waitFor(() =>
     expect(daemon.deleteSession).toHaveBeenCalledWith('agent-main', 'chat:old'),

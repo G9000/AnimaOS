@@ -1195,6 +1195,7 @@ export function Composer({
   talk,
   tools,
   onBrowserTask,
+  onAddChecks,
   mode,
   modeChip = true,
   model,
@@ -1244,6 +1245,7 @@ export function Composer({
   /** Additional session actions shown beside the composer. */
   tools?: ReactNode;
   onBrowserTask?: () => void;
+  onAddChecks?: () => void;
   /** Plan or Do for what is sent next; with `model`, the chip beside the
    *  message. */
   mode?: ComposerModeState;
@@ -1468,6 +1470,18 @@ export function Composer({
                 mode.onChange(true);
                 taRef.current?.focus();
               },
+            },
+          ]
+        : []),
+      ...(onAddChecks
+        ? [
+            {
+              id: 'checks',
+              icon: 'check' as const,
+              label: 'Success criteria',
+              detail: 'Choose how to check the next result',
+              disabled: blocked,
+              onSelect: onAddChecks,
             },
           ]
         : []),

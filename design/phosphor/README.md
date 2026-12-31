@@ -40,14 +40,14 @@ Welcome uses the original framed eye artwork. **Try a task** is available from e
 
 ## How coverage is counted
 
-The [CSV](downloads/ui-coverage.csv) contains 537 links. Each link identifies an input and where to inspect it. Several sources can share an example. Additional states of a shared component have their own links. This is a design inventory for the web console, shared UI primitives and saved design material. It does not measure deployed implementation or test every combination of live data.
+The [CSV](downloads/ui-coverage.csv) contains 543 links. Each link identifies an input and where to inspect it. Several sources can share an example. Additional states of a shared component have their own links. This is a design inventory for the web console, shared UI primitives and saved design material. It does not measure deployed implementation or test every combination of live data.
 
 | Inputs                                                             | Links |
 | ------------------------------------------------------------------ | ----: |
 | Console destinations, including 17 settings sections               |    25 |
-| Web and shared UI source files                                     |   210 |
+| Web and shared UI source files                                     |   214 |
 | UI studies for retired or proposed components                      |    11 |
-| Stylesheets                                                        |    31 |
+| Stylesheets                                                        |    33 |
 | Top-level design-board frames, including dividers and studies      |   121 |
 | Nested board states, including 29 chat parts and 23 setup variants |    52 |
 | Additional states of shared components                             |    49 |

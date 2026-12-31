@@ -667,6 +667,11 @@ test('phone permission labels give each checkbox a full tap target and keep edit
   await expect(history).toBeChecked({ checked: !original });
   const save = page.getByRole('button', { name: 'Save changes' });
   await expect(save).toBeVisible();
+  expect(
+    await page
+      .locator('.settings-form')
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
   await history.press('Space');
   await expect(history).toBeChecked({ checked: original });
   await expect(save).toBeHidden();
@@ -676,6 +681,93 @@ test('phone permission labels give each checkbox a full tap target and keep edit
         method === 'PATCH' && path === `/api/agents/${AGENT}`,
     ),
   ).toEqual([]);
+});
+
+test('a short permissions page keeps both the focused acknowledgement and Save reachable', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  const fixture = await installConsoleFixture(page, createState(), {
+    chatSuite: {},
+  });
+  await page.goto('/#/permissions');
+  const mode = await openRow(page, 'Permission mode');
+  await mode.getByText('Unrestricted', { exact: true }).click();
+  const acknowledgement = mode.getByRole('checkbox', {
+    name: /understand the risks/,
+  });
+  await acknowledgement.focus();
+  const save = page.getByRole('button', { name: 'Save changes' });
+  await expect(save).toBeDisabled();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(acknowledgement).toBeInViewport({ ratio: 1 });
+  const label = (await acknowledgement.locator('..').boundingBox())!;
+  const bar = (await save.locator('..').boundingBox())!;
+  expect(label.y + label.height).toBeLessThanOrEqual(bar.y);
+  await acknowledgement.press('Space');
+  await expect(save).toBeEnabled();
+  await acknowledgement.press('Space');
+  await expect(save).toBeDisabled();
+  expect(fixture.calls.some(({ method }) => method === 'PATCH')).toBe(false);
+  fixture.assertClean();
+});
+
+test('a narrow light profile keeps photo controls and agent confirmations readable', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'anima.appearance',
+      JSON.stringify({
+        theme: 'light',
+        textSize: 'large',
+        advancedInput: true,
+      }),
+    ),
+  );
+  const fixture = await installConsoleFixture(page, createState(), {
+    chatSuite: {},
+  });
+  await page.goto('/#/you');
+  const profile = await openRow(page, 'Anima');
+  const picture = profile.getByText('Picture', { exact: true });
+  const photo = profile.getByRole('button', { name: 'Use a photo' });
+  await photo.scrollIntoViewIfNeeded();
+  await expect(photo).toBeInViewport({ ratio: 1 });
+  expect((await picture.boundingBox())!.height).toBeLessThan(30);
+  expect(await profile.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+    0,
+  );
+  await expect(page.locator('.composer-outcome')).toHaveCount(0);
+  const manage = await openRow(page, 'Manage agent');
+  for (const action of ['Archive', 'Reset', 'Delete']) {
+    const trigger = manage.getByRole('button', { name: action + '…' });
+    await trigger.click();
+    const dialog = page.getByRole('alertdialog', { name: action + ' Anima?' });
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    expect((await dialog.boundingBox())!.width).toBeGreaterThanOrEqual(280);
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+    await expect(cancel).toHaveCSS('color', 'rgb(33, 31, 34)');
+    const confirm = dialog.getByRole('button', {
+      name: new RegExp('^' + action),
+    });
+    await expect(confirm).toBeEnabled();
+    await expect(confirm).toBeInViewport({ ratio: 1 });
+    await expect(dialog).not.toContainText(/\b0 (chats|private memories)/);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+  expect(
+    fixture.calls.filter(
+      ({ method, path }) =>
+        method !== 'GET' &&
+        path.startsWith(`/api/agents/${AGENT}/`) &&
+        /\/(archive|reset|delete)$/.test(path),
+    ),
+  ).toEqual([]);
+  fixture.assertClean();
 });
 
 test('an incomplete inventory leaves navigation working and command notes fit a phone', async ({

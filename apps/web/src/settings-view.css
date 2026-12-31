@@ -76,7 +76,7 @@
   min-height: 0;
   width: 100%;
   margin: 0;
-  padding: 0 var(--ph-gutter) 48px;
+  padding: 0 var(--ph-gutter);
   overflow-y: auto;
   border: 0;
   border-radius: 0;
@@ -91,7 +91,16 @@
     position: relative;
     max-width: 720px;
     margin: 0 auto;
-    padding-top: 20px;
+    padding-block: 20px 48px;
+  }
+
+  /* The page scrolls as a whole. Keep focused controls above the save bar. */
+  .approvals-page {
+    overflow: visible;
+  }
+
+  &:has(.settings-save.is-dirty) {
+    scroll-padding-bottom: calc(var(--ph-touch) + 32px);
   }
 
   .settings-view-head {
@@ -466,7 +475,7 @@
       font-size: var(--ph-control-text);
     }
 
-    :is(h2, h3):not(.soul-title) {
+    :is(h2, h3):not(.soul-title, [data-slot='alert-dialog-title']) {
       font-size: 15px;
       letter-spacing: 0;
     }
@@ -511,7 +520,7 @@
       min-height: 52px;
     }
 
-    > :last-child:not(:first-child) {
+    > :last-child:not(:first-child, [role='alertdialog']) {
       flex: none;
       max-width: 62%;
       margin-inline-start: auto;
@@ -625,7 +634,7 @@
   }
 
   /* ── Controls ── */
-  .ui-button {
+  .ui-button:not(:where(.is-danger)) {
     min-height: 40px;
     height: auto;
     padding: 0 14px;
@@ -646,6 +655,12 @@
 
       &:hover:not(:disabled) {
         background: var(--ph-action-hover);
+      }
+
+      &:disabled {
+        background: var(--set-raised);
+        color: var(--ph-muted);
+        opacity: 1;
       }
     }
 
@@ -1064,6 +1079,22 @@
   .settings-manage {
     margin-top: 12px;
     box-shadow: none;
+
+    .sk-line + .sk-line {
+      margin-top: 0;
+      padding-top: 12px;
+      border-top: 1px solid var(--ph-line);
+    }
+
+    .sk-line-text {
+      color: var(--ph-ink);
+      font-weight: 530;
+
+      small {
+        margin-top: 3px;
+        font-weight: 400;
+      }
+    }
 
     > details > summary {
       width: fit-content;
@@ -1575,7 +1606,7 @@
 
     /* A choice of values gets the row's full width. */
     .sk-row-main:has(.sk-segmented, .accent-choices, select + .ui-button),
-    .sk-line:has(.sk-segmented) {
+    .sk-line:has(.sk-segmented, > .sk-actions) {
       flex-wrap: wrap;
       gap: 10px;
 
@@ -1583,7 +1614,7 @@
         flex: 1 0 100%;
       }
 
-      > :is(.sk-row-control, .sk-segmented) {
+      > :is(.sk-row-control, .sk-segmented, .sk-actions) {
         width: 100%;
         max-width: none;
       }

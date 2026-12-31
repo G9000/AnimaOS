@@ -97,6 +97,7 @@
     "components/attachments/PdfPagePreview.tsx": "screens/pdf",
     "components/automations/AutomationEditor.tsx": "screens/automation-edit",
     "components/automations/AutomationHistory.tsx": "screens/automation-history",
+    "components/automations/DeliveryReceipt.tsx": "screens/delivery-review",
     "components/autonomy/AutonomyCard.tsx": "screens/autonomy",
     "components/coding/CodingSessionCard.tsx": "screens/coding-session",
     "components/community-bundles/CommunityBundlesPanel.tsx": "screens/bundle",
@@ -172,7 +173,7 @@
     "components/sessions/ChatGoals.tsx": "screens/goals",
     "components/sessions/ChatWorkflows.tsx": "screens/workflows",
     "components/sessions/ContinuationStatus.tsx": "screens/thinking",
-    "components/sessions/ConversationControls.tsx": "screens/mode",
+    "components/sessions/ConversationControls.tsx": "screens/branch",
     "components/sessions/HelperCard.tsx": "screens/helpers",
     "components/sessions/InteractionCards.tsx": "screens/question",
     "components/sessions/LookChangeNotice.tsx": "screens/look-change",
@@ -185,8 +186,8 @@
     "components/sessions/RunOutcomeCard.tsx": "screens/outcome",
     "components/sessions/RunRecovery.tsx": "screens/recovery",
     "components/sessions/SecondOpinion.tsx": "screens/opinion",
-    "components/sessions/ChatOptions.tsx": "screens/history",
-    "components/sessions/SessionContinuity.tsx": "screens/history",
+    "components/sessions/ChatOptions.tsx": "screens/session-actions",
+    "components/sessions/SessionContinuity.tsx": "screens/context",
     "components/sessions/SessionSidebar.tsx": "screens/recent",
     "components/sessions/FirstChatOffers.tsx": "screens/chat",
     "components/sessions/SessionView.tsx": "screens/history",
@@ -197,9 +198,12 @@
     "components/sessions/ToolStepCard.tsx": "screens/work-details",
     "components/sessions/TranscriptNotes.tsx": "screens/transcript",
     "components/sessions/useOutcomeChecks.tsx": "screens/outcome",
+    "components/settings/AgentManagement.tsx": "screens/profile",
+    "components/settings/ArchivedAgents.tsx": "screens/agents",
     "components/settings/CustomPermissions.tsx": "screens/permissions",
     "components/settings/ReplySettings.tsx": "screens/appearance",
     "components/settings/SettingsKit.tsx": "screens/permissions",
+    "components/settings/UnrestrictedNotice.tsx": "screens/permissions",
     "components/skills/SkillDraftCard.tsx": "screens/skill-draft",
     "components/skills/SkillEditor.tsx": "screens/skill-editor",
     "components/skills/SkillSupportingFiles.tsx": "screens/skill-editor",
@@ -252,6 +256,7 @@
     "components/sessions/QuoteMailReview.tsx": "screens/mail-review"
   },
   "styles": {
+    "agent-management": "profile",
     "approvals": "approval",
     "attachments": "attachments",
     "automations": "automations",
@@ -282,7 +287,8 @@
     "styles": "conversation",
     "workspace": "conversation",
     "system": "diagnostics",
-    "settings-view": "permissions"
+    "settings-view": "permissions",
+    "unrestricted-notice": "permissions"
   },
   "frames": {
     "l5HerN": "screens/orb",

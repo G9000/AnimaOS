@@ -54,7 +54,7 @@
   }
 
   /* What opens from the bar brings its own buttons. */
-  button:not(:where(.needs-you-popover *)) {
+  button:not(:where(.needs-you-popover *, .chat-options-panel *)) {
     border-radius: var(--ph-radius);
     color: var(--ph-ink);
     cursor: pointer;
@@ -97,7 +97,7 @@
   align-items: center;
   gap: 8px;
 
-  button:not(:where(.needs-you-popover *)) {
+  button:not(:where(.needs-you-popover *, .chat-options-panel *)) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -441,6 +441,7 @@
 
   > button,
   > details > summary,
+  .chat-revisions button,
   .session-tokens-trigger {
     display: flex;
     align-items: center;
@@ -451,21 +452,28 @@
     height: auto;
     margin: 0;
     padding: 8px 10px;
+    border: 0;
     border-radius: var(--ph-radius);
+    background: none;
     color: var(--ph-ink);
     font-size: var(--ph-control-text);
     font-weight: 510;
     line-height: 1.4;
     text-align: left;
     white-space: normal;
+    cursor: pointer;
 
     > .ph-icon {
       flex: none;
     }
 
-    &:hover,
+    &:hover:not(:disabled),
     &:focus-visible {
       background: var(--ph-raised);
+    }
+
+    &:disabled {
+      cursor: not-allowed;
     }
   }
 
@@ -479,49 +487,60 @@
     transform: rotate(180deg);
   }
 
-  > details {
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .chat-revisions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 6px 2px;
     color: var(--ph-sub);
     font-size: var(--ph-caption-size);
+    line-height: 1.45;
 
-    > :not(summary) {
-      padding-inline: 10px;
-    }
-
-    summary::-webkit-details-marker {
-      display: none;
+    p {
+      margin: 3px 10px 8px;
     }
 
     label {
-      min-width: 0;
+      margin: 2px 10px 4px;
     }
 
-    :is(button, select) {
-      justify-content: flex-start;
-      width: 100%;
-      min-height: 40px;
-      border: 1px solid var(--ph-action-edge);
+    select {
+      text-overflow: ellipsis;
     }
+  }
+
+  label {
+    display: grid;
+    min-width: 0;
+    gap: 6px;
+    color: var(--ph-ink);
+    font-size: var(--ph-control-text);
+    font-weight: 530;
   }
 
   form {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 7px;
-    padding: 4px 4px 8px;
+    grid-template-columns: 1fr auto auto;
+    gap: 12px 8px;
+    padding: 10px;
+
+    label {
+      grid-column: 1 / -1;
+    }
+
+    button:first-of-type {
+      grid-column: 2;
+    }
   }
 
   input {
-    grid-column: 1 / -1;
     width: 100%;
     height: var(--ph-touch);
     padding: 0 10px;
     font-size: max(16px, var(--ph-control-text));
-  }
-
-  form button {
-    height: 40px;
-    padding: 0 10px;
-    border: 1px solid var(--ph-action-edge);
   }
 }
 
@@ -803,17 +822,94 @@
   min-height: 0;
 }
 
-.friendly-shell .composer-outcome summary {
-  width: fit-content;
-  padding-block: 5px;
-  color: var(--friendly-muted);
+.friendly-shell .composer-outcome {
+  container-type: inline-size;
+  min-width: 0;
+  margin-bottom: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--ph-line-strong);
+  border-radius: var(--ph-radius);
+  background: var(--ph-panel);
+  color: var(--ph-sub);
+  font-size: var(--ph-caption-size);
+  line-height: 1.45;
+  overscroll-behavior: contain;
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--control-height);
+    padding-block: 4px;
+    color: var(--ph-ink);
+    font-size: var(--ph-control-text);
+    font-weight: 530;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    .ph-icon:last-child {
+      margin-inline-start: auto;
+      filter: grayscale(1) var(--ph-inactive-filter);
+    }
+  }
+
+  &[open] summary .ph-icon:last-child {
+    transform: rotate(180deg);
+  }
+
+  button,
+  label:has(input[type='checkbox']) {
+    min-height: var(--control-height);
+  }
+
+  select {
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+
+  .correction-limit {
+    width: auto;
+    flex: none;
+  }
+
+  .outcome-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+
+    strong {
+      flex: 1 1 10rem;
+      color: var(--ph-ink);
+      font-size: var(--ph-control-text);
+      font-weight: 570;
+    }
+
+    button:last-child {
+      width: var(--control-height);
+      margin-inline-start: auto;
+      padding: 0;
+    }
+  }
+
+  @container (max-width: 25rem) {
+    .outcome-heading strong {
+      flex-basis: 100%;
+      padding-top: 4px;
+    }
+  }
 }
 
 .friendly-shell .composer-outcome fieldset {
   min-width: 0;
   max-height: 30dvh;
   overflow-y: auto;
+  margin-top: 0;
   padding: 3px;
+  overscroll-behavior: contain;
 }
 
 /* One solid box: the draft on its own line, the tools below it. */

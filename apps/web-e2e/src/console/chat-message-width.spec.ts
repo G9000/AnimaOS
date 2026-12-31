@@ -272,7 +272,8 @@ test('composer menus stay below the header and let the keyboard leave on a short
   await expect(send).toBeInViewport({ ratio: 1 });
   await input.fill('');
   const talk = page.getByRole('button', { name: 'Talk', exact: true });
-  await page.getByText('Success criteria', { exact: true }).click();
+  await add.click();
+  await page.getByRole('menuitem', { name: 'Success criteria' }).click();
   await page.getByRole('checkbox', { name: 'Check this result' }).check();
   const acceptance = page.getByRole('checkbox', { name: 'Require my acceptance' });
   await acceptance.focus();

@@ -270,6 +270,56 @@ select.field {
   color: var(--color-ink);
 }
 
+.ui-dialog {
+  width: min(28rem, 100vw - var(--safe-area-left) - var(--safe-area-right) - 32px);
+  max-height: calc(100dvh - var(--safe-area-top) - var(--safe-area-bottom) - 32px);
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(16px, 5vw, 24px);
+  gap: 12px;
+  border: 1px solid var(--ph-line-strong);
+  border-radius: var(--ph-radius);
+  background: var(--ph-panel);
+  box-shadow: var(--elevation-window);
+  color: var(--ph-sub);
+  font-size: var(--ph-control-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ui-dialog[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ui-dialog::backdrop,
+.ui-dialog-backdrop {
+  background: rgb(0 0 0 / 0.56);
+}
+
+.ui-dialog > h2,
+.ui-dialog [data-slot='alert-dialog-title'] {
+  color: var(--ph-ink);
+  font-size: 1.125rem;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+.ui-dialog [data-slot='alert-dialog-description'] {
+  color: var(--ph-sub);
+  font: inherit;
+}
+
+.ui-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 /* Native fallbacks sit in the base layer so any page rule or utility class
  * still wins over them. */
 @layer base {
@@ -305,7 +355,8 @@ select.field {
     background: var(--ph-action);
   }
 
-  input[type='checkbox']:not([role='switch']):checked::before {
+  input[type='checkbox']:not([role='switch']):checked::before,
+  .ui-checkmark:not([hidden]) {
     content: '';
     width: 12px;
     height: 12px;

@@ -37,10 +37,12 @@ export function useOutcomeChecks({ scope, text, advanced, eligible, disabled, pr
       enabled: true, criteria: recovered.criteria, maxCorrections: recovered.maxCorrections ?? 2,
       ownerRequired: recovered.acceptance === 'owner_required',
     },
-  } : proposed ? { mode: 'suggested', value: proposed }
-    : advanced ? { mode: 'manual', value: EMPTY_OUTCOME_DRAFT } : null;
+  } : proposed ? { mode: 'suggested', value: proposed } : null;
   const shown = !eligible || choice === 'dismissed' ? null : choice ?? initial;
   const enabled = Boolean(shown?.value.enabled);
+  const addManual = advanced && eligible && !disabled && !shown && !recovered
+    ? () => setChoice({ mode: 'manual', value: EMPTY_OUTCOME_DRAFT })
+    : undefined;
   const controls = <>
     {shown && <OutcomeControls key={shown.mode === 'manual' ? scope : JSON.stringify([scope, shown.mode, text])}
       mode={shown.mode} value={shown.value} project={project} disabled={disabled}
@@ -64,5 +66,5 @@ export function useOutcomeChecks({ scope, text, advanced, eligible, disabled, pr
     }
     reset();
   }
-  return { controls, enabled, submit };
+  return { controls, enabled, submit, addManual };
 }

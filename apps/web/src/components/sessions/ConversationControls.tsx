@@ -65,26 +65,31 @@ export function ConversationRevisions({
         </button>
       )}
       {onRevise && (
-        <details>
+        <details
+          onToggle={(event) => {
+            const section = event.currentTarget;
+            if (section.open) section.scrollIntoView?.({ block: 'nearest' });
+          }}
+        >
           <summary className="cursor-pointer">
             <PhosphorIcon name="workflow" />
             {revising ? 'Opening revision…' : 'Branch, undo or retry'}
             <PhosphorIcon name="down" className="chat-options-chevron" />
           </summary>
-          <p className="my-2">
-            Revisions preserve the original chat and cannot reverse completed
-            actions. Retry restores a draft for you to review and send.
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="chat-revisions">
+            <p>
+              Revisions keep the original chat and cannot reverse completed
+              actions. Retry opens a draft for review.
+            </p>
             <label>
-              Branch through{' '}
+              Branch through
               <select
                 aria-label="Branch through message"
                 value={boundary}
                 onChange={(event) => setBoundary(event.target.value)}
-                className="rounded border border-line bg-surface p-1"
+                className="field"
               >
-                <option value="">Latest message (full saved history)</option>
+                <option value="">Latest message</option>
                 {messages
                   .filter(
                     (message) =>
@@ -105,6 +110,7 @@ export function ConversationRevisions({
                 onRevise('branch', ...(boundary ? [boundary] : []))
               }
             >
+              <PhosphorIcon name="workflow" />
               Branch chat
             </button>
             <button
@@ -113,6 +119,7 @@ export function ConversationRevisions({
               disabled={blocked}
               onClick={() => onRevise('undo')}
             >
+              <PhosphorIcon name="undo" />
               Undo latest exchange
             </button>
             <button
@@ -121,15 +128,16 @@ export function ConversationRevisions({
               disabled={blocked}
               onClick={() => onRevise('retry')}
             >
+              <PhosphorIcon name="again" />
               Retry latest prompt
             </button>
+            {blocked && (
+              <p>
+                Wait for active and queued work to finish before opening a
+                revision.
+              </p>
+            )}
           </div>
-          {blocked && (
-            <p>
-              Wait for active and queued work to finish before opening a
-              revision.
-            </p>
-          )}
         </details>
       )}
     </>

@@ -73,13 +73,15 @@ test('the empty chat greets its owner and marks focus with a neutral border when
   fixture.assertClean();
 });
 
-test('Escape clears search or cancels a rename before closing mobile history', async ({
+test('mobile history keeps all actions visible and Escape dismisses one layer at a time', async ({
   page,
 }) => {
   const state = createState();
-  state.sessions = [{ ...session('chat:notes', 'Trip notes'), messageCount: 1 }];
+  state.sessions = [
+    { ...session('chat:notes', 'Trip notes'), messageCount: 1 },
+  ];
   const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
-  await page.setViewportSize({ width: 320, height: 550 });
+  await page.setViewportSize({ width: 320, height: 480 });
   await page.goto('/');
   await pickFromMenu(page, 'See all chats');
   const history = page.getByRole('navigation', { name: 'Sessions' });
@@ -93,10 +95,14 @@ test('Escape clears search or cancels a rename before closing mobile history', a
   await expect(
     history.getByRole('button', { name: 'Trip notes', exact: true }),
   ).toBeFocused();
-  const actions = history.getByRole('button', { name: 'Actions for Trip notes' });
+  const actions = history.getByRole('button', {
+    name: 'Actions for Trip notes',
+  });
   await page.keyboard.press('Tab');
   await expect(actions).toBeFocused();
   await actions.press('Enter');
+  const menu = history.getByRole('menu');
+  await expect(menu).toBeInViewport({ ratio: 1 });
   const rename = history.getByRole('menuitem', { name: 'Rename' });
   await expect(rename).toBeInViewport({ ratio: 1 });
   await rename.click();
@@ -104,9 +110,111 @@ test('Escape clears search or cancels a rename before closing mobile history', a
   await editor.fill('Unsaved changes');
   await editor.press('Escape');
   await expect(actions).toBeFocused();
+  await actions.press('Enter');
+  await history.getByRole('menuitem', { name: 'Move to project' }).click();
+  const move = page.getByRole('dialog', { name: 'Move chat to project' });
+  await expect(
+    move.getByRole('button', { name: 'Open projects' }),
+  ).toBeInViewport();
+  await expect(move.getByRole('combobox')).toHaveCount(0);
+  await expect(move).not.toContainText(/pins/i);
+  await page.keyboard.press('Escape');
+  await expect(move).toBeHidden();
+  await expect(actions).toBeFocused();
+  await page.setViewportSize({ width: 568, height: 320 });
+  await actions.press('Enter');
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await history.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await expect(history.getByRole('menuitem', { name: 'Cancel' })).toBeFocused();
+  const remove = history.getByRole('menuitem', { name: 'Delete chat' });
+  await expect(remove).toHaveAccessibleDescription(/memories are kept/i);
+  await expect(remove).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(actions).toBeFocused();
   await actions.press('Escape');
   await expect(history).toBeHidden();
   await expect(page.getByRole('button', { name: 'Anima, menu' })).toBeFocused();
+  fixture.assertClean();
+});
+
+test('chat options keep renaming separate and preview which project changes', async ({
+  page,
+}) => {
+  const state = createState();
+  const chat = {
+    ...session('chat:notes', 'Trip notes for the upcoming research presentation'),
+    messageCount: 1,
+  };
+  state.sessions = [chat];
+  const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
+  await page.setViewportSize({ width: 320, height: 550 });
+  await page.goto('/#/s/' + encodeURIComponent(chat.id));
+  const trigger = page.getByRole('button', { name: 'Chat options' });
+  const options = page.getByRole('group', { name: 'Chat options' });
+  await trigger.click();
+  await options.getByRole('button', { name: 'Rename' }).click();
+  const title = options.getByRole('textbox', { name: 'Chat title' });
+  await expect(title).toBeFocused();
+  await expect(title).toHaveJSProperty('scrollLeft', 0);
+  await expect(options.getByRole('button', { name: 'Archive' })).toHaveCount(0);
+  await title.press('T');
+  await expect(title).toHaveValue('T');
+  await title.press('Escape');
+  const move = options.getByRole('button', { name: 'Move to project' });
+  await move.click();
+  const dialog = page.getByRole('dialog', { name: 'Move chat to project' });
+  await dialog.getByRole('button', { name: 'Open projects' }).click();
+  await expect(page).toHaveURL(/#\/projects$/);
+  await expect(dialog).toBeHidden();
+
+  const destination = {
+    id: 'project_trip',
+    title: 'Itinerary'.repeat(12),
+    revision: 7,
+  };
+  await page.route('**/api/projects?**', (route) =>
+    route.fulfill({ json: { projects: [destination] } }),
+  );
+  await page.goBack();
+  await trigger.click();
+  await move.click();
+  const project = dialog.getByRole('combobox', { name: 'Project' });
+  await expect(project).toBeFocused();
+  const submit = dialog.getByRole('button', { name: 'Move chat' });
+  await expect(submit).toBeDisabled();
+  await project.selectOption(destination.id);
+  await expect(dialog).not.toContainText(/pins/i);
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+    0,
+  );
+  const requests: unknown[] = [];
+  await page.route('**/sessions/*/project', (route) => {
+    requests.push(route.request().postDataJSON());
+    Object.assign(chat, {
+      projectId: destination.id,
+      projectBindingRevision: 1,
+    });
+    return route.fulfill({ json: { session: chat } });
+  });
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  expect(requests).toEqual([
+    {
+      projectId: destination.id,
+      expectedBindingRevision: 0,
+      expectedProjectRevision: 7,
+    },
+  ]);
+  await trigger.click();
+  await move.click();
+  await expect(dialog).toContainText(/pins/i);
+  await expect(submit).toBeDisabled();
+  await project.selectOption('');
+  await expect(submit).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  expect(requests).toHaveLength(1);
   fixture.assertClean();
 });
 

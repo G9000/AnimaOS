@@ -74,7 +74,6 @@ it('shows only a file path for an existence check', () => {
   const explanation =
     'Checks the saved workspace file, including empty or binary files.';
   render(<Controls />);
-  fireEvent.click(screen.getByText('Success criteria'));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Check this result' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Check' }), {
     target: { value: kind },
@@ -103,7 +102,6 @@ it('shows only a file path for an existence check', () => {
 
 it('offers bounded fields rather than raw definitions, and disabling the controls prevents edits', () => {
   const { rerender } = render(<Controls />);
-  fireEvent.click(screen.getByText('Success criteria'));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Check this result' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Check' }), {
     target: { value: 'file_text' },
@@ -127,9 +125,7 @@ it('offers bounded fields rather than raw definitions, and disabling the control
       disabled
     />,
   );
-  fireEvent.click(
-    screen.getByText('Success criteria · enabled for next message'),
-  );
+  expect(screen.getByText('Success criteria · On')).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Required text' })).toBeDisabled();
 });
 

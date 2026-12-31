@@ -372,7 +372,7 @@ describe('SessionSidebar', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(props.onDelete).not.toHaveBeenCalled();
     expect(screen.getByText(/memories are kept/i)).toBeVisible();
-    await user.click(screen.getByRole('menuitem', { name: 'Delete session' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete chat' }));
     expect(props.onDelete).toHaveBeenCalledWith(plans);
   });
 
@@ -566,9 +566,7 @@ describe('SessionSidebar', () => {
         screen.getByRole('button', { name: `Actions for ${title}` }),
       );
       await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
-      await user.click(
-        screen.getByRole('menuitem', { name: 'Delete session' }),
-      );
+      await user.click(screen.getByRole('menuitem', { name: 'Delete chat' }));
     };
 
     // Deleting the middle row moves focus to the next row (Charlie).
@@ -653,7 +651,7 @@ describe('SessionSidebar', () => {
 
     await user.click(screen.getByRole('button', { name: 'Actions for Bravo' }));
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Delete session' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete chat' }));
     await waitFor(() => expect(props.onDelete).toHaveBeenCalledOnce());
     await act(async () => {});
     // Bravo leaves later for another reason (another tab deleted it): focus,
@@ -697,7 +695,7 @@ describe('SessionSidebar', () => {
 
     await user.click(screen.getByRole('button', { name: 'Actions for Plans' }));
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Delete session' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete chat' }));
     props.rerenderWith({ sessions: [helper, old] });
 
     await waitFor(() =>

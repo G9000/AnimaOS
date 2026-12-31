@@ -4,7 +4,9 @@ When you ask Anima to create a named file such as `reports/summary.txt`, ordinar
 
 Checked tasks need a daemon with durable task storage. An in-memory daemon declines a checked request before running the model. Remove the checks to send an ordinary message.
 
-The composer recognizes a narrow set of single-line requests in English, including named workspace outputs, explicit requirements such as `Reply with "Ready"`, and requests about project sources in a project chat. Editing the request resets a suggested selection. Advanced input still allows manual checks when there is no suggestion. Dedicated browser tasks, side questions and connector chats use their own flows.
+The composer recognizes a narrow set of single-line requests in English, including named workspace outputs, explicit requirements such as `Reply with "Ready"`, and requests about project sources in a project chat. Editing the request resets a suggested selection. Dedicated browser tasks, side questions and connector chats use their own flows.
+
+With advanced input on, choose **Add (+) → Success criteria** to set up a check when there’s no suggestion. Select **Check this result** and enter your requirements. Opening the editor alone leaves checks off.
 
 The report shows each result, its supporting evidence and changes between attempts. These checks answer different questions.
 

@@ -105,9 +105,9 @@ test('chat runs behind the navigation controls to the top of the window', async 
     await page.setViewportSize({ width, height: 790 });
     await expect(top).toHaveCSS('border-bottom-width', '0px');
     const before = await scroller.boundingBox();
-    await scroller.evaluate((el) => {
-      el.scrollTop = 420;
-    });
+    // Let the resize restore the last turn before the reader scrolls up.
+    await scroller.hover();
+    await page.mouse.wheel(0, -500);
     await expectCenteredJump(scroller);
     const viewport = (await scroller.boundingBox())!;
     const text = (await page.locator('.chat-turn').first().boundingBox())!;
@@ -254,7 +254,7 @@ test('a side chat keeps its actions in the bar and its messages uncut', async ({
     page.getByRole('button', { name: /^Anima, menu/ }),
   ).toContainText('Workshop');
   for (const width of [1280, 390, 320]) {
-    await page.setViewportSize({ width, height: 700 });
+    await page.setViewportSize({ width, height: width === 320 ? 550 : 700 });
     await scroller.hover();
     await page.mouse.wheel(0, -500);
     await expectCenteredJump(scroller);
@@ -263,9 +263,15 @@ test('a side chat keeps its actions in the bar and its messages uncut', async ({
     const options = page.getByRole('group', { name: 'Chat options' });
     await expect(options).toBeInViewport({ ratio: 1 });
     await options.getByText('Branch, undo or retry').click();
-    await expect(
-      options.getByRole('button', { name: 'Branch chat' }),
-    ).toBeVisible();
+    for (const name of [
+      'Branch chat',
+      'Undo latest exchange',
+      'Retry latest prompt',
+    ]) {
+      await expect(options.getByRole('button', { name })).toBeInViewport({
+        ratio: 1,
+      });
+    }
     await expect(options).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Escape');
     await expect(options).toHaveCount(0);
