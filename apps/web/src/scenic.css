@@ -588,8 +588,8 @@
 /* When hidden work leaves only a name, use the reply's own heading and
  * actions together. Keep standalone results and search targets in place. */
 .studio-message-anchor:not([data-search-match]):has(
-  > .tool-block[data-simple]:only-child > .chat-agent-head:only-child
-):has(+ .studio-message-anchor > .chat-turn.is-agent) {
+    > .tool-block[data-simple]:only-child > .chat-agent-head:only-child
+  ):has(+ .studio-message-anchor > .chat-turn.is-agent) {
   display: none;
 
   & + .studio-message-anchor > .chat-turn.is-agent > .chat-agent-head {

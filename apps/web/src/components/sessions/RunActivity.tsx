@@ -235,9 +235,7 @@ export function ToolBlock({
     >
       {head && (
         <div className="chat-agent-head">
-          <span className="chat-agent-name">
-            {head.name}
-          </span>
+          <span className="chat-agent-name">{head.name}</span>
           {head.time && <span className="chat-time">{head.time}</span>}
         </div>
       )}

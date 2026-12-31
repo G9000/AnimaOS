@@ -160,7 +160,8 @@
   }
 }
 
-:root[data-appearance-theme='light'] .agent-switch-trigger:is(:hover, [aria-expanded='true']) {
+:root[data-appearance-theme='light']
+  .agent-switch-trigger:is(:hover, [aria-expanded='true']) {
   background: var(--ph-field);
 }
 
@@ -379,8 +380,7 @@
   }
 }
 
-.friendly-shell
-  .studio-message-scroller:not(:has(.chat-empty-heading)) {
+.friendly-shell .studio-message-scroller:not(:has(.chat-empty-heading)) {
   padding-top: var(--scenic-topbar-h);
   scroll-padding-top: var(--scenic-topbar-h);
 }
@@ -698,7 +698,10 @@
   opacity: 0;
 }
 
-.friendly-shell .chat-starters button:is(:hover, :focus-visible) .starter-arrow {
+.friendly-shell
+  .chat-starters
+  button:is(:hover, :focus-visible)
+  .starter-arrow {
   opacity: 1;
 }
 
@@ -1105,8 +1108,14 @@
 }
 
 .friendly-shell .composer-controls:has(.composer-talk) > .composer-send,
-.friendly-shell .composer-bar[data-voice]
-  :is(.composer-add, .composer-hint, .composer-mode, .composer-controls > .composer-send) {
+.friendly-shell
+  .composer-bar[data-voice]
+  :is(
+    .composer-add,
+    .composer-hint,
+    .composer-mode,
+    .composer-controls > .composer-send
+  ) {
   display: none;
 }
 
@@ -1386,7 +1395,14 @@
   min-height: 24px;
 }
 
-.friendly-shell :is(.chat-actions button, .chat-actions-toggle):not(:hover, :focus-visible, [aria-pressed='true'], [aria-expanded='true']) .ph-icon {
+.friendly-shell
+  :is(.chat-actions button, .chat-actions-toggle):not(
+    :hover,
+    :focus-visible,
+    [aria-pressed='true'],
+    [aria-expanded='true']
+  )
+  .ph-icon {
   filter: grayscale(1) var(--ph-inactive-filter);
   opacity: 0.8;
 }
@@ -1553,9 +1569,7 @@
   background: var(--control-fill-hover);
 }
 
-:root
-  .scenic-shell.friendly-shell
-  .header-summary-panel {
+:root .scenic-shell.friendly-shell .header-summary-panel {
   padding: 5px;
   border: 1px solid var(--control-line);
   border-radius: var(--panel-radius);
@@ -1593,11 +1607,20 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window-page
-  > :is(.memory-page, .approvals-page, .connections-page, .work-page, .skills-page, .usage-page, .system-page) {
+  > :is(
+    .memory-page,
+    .approvals-page,
+    .connections-page,
+    .work-page,
+    .skills-page,
+    .usage-page,
+    .system-page
+  ) {
   padding: 0;
 }
 
-.friendly-shell .settings-window-page
+.friendly-shell
+  .settings-window-page
   :is(.sk-section-desc, .sk-row-desc, .settings-item-text > p) {
   max-width: 76ch;
 }
@@ -1617,7 +1640,12 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(.sk-section-desc, .sk-row-desc, .settings-item-text small, .settings-item-text p) {
+  :is(
+    .sk-section-desc,
+    .sk-row-desc,
+    .settings-item-text small,
+    .settings-item-text p
+  ) {
   color: var(--friendly-muted);
   font-size: 13px;
   line-height: 1.55;
@@ -1626,7 +1654,12 @@
 :root
   .scenic-shell.friendly-shell
   .settings-window
-  :is(.sk-row-title, .settings-item-text > strong, .settings-item-text > label, .settings-item-text > h3) {
+  :is(
+    .sk-row-title,
+    .settings-item-text > strong,
+    .settings-item-text > label,
+    .settings-item-text > h3
+  ) {
   font-size: 14px;
   font-weight: 500;
   line-height: 1.45;
@@ -1692,10 +1725,7 @@
   border-radius: var(--settings-control-radius);
 }
 
-:root
-  .scenic-shell.friendly-shell
-  .settings-window
-  .settings-item-action {
+:root .scenic-shell.friendly-shell .settings-window .settings-item-action {
   color: var(--friendly-muted);
 }
 
@@ -1766,7 +1796,6 @@
   .friendly-shell {
     --chat-gutter: 16px;
   }
-
 }
 
 @media (max-width: 767px) {
@@ -1846,7 +1875,8 @@
   color: var(--color-ink-2);
 }
 
-.studio-command-backdrop :is(
+.studio-command-backdrop
+  :is(
     .studio-command-heading,
     .studio-command-message-heading,
     .studio-command-subheading
@@ -1873,7 +1903,10 @@
 }
 
 .studio-command-backdrop .studio-command-option small,
-.studio-command-backdrop .studio-command-option > span:nth-child(2) > small:last-child,
+.studio-command-backdrop
+  .studio-command-option
+  > span:nth-child(2)
+  > small:last-child,
 .studio-command-backdrop .studio-command-group,
 .studio-command-backdrop .studio-command-menu footer {
   font-family: var(--font-sans);
@@ -1952,7 +1985,6 @@
 .studio-command-backdrop .studio-command-enter {
   color: var(--color-ink);
 }
-
 
 /* The connection drawer and its dialogs sit on the same neutral ground as
  * every other window, with the shared button pair: one filled primary, the

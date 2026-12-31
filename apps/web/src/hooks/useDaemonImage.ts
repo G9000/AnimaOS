@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ownerApiKeyHeaders } from '../lib/owner-api-key';
-import { consoleSessionToken, consoleSessionHeaders } from '../lib/console-session';
+import {
+  consoleSessionToken,
+  consoleSessionHeaders,
+} from '../lib/console-session';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -86,7 +89,10 @@ export function useDaemonImage(source: string | null): {
 } {
   const ownerKey = ownerApiKeyHeaders()['x-api-key'];
   const sessionToken = consoleSessionToken();
-  const scope = useMemo(() => ({ source, ownerKey, sessionToken }), [source, ownerKey, sessionToken]);
+  const scope = useMemo(
+    () => ({ source, ownerKey, sessionToken }),
+    [source, ownerKey, sessionToken],
+  );
   const [loaded, setLoaded] = useState<{
     scope: object;
     src: string | null;

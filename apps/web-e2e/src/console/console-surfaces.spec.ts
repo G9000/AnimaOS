@@ -142,7 +142,10 @@ test('chat options keep renaming separate and preview which project changes', as
 }) => {
   const state = createState();
   const chat = {
-    ...session('chat:notes', 'Trip notes for the upcoming research presentation'),
+    ...session(
+      'chat:notes',
+      'Trip notes for the upcoming research presentation',
+    ),
     messageCount: 1,
   };
   state.sessions = [chat];
@@ -218,16 +221,29 @@ test('chat options keep renaming separate and preview which project changes', as
   fixture.assertClean();
 });
 
-test('workspace search opens the selected memory and leaves the chat draft alone', async ({ page }) => {
-  const fixture = await installConsoleFixture(page, createState(), { chatSuite: {} });
+test('workspace search opens the selected memory and leaves the chat draft alone', async ({
+  page,
+}) => {
+  const fixture = await installConsoleFixture(page, createState(), {
+    chatSuite: {},
+  });
   await page.route('**/api/agents/*/message-search?*', (route) =>
     route.fulfill({ json: { results: [], hasMore: false } }),
   );
-  const results = ['Workshop supplies', 'Workshop location'].map((content, index) => ({
-    id: 'm' + index, agentId: AGENT, agentName: 'Anima', type: 'fact',
-    content, createdAt: Date.now(), scope: 'shared', score: 1 - index / 10,
-    importance: 0.4, tags: [],
-  }));
+  const results = ['Workshop supplies', 'Workshop location'].map(
+    (content, index) => ({
+      id: 'm' + index,
+      agentId: AGENT,
+      agentName: 'Anima',
+      type: 'fact',
+      content,
+      createdAt: Date.now(),
+      scope: 'shared',
+      score: 1 - index / 10,
+      importance: 0.4,
+      tags: [],
+    }),
+  );
   await page.route('**/api/memories/search?*', (route) =>
     route.fulfill({ json: { results } }),
   );
@@ -239,12 +255,18 @@ test('workspace search opens the selected memory and leaves the chat draft alone
     await page.keyboard.press('Control+k');
     const query = page.getByRole('combobox', { name: 'Search commands' });
     await query.fill('workshop');
-    const result = page.getByRole('option', { name: new RegExp(results[index].content) });
+    const result = page.getByRole('option', {
+      name: new RegExp(results[index].content),
+    });
     await expect(result).toBeVisible();
     await result.click();
     await expect(page).toHaveURL(/#\/memory$/);
-    await expect(page.getByRole('searchbox', { name: 'Find a memory' })).toHaveValue('workshop');
-    const summary = page.locator('.memory-page summary').filter({ hasText: results[index].content });
+    await expect(
+      page.getByRole('searchbox', { name: 'Find a memory' }),
+    ).toHaveValue('workshop');
+    const summary = page
+      .locator('.memory-page summary')
+      .filter({ hasText: results[index].content });
     await expect(summary).toBeFocused();
     await expect(summary).toBeInViewport({ ratio: 1 });
     await expect(summary.locator('..')).toHaveAttribute('open', '');
@@ -252,7 +274,9 @@ test('workspace search opens the selected memory and leaves the chat draft alone
   await page.getByRole('button', { name: 'Close settings' }).click();
   await expect(draft).toHaveValue('Finish this later');
   await pickFromMenu(page, 'Memory');
-  await expect(page.getByRole('searchbox', { name: 'Find a memory' })).toHaveValue('');
+  await expect(
+    page.getByRole('searchbox', { name: 'Find a memory' }),
+  ).toHaveValue('');
   fixture.assertClean();
 });
 

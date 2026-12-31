@@ -361,13 +361,7 @@ export function SettingsPanel({
               part="profile"
               title={agent.name}
               description={isMainAgent ? 'Main agent' : 'Helper agent'}
-              icon={
-                <AgentAvatar
-                  id={agent.id}
-                  name={agent.name}
-                  size={44}
-                />
-              }
+              icon={<AgentAvatar id={agent.id} name={agent.name} size={44} />}
               cue="Edit profile"
               eager
             >

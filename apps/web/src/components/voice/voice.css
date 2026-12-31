@@ -253,7 +253,8 @@
 }
 
 .composer-transcription > *,
-:is(.composer-transcription, .studio-native-speech) :is(select, .studio-tool-button) {
+:is(.composer-transcription, .studio-native-speech)
+  :is(select, .studio-tool-button) {
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;

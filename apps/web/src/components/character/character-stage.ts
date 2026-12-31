@@ -206,9 +206,9 @@ let ruler: CanvasRenderingContext2D | null = null;
 function onInput(event: Event) {
   noticeOwner();
   const field = event.target;
-  if (
-    !(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)
-  )
+  if (!(
+    field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement
+  ))
     return;
   ruler ??= document.createElement('canvas').getContext('2d');
   if (!ruler) return;

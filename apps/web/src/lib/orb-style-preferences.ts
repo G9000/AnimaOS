@@ -132,7 +132,9 @@ export function readAgentOrbStyle(agentId: string): AgentOrbStyle {
 export function assignedOrbColors(): Record<string, string> {
   return Object.fromEntries(
     Object.entries(readAll())
-      .filter(([, style]) => ORB_COLORS.some((color) => color.hex === style.color))
+      .filter(([, style]) =>
+        ORB_COLORS.some((color) => color.hex === style.color),
+      )
       .map(([agentId, style]) => [agentId, style.color!]),
   );
 }
@@ -149,10 +151,7 @@ function writeAll(
   window.dispatchEvent(new CustomEvent(CHANGE, { detail: agentId }));
 }
 
-export function saveAgentOrbStyle(
-  agentId: string,
-  style: AgentOrbStyle,
-): void {
+export function saveAgentOrbStyle(agentId: string, style: AgentOrbStyle): void {
   writeAll({ ...readAll(), [agentId]: style }, agentId);
 }
 

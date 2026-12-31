@@ -84,10 +84,7 @@ describe('an owner picture', () => {
     const pixels = new Uint8ClampedArray(size * size * 4);
     for (let y = 0; y < size; y++)
       for (let x = 0; x < size; x++)
-        pixels.set(
-          [200, 100, 50, inside(x, y) ? 255 : 0],
-          (y * size + x) * 4,
-        );
+        pixels.set([200, 100, 50, inside(x, y) ? 255 : 0], (y * size + x) * 4);
     return pixels;
   };
 

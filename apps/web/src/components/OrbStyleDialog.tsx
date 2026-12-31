@@ -68,8 +68,10 @@ export function OrbStyleDialog({
   const picture = useAgentPicture(agent.id);
   const cut = usePictureBody(picture)?.cut ?? false;
   const assignments = assignedOrbColors();
-  const set = <K extends keyof AgentOrbStyle>(key: K, value: AgentOrbStyle[K]) =>
-    setDraft((current) => ({ ...current, [key]: value }));
+  const set = <K extends keyof AgentOrbStyle>(
+    key: K,
+    value: AgentOrbStyle[K],
+  ) => setDraft((current) => ({ ...current, [key]: value }));
 
   const body = characterBody(draft, picture !== null);
   const eyes: PictureEyes = draft.eyes ?? { on: cut, x: 0, y: 0 };
@@ -233,13 +235,28 @@ export function OrbStyleDialog({
                   type="button"
                   className="orb-style-color"
                   disabled={users.length > 0 && !selected}
-                  aria-label={users.length ? `${color.name}, used by ${users.map((item) => item.name).join(', ')}` : color.name}
+                  aria-label={
+                    users.length
+                      ? `${color.name}, used by ${users.map((item) => item.name).join(', ')}`
+                      : color.name
+                  }
                   aria-pressed={selected}
-                  title={users.length ? `Used by ${users.map((item) => item.name).join(', ')}` : color.name}
+                  title={
+                    users.length
+                      ? `Used by ${users.map((item) => item.name).join(', ')}`
+                      : color.name
+                  }
                   onClick={() => set('color', color.hex)}
                 >
                   <i style={{ backgroundColor: color.hex }} />
-                  <span>{color.name}{users.length > 0 && <small>Used by {users.map((item) => item.name).join(', ')}</small>}</span>
+                  <span>
+                    {color.name}
+                    {users.length > 0 && (
+                      <small>
+                        Used by {users.map((item) => item.name).join(', ')}
+                      </small>
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -270,7 +287,9 @@ export function OrbStyleDialog({
             Reset
           </button>
           <span />
-          <button type="button" onClick={onClose}>Cancel</button>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
           <button
             type="button"
             className="orb-style-save"

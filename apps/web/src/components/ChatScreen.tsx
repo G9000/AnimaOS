@@ -230,9 +230,7 @@ const ChatTurn = memo(function ChatTurn({
         {isUser ? (
           <span className="chat-user-name">You</span>
         ) : (
-          agentName && (
-            <span className="chat-agent-name">{agentName}</span>
-          )
+          agentName && <span className="chat-agent-name">{agentName}</span>
         )}
         <span className="chat-time">{time}</span>
         {flag && <span className="message-flag">{flag}</span>}
@@ -853,8 +851,7 @@ export const MessageList = memo(function MessageList({
   // The day at the top of the screen follows the scroll; before any scroll it
   // is the newest day, since the chat opens at the bottom.
   const [topDay, setTopDay] = useState<string | null>(null);
-  const currentDay =
-    topDay !== null && dates.has(topDay) ? topDay : newestDay;
+  const currentDay = topDay !== null && dates.has(topDay) ? topDay : newestDay;
   const trackFrame = useRef<number | null>(null);
   const showDayRail = dayStops.length > 1;
   const trackTopDay = useCallback(() => {
@@ -863,7 +860,9 @@ export const MessageList = memo(function MessageList({
     let found: string | null = null;
     if (showDayRail) {
       const top = scroller.getBoundingClientRect().top;
-      for (const element of scroller.querySelectorAll<HTMLElement>('[data-day]')) {
+      for (const element of scroller.querySelectorAll<HTMLElement>(
+        '[data-day]',
+      )) {
         if (element.getBoundingClientRect().bottom > top + 4) {
           found = element.dataset.day ?? null;
           break;

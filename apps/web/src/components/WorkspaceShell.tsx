@@ -56,7 +56,10 @@ import {
   XIcon,
 } from './icons';
 import { onOpenInbox } from '../lib/inbox-events';
-import { HeaderContextProvider, HeaderOptionsSlot } from '../lib/header-context';
+import {
+  HeaderContextProvider,
+  HeaderOptionsSlot,
+} from '../lib/header-context';
 import { HeaderContextLine } from './HeaderContextLine';
 import { selectDefaultAgent } from '../lib/agent-access';
 import { useDocumentAppearance } from '../lib/appearance-preferences';
@@ -244,7 +247,8 @@ function SessionDrawer({
     // control that handles its own Escape (a row menu or the rename field)
     // closes only itself.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
+        return;
       if (event.key === 'Escape') {
         event.preventDefault();
         closeRef.current();
@@ -947,7 +951,9 @@ export function WorkspaceShell({
           searchMessages={searchMessages}
           searchMemories={searchMemories}
           onOpenMessage={onOpenMessage}
-          onOpenMemory={onOpenMemory ?? (() => navigate({ kind: 'page', page: 'memory' }))}
+          onOpenMemory={
+            onOpenMemory ?? (() => navigate({ kind: 'page', page: 'memory' }))
+          }
           mainSessionId={sessions.find((session) => session.mainChat)?.id}
         />
       )}

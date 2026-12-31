@@ -19,7 +19,15 @@ export const PERSONAL_TABS = [
   {
     id: 'look',
     label: 'Look',
-    parts: ['theme', 'accent', 'text-size', 'spacing', 'workspace', 'replies', 'chat'],
+    parts: [
+      'theme',
+      'accent',
+      'text-size',
+      'spacing',
+      'workspace',
+      'replies',
+      'chat',
+    ],
   },
   { id: 'notifications', label: 'Notifications', parts: ['connected-apps'] },
 ] as const;
@@ -131,7 +139,8 @@ export const SETTINGS_SHORTCUTS: readonly {
   {
     title: 'Rich replies',
     description: 'Math, diagrams and code in chat',
-    keywords: 'chat rendering markdown math formulas equations LaTeX Mermaid diagrams code wrap line numbers',
+    keywords:
+      'chat rendering markdown math formulas equations LaTeX Mermaid diagrams code wrap line numbers',
     page: 'you',
     section: 'replies',
   },
@@ -219,7 +228,11 @@ type SearchEntry = readonly [section: string, title: string, keywords?: string];
 // Keep the global command list short. Search inside Settings also finds individual rows.
 const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
   you: [
-    ['profile', 'Edit profile', 'agent name picture avatar icon character mascot body eyes orb style'],
+    [
+      'profile',
+      'Edit profile',
+      'agent name picture avatar icon character mascot body eyes orb style',
+    ],
     ['owner', 'Your name', 'what it calls you'],
     ['purpose', 'What it is for', 'helper purpose bio'],
     ['tone', 'Personality', 'tone quiet balanced driven custom'],
@@ -248,7 +261,11 @@ const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
     ['accent', 'Accent', 'color colour pink lavender sage amber'],
     ['text-size', 'Text size', 'font large'],
     ['spacing', 'Spacing', 'compact comfortable'],
-    ['chat', 'More about the chat', 'motion character orb work steps tools timing advanced input plan model'],
+    [
+      'chat',
+      'More about the chat',
+      'motion character orb work steps tools timing advanced input plan model',
+    ],
     ['connected-apps', 'Connected apps', 'away from this computer'],
   ],
   memory: [
