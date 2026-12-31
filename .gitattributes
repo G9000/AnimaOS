@@ -1,3 +1,5 @@
+# Every text file uses Unix line endings in Git and on disk, on every system.
+* text=auto eol=lf
 # Preserve checked PDF byte offsets and fixed-width xref records.
 hosts/rust-daemon/tests/fixtures/documents/*.pdf binary
 docs/reviews/**/*.pdf binary
