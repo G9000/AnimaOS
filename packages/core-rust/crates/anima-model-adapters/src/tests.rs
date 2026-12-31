@@ -31,6 +31,8 @@ mod execution;
 mod key_rotation;
 #[path = "opening_tests.rs"]
 mod opening;
+#[path = "retry_timing_tests.rs"]
+mod retry_timing;
 #[path = "stream_completion_tests.rs"]
 mod stream_completion;
 #[path = "stream_usage_tests.rs"]
@@ -2511,7 +2513,7 @@ async fn rate_limit_errors_carry_the_retry_hint() {
     assert_eq!(failure.kind, anima_core::ModelFailureKind::RateLimited);
     assert_eq!(failure.retry_after_s, Some(12));
 
-    // A streamed request's second failure keeps the hint after the retry prefix.
+    // A streamed request reports a long wait at once instead of retrying into it.
     let app = Router::new().route(
         "/v1/messages",
         post(|| async {
@@ -2532,7 +2534,7 @@ async fn rate_limit_errors_carry_the_retry_hint() {
         .await
         .unwrap_err();
     assert!(
-        error.starts_with("After one retry: Anthropic API error (429): limited (retry after "),
+        error.starts_with("Anthropic API error (429): limited (retry after "),
         "{error}"
     );
     assert!(anima_core::classify_model_error(&error)

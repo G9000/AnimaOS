@@ -3,6 +3,9 @@ use crate::attachments::{model_supports_images, prepare_user_content};
 use crate::common::{assistant_tool_calls_json, tool_call_args, tool_call_id, ToolFormat};
 use crate::controlled::PreparedAttempt;
 use crate::stream::{event_boundary, BoundedFrameReader};
+use crate::transport::{
+    stream_client_builder, PROVIDER_STREAM_CEILING, PROVIDER_STREAM_IDLE_TIMEOUT,
+};
 use anima_core::execution_limits::ModelCallContext;
 use anima_core::{
     model_transport_delay, AgentConfig, Content, MessageRole, ModelAdapter, ModelGenerateRequest,
@@ -50,12 +53,11 @@ impl ChatGptTransport {
         let client = if let Some(client) = self.client.get() {
             client
         } else {
-            let client = reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(300))
-                .build()
-                .map_err(|_| "Unable to initialize ChatGPT transport".to_owned())?;
+            let client =
+                stream_client_builder(PROVIDER_STREAM_IDLE_TIMEOUT, PROVIDER_STREAM_CEILING)
+                    .redirect(reqwest::redirect::Policy::none())
+                    .build()
+                    .map_err(|_| "Unable to initialize ChatGPT transport".to_owned())?;
             self.client.get_or_init(|| client)
         };
         Ok(ChatGptResponsesAdapter {

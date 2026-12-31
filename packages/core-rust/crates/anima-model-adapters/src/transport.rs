@@ -1,13 +1,27 @@
 //! Default provider transport bounds; injected clients retain caller ownership.
 use reqwest::header::HeaderMap;
-use reqwest::Client;
+use reqwest::{Client, ClientBuilder};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub(crate) const PROVIDER_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 pub(crate) const PROVIDER_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
+/// A stream may run long while data keeps arriving, so silence ends it, not length.
+pub(crate) const PROVIDER_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+pub(crate) const PROVIDER_STREAM_CEILING: Duration = Duration::from_secs(3_600);
 pub(crate) fn bounded_provider_client() -> Result<Client, String> {
     Client::builder()
         .connect_timeout(PROVIDER_CONNECT_TIMEOUT)
         .timeout(PROVIDER_REQUEST_TIMEOUT)
+        .build()
+        .map_err(|_| "bounded provider transport initialization failed".to_owned())
+}
+pub(crate) fn stream_client_builder(idle: Duration, ceiling: Duration) -> ClientBuilder {
+    Client::builder()
+        .connect_timeout(PROVIDER_CONNECT_TIMEOUT)
+        .read_timeout(idle)
+        .timeout(ceiling)
+}
+pub(crate) fn provider_stream_client() -> Result<Client, String> {
+    stream_client_builder(PROVIDER_STREAM_IDLE_TIMEOUT, PROVIDER_STREAM_CEILING)
         .build()
         .map_err(|_| "bounded provider transport initialization failed".to_owned())
 }

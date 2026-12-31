@@ -1516,7 +1516,7 @@ impl AgentRuntime {
                             let success_hint = successful_rounds.observe_round(&tool_results);
                             pending_hint = failure_hint.or(success_hint);
 
-                            self.persist_tool_results(&tool_results).await;
+                            self.record_save_failures(&tool_results);
                             let mut finished_frames = Vec::new();
                             for step in tool_results {
                                 if self.observer.is_some() {

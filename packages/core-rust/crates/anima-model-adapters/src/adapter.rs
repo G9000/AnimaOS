@@ -1,10 +1,11 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use anima_core::{
-    classify_model_error, AgentConfig, ModelAdapter, ModelFailureKind, ModelGenerateRequest,
-    ModelGenerateResponse, ModelStreamFrame, ModelStreamSink,
+    classify_model_error, model_transport_delay, AgentConfig, ModelAdapter, ModelFailureKind,
+    ModelGenerateRequest, ModelGenerateResponse, ModelStreamFrame, ModelStreamSink,
 };
 use async_trait::async_trait;
 use reqwest::Client;
@@ -121,11 +122,11 @@ pub(crate) fn shape_openai_body(
     }
 }
 
-/// How one streamed request to an OpenAI-compatible endpoint ended.
+/// How one streamed request ended.
 enum StreamAttempt {
     Done,
-    /// A 429 or 5xx that may be retried once.
-    Retry,
+    /// A 429 or 5xx that may be retried once, after this wait.
+    Retry(Duration),
     /// Refused as invalid while carrying the optional `stream_options`.
     UsageRefused,
 }
@@ -160,6 +161,7 @@ async fn emit_final(
 #[derive(Clone)]
 pub struct ProviderModelAdapter {
     client: Client,
+    stream_client: Client,
     config: ProviderAdapterConfig,
     execution: Option<ModelCallContext>,
     /// `(endpoint, model)` pairs that refused `stream_options` and then
@@ -188,14 +190,16 @@ impl ProviderModelAdapter {
     }
 
     pub fn try_new(config: ProviderAdapterConfig) -> Result<Self, String> {
-        Ok(Self::with_client(
-            config,
-            crate::transport::bounded_provider_client()?,
-        ))
+        Ok(Self {
+            stream_client: crate::transport::provider_stream_client()?,
+            ..Self::with_client(config, crate::transport::bounded_provider_client()?)
+        })
     }
 
+    /// Uses one client for every request, streamed or not, so its limits are the caller's.
     pub fn with_client(config: ProviderAdapterConfig, client: Client) -> Self {
         Self {
+            stream_client: client.clone(),
             client,
             config,
             execution: None,
@@ -229,6 +233,18 @@ impl ProviderModelAdapter {
         self.usage_refused
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits before the one retry; stopping the run ends the wait.
+    async fn pause_before_retry(&self, wait: Duration) -> Result<(), String> {
+        let pause = async {
+            model_transport_delay(wait).await;
+            Ok(())
+        };
+        match &self.execution {
+            Some(context) => context.bounded(pause).await,
+            None => pause.await,
+        }
     }
 
     async fn generate_anthropic(
@@ -390,7 +406,7 @@ impl ProviderModelAdapter {
                     let mut body = build_anthropic_body(config, request)?;
                     body["stream"] = serde_json::Value::Bool(true);
                     let response = self
-                        .client
+                        .stream_client
                         .post(join_base_url(&credential.base_url, "/v1/messages"))
                         .header("content-type", "application/json")
                         .header("x-api-key", &api_key)
@@ -424,7 +440,7 @@ impl ProviderModelAdapter {
                                 json_usage_complete(&payload, "anthropic"),
                             )
                             .await
-                            .map(|()| true);
+                            .map(|()| StreamAttempt::Done);
                         }
                         return consume_anthropic_sse(
                             response,
@@ -433,11 +449,9 @@ impl ProviderModelAdapter {
                             model,
                         )
                         .await
-                        .map(|()| true);
+                        .map(|()| StreamAttempt::Done);
                     }
-                    let retry = transport_retries_enabled(config)
-                        && !retried
-                        && retryable(response.status());
+                    let status = response.status();
                     let error = response_payload(
                         response,
                         "Anthropic",
@@ -446,16 +460,19 @@ impl ProviderModelAdapter {
                     )
                     .await
                     .unwrap_err();
-                    if !retry {
-                        return Err(after_retry(retried, error));
+                    match retry_wait(config, retried, status, &error) {
+                        Some(wait) => Ok(StreamAttempt::Retry(wait)),
+                        None => Err(after_retry(retried, error)),
                     }
-                    Ok(false)
                 })
                 .await;
             drop(observed);
             attempt.finish(&result).await;
             match result {
-                Ok(false) => retried = true,
+                Ok(StreamAttempt::Retry(wait)) => {
+                    self.pause_before_retry(wait).await?;
+                    retried = true;
+                }
                 result => return result.map(|_| ()),
             }
         }
@@ -497,7 +514,7 @@ impl ProviderModelAdapter {
                             body["stream_options"] = serde_json::json!({ "include_usage": true });
                         }
                         let mut builder = self
-                            .client
+                            .stream_client
                             .post(endpoint)
                             .header("content-type", "application/json")
                             .json(&body);
@@ -556,9 +573,7 @@ impl ProviderModelAdapter {
                         {
                             return Ok(StreamAttempt::UsageRefused);
                         }
-                        let retry = transport_retries_enabled(config)
-                            && !retried
-                            && retryable(response.status());
+                        let status = response.status();
                         let error = response_payload(
                             response,
                             provider_name,
@@ -567,10 +582,10 @@ impl ProviderModelAdapter {
                         )
                         .await
                         .unwrap_err();
-                        if !retry {
-                            return Err(after_retry(retried, error));
+                        match retry_wait(config, retried, status, &error) {
+                            Some(wait) => Ok(StreamAttempt::Retry(wait)),
+                            None => Err(after_retry(retried, error)),
                         }
-                        Ok(StreamAttempt::Retry)
                     })
                     .await;
                 match result {
@@ -584,7 +599,10 @@ impl ProviderModelAdapter {
             drop(observed);
             attempt.finish(&result).await;
             match result {
-                Ok(StreamAttempt::Retry) => retried = true,
+                Ok(StreamAttempt::Retry(wait)) => {
+                    self.pause_before_retry(wait).await?;
+                    retried = true;
+                }
                 result => return result.map(|_| ()),
             }
         }
@@ -613,7 +631,7 @@ impl ProviderModelAdapter {
                 .bounded(async {
                     let sink: &dyn ModelStreamSink = &observed;
                     let response = self
-                        .client
+                        .stream_client
                         .post(&endpoint)
                         .header("content-type", "application/json")
                         .header("x-goog-api-key", &api_key)
@@ -638,7 +656,7 @@ impl ProviderModelAdapter {
                                 json_usage_complete(&payload, "google"),
                             )
                             .await
-                            .map(|()| true);
+                            .map(|()| StreamAttempt::Done);
                         }
                         return consume_google_sse(
                             response,
@@ -647,11 +665,9 @@ impl ProviderModelAdapter {
                             request_contains_images(request),
                         )
                         .await
-                        .map(|()| true);
+                        .map(|()| StreamAttempt::Done);
                     }
-                    let retry = transport_retries_enabled(config)
-                        && !retried
-                        && retryable(response.status());
+                    let status = response.status();
                     let error = response_payload(
                         response,
                         "Google",
@@ -660,16 +676,19 @@ impl ProviderModelAdapter {
                     )
                     .await
                     .unwrap_err();
-                    if !retry {
-                        return Err(after_retry(retried, error));
+                    match retry_wait(config, retried, status, &error) {
+                        Some(wait) => Ok(StreamAttempt::Retry(wait)),
+                        None => Err(after_retry(retried, error)),
                     }
-                    Ok(false)
                 })
                 .await;
             drop(observed);
             attempt.finish(&result).await;
             match result {
-                Ok(false) => retried = true,
+                Ok(StreamAttempt::Retry(wait)) => {
+                    self.pause_before_retry(wait).await?;
+                    retried = true;
+                }
                 result => return result.map(|_| ()),
             }
         }
@@ -695,7 +714,7 @@ impl ProviderModelAdapter {
                     .as_deref()
                     .filter(|key| !key.trim().is_empty());
                 let mut builder = self
-                    .client
+                    .stream_client
                     .post(ollama_native_endpoint(&credential.base_url))
                     .header("content-type", "application/json")
                     .json(&body);
@@ -1075,6 +1094,28 @@ fn transport_retries_enabled(config: &AgentConfig) -> bool {
         .as_ref()
         .and_then(|settings| settings.max_retries)
         != Some(0)
+}
+
+const RETRY_WAIT: Duration = Duration::from_millis(250);
+/// A longer wait is reported instead, so another key or model can answer sooner.
+const LONGEST_RETRY_WAIT_SECS: u64 = 10;
+
+/// How long to wait before sending a refused stream request again: as long as
+/// the provider asked, or briefly when it did not say. `None` reports it now.
+fn retry_wait(
+    config: &AgentConfig,
+    retried: bool,
+    status: reqwest::StatusCode,
+    error: &str,
+) -> Option<Duration> {
+    if retried || !transport_retries_enabled(config) || !retryable(status) {
+        return None;
+    }
+    match classify_model_error(error).retry_after_s {
+        Some(seconds) if seconds > LONGEST_RETRY_WAIT_SECS => None,
+        Some(seconds) => Some(Duration::from_secs(seconds).max(RETRY_WAIT)),
+        None => Some(RETRY_WAIT),
+    }
 }
 
 /// A stream request retries a 429 or 5xx answer once. When that one retry also

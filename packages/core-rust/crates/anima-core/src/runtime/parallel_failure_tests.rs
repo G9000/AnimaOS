@@ -423,3 +423,96 @@ fn check_round_limits(outcome: TaskResult<Content>, hint: &str) {
         }
     }
 }
+
+async fn yield_once() {
+    let mut yielded = false;
+    futures::future::poll_fn(|context| {
+        if std::mem::replace(&mut yielded, true) {
+            return std::task::Poll::Ready(());
+        }
+        context.waker().wake_by_ref();
+        std::task::Poll::Pending
+    })
+    .await;
+}
+
+/// A crash while the slow tool still runs must not lose the fast tool's result.
+#[test]
+fn a_finished_tool_is_saved_while_its_sibling_still_runs() {
+    let mut runtime = AgentRuntime::new(budget_config(8), read_script([parallel_reads(2)]));
+    let db = Arc::new(InMemoryAdapter::new());
+    runtime.set_database(db.clone());
+    let saved_early = std::sync::atomic::AtomicBool::new(false);
+    let result = block_on(runtime.run_with_context_and_tools(
+        Vec::new(),
+        text("Read both files"),
+        |_, _, call| {
+            let (db, saved_early) = (db.clone(), &saved_early);
+            async move {
+                if call.id.starts_with("right") {
+                    for _ in 0..100 {
+                        let steps = db.recorded_steps();
+                        if steps.iter().any(|step| step.status == StepStatus::Done) {
+                            saved_early.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                        yield_once().await;
+                    }
+                }
+                TaskResult::success(text("read"), 1)
+            }
+        },
+    ));
+    assert_eq!(result.status, TaskStatus::Success);
+    assert!(saved_early.load(Ordering::SeqCst));
+    let steps = db.recorded_steps();
+    assert_eq!(steps.len(), 2);
+    assert!(steps.iter().all(|step| step.status == StepStatus::Done));
+}
+
+#[test]
+fn a_panicking_tool_becomes_its_own_error_and_keeps_its_siblings_result() {
+    let model = read_script([parallel_reads(2)]);
+    let mut runtime = AgentRuntime::new(budget_config(8), model.clone());
+    let db = Arc::new(InMemoryAdapter::new());
+    runtime.set_database(db.clone());
+    let result = block_on(runtime.run_with_context_and_tools(
+        Vec::new(),
+        text("Read both files"),
+        |_, _, call| async move {
+            if call.id.starts_with("left") {
+                panic!("private-panic-detail");
+            }
+            TaskResult::success(text("right file"), 1)
+        },
+    ));
+    assert_eq!(result.status, TaskStatus::Success);
+    let requests = model.requests.lock().unwrap();
+    let results: Vec<_> = requests[1]
+        .1
+        .messages
+        .iter()
+        .filter(|message| message.role == MessageRole::Tool)
+        .map(|message| message.content.text.as_str())
+        .collect();
+    assert_eq!(
+        results.len(),
+        2,
+        "every requested call keeps a paired result"
+    );
+    assert!(
+        results[0].contains("may have taken effect"),
+        "{}",
+        results[0]
+    );
+    assert!(results[1].contains("right file"));
+    assert!(!serde_json::to_string(&runtime.snapshot())
+        .unwrap()
+        .contains("private-panic-detail"));
+    let statuses: Vec<_> = db
+        .recorded_steps()
+        .into_iter()
+        .map(|step| step.status)
+        .collect();
+    assert_eq!(statuses, [StepStatus::Failed, StepStatus::Done]);
+}
