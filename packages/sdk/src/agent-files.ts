@@ -117,6 +117,13 @@ export class AgentFilesClient {
     );
   }
 
+  undoPersonality(agentId: string): Promise<AgentPersonality> {
+    return this.client.requestJson<AgentPersonality>(
+      `/api/agents/${encodeURIComponent(agentId)}/personality/undo`,
+      { method: 'POST' },
+    );
+  }
+
   preview(
     agentId: string,
     options: { signal?: AbortSignal } = {},

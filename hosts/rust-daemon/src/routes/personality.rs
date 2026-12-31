@@ -1,8 +1,10 @@
 //! Owner editing of the source admitted by the runtime instruction loader.
+pub(crate) mod chat;
 use super::jobs::{authorize, body, no_store};
 use super::{json_response, ApiError, AppState};
 use crate::agent_files::runtime::{capture_scope, config_revision, scope_is_current};
 use crate::agent_files::{self, AgentFileScope, AgentFileState, Availability};
+use crate::app::SharedDaemonState;
 use crate::tools::workspace_bytes::{InstructionReadError, WorkspaceBytes};
 use crate::usage::metered::{record_secondary, Metered, SecondaryCall};
 use crate::usage::UsageSource;
@@ -62,7 +64,7 @@ struct Snapshot {
     view: PersonalityView,
 }
 fn changed() -> ApiError {
-    ApiError::conflict("Personality source changed; reload before saving")
+    ApiError::conflict("Personality source changed. Read it again before saving")
 }
 fn unavailable() -> ApiError {
     ApiError::service_unavailable("The active SOUL source is unreadable, linked, empty, or rejected by the instruction loader; repair the file before editing")
@@ -171,9 +173,9 @@ async fn bounded_source_read<T: Send + 'static>(
     .map_err(|_| unavailable())?
     .map_err(|_| unavailable())?
 }
-async fn snapshot(state: &AppState, id: &str) -> Result<Snapshot, ApiError> {
+async fn snapshot(state: &SharedDaemonState, id: &str) -> Result<Snapshot, ApiError> {
     let (config, scope) = {
-        let guard = state.daemon.read().await;
+        let guard = state.read().await;
         guard
             .ensure_profile_owned()
             .map_err(|error| ApiError::service_unavailable(error.to_string()))?;
@@ -229,7 +231,7 @@ async fn snapshot(state: &AppState, id: &str) -> Result<Snapshot, ApiError> {
             _ => return Err(unavailable()),
         }
     }
-    if !current(&*state.daemon.read().await, id, &config, scope.as_ref()) {
+    if !current(&*state.read().await, id, &config, scope.as_ref()) {
         return Err(changed());
     }
     let canonical_root = held.as_ref().map(|held| held.canonical_root.clone());
@@ -262,7 +264,11 @@ pub(super) async fn get(
     if let Err(response) = authorize(&state, &request, true) {
         return response;
     }
-    answer(snapshot(&state, &id).await.map(|snapshot| snapshot.view))
+    answer(
+        snapshot(&state.daemon, &id)
+            .await
+            .map(|snapshot| snapshot.view),
+    )
 }
 #[utoipa::path(put, path = "/api/agents/{agent_id}/personality", tag = "agents",
     params(("agent_id" = String, Path)), request_body=SavePersonality,
@@ -410,11 +416,11 @@ async fn save(
             "Restore this agent or finish its reset before changing its personality",
         ));
     }
-    save_locked(state, id, input).await
+    save_locked(&state.daemon, id, input, false).await
 }
 
 pub(super) async fn reset_revision(state: &AppState, id: &str) -> Result<String, ApiError> {
-    let snapshot = snapshot(state, id).await?;
+    let snapshot = snapshot(&state.daemon, id).await?;
     if matches!(snapshot.view.source, PersonalitySource::WorkspaceSoul) {
         return Err(ApiError::conflict("This agent uses a shared workspace SOUL.md. Give it a personal profile before resetting. The shared file will stay unchanged."));
     }
@@ -444,7 +450,7 @@ pub(super) async fn reset_locked(
     id: &str,
     revision: &str,
 ) -> Result<(), ApiError> {
-    let before = snapshot(state, id).await?;
+    let before = snapshot(&state.daemon, id).await?;
     let content = balanced(&before.config.name);
     if matches!(before.view.source, PersonalitySource::WorkspaceSoul) {
         return Err(changed());
@@ -454,16 +460,17 @@ pub(super) async fn reset_locked(
             return Err(changed());
         }
         save_locked(
-            state.clone(),
+            &state.daemon,
             id.to_string(),
             SavePersonality {
                 content: content.clone(),
                 revision: revision.to_owned(),
             },
+            false,
         )
         .await?;
     }
-    let current = snapshot(state, id).await?;
+    let current = snapshot(&state.daemon, id).await?;
     if matches!(current.view.source, PersonalitySource::WorkspaceSoul)
         || current.view.content != content
     {
@@ -473,17 +480,18 @@ pub(super) async fn reset_locked(
 }
 
 async fn save_locked(
-    state: AppState,
+    state: &SharedDaemonState,
     id: String,
     input: SavePersonality,
+    remember: bool,
 ) -> Result<PersonalityView, ApiError> {
-    if let Some(owner) = state.daemon.read().await.profile_owner() {
+    if let Some(owner) = state.read().await.profile_owner() {
         owner
             .verify_owned()
             .await
             .map_err(|error| ApiError::service_unavailable(error.to_string()))?;
     }
-    let mut snapshot = snapshot(&state, &id).await?;
+    let mut snapshot = snapshot(state, &id).await?;
     if input.revision != snapshot.view.revision {
         return Err(changed());
     }
@@ -500,7 +508,7 @@ async fn save_locked(
             }
         }
     }
-    let mut guard = state.daemon.write().await;
+    let mut guard = state.write().await;
     if !current(&guard, &id, &snapshot.config, snapshot.scope.as_ref()) {
         return Err(changed());
     }
@@ -513,14 +521,31 @@ async fn save_locked(
             .await
             .map_err(|error| ApiError::service_unavailable(error.to_string()))?;
     }
+    let undo = |revision: &str| {
+        remember.then(|| crate::state::agent_lifecycle::PersonalityUndo {
+            content: snapshot.view.content.clone(),
+            revision: revision.to_owned(),
+        })
+    };
     if let Some(raw) = snapshot.raw.as_ref() {
+        let update_record = remember || guard.agent_lifecycle.personality_undo.contains_key(&id);
+        if update_record
+            && guard
+                .control_plane_persist_request()
+                .store_config()
+                .is_none()
+        {
+            return Err(ApiError::service_unavailable(
+                "Undo requires durable control-plane storage",
+            ));
+        }
         let held = snapshot.held.take().ok_or_else(unavailable)?;
         let relative = snapshot.candidate.as_ref().ok_or_else(unavailable)?;
         let relative = relative.clone();
         let raw = raw.clone();
         let replacement = input.content.as_bytes().to_vec();
         drop(guard);
-        let daemon = state.daemon.clone();
+        let daemon = state.clone();
         let expected_config = snapshot.config.clone();
         let expected_scope = snapshot.scope.clone();
         let expected_id = id.clone();
@@ -528,7 +553,7 @@ async fn save_locked(
             held.compare_replace_instruction_file(&relative, &raw, &replacement, || {
                 let guard = daemon.blocking_read();
                 if !current(&guard, &expected_id, &expected_config, expected_scope.as_ref()) {
-                    return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "Personality source changed; reload before saving"));
+                    return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "Personality source changed. Read it again before saving"));
                 }
                 guard.ensure_profile_owned()?;
                 Ok(guard)
@@ -545,20 +570,38 @@ async fn save_locked(
                 ApiError::service_unavailable(format!("Personality file could not be saved: {error}"))
             }
         })?;
-        return make_view(
+        let view = make_view(
             &id,
             &snapshot.config,
             snapshot.scope.as_ref(),
             snapshot.candidate.as_deref(),
             Some(input.content.as_bytes()),
             snapshot.canonical_root.as_deref(),
-        );
+        )?;
+        if update_record {
+            let mut guard = state.write().await;
+            chat::replace_undo(&mut guard, &id, undo(&view.revision));
+            guard.control_plane_persist_request().save().await.map_err(|_| ApiError::service_unavailable(
+                "The personality file changed but Undo storage could not be confirmed. Read again before retrying."
+            ))?;
+        }
+        return Ok(view);
     }
     let config = with_personality(snapshot.config.clone(), input.content);
-    guard.restore_agent_config(&id, config.clone());
+    let view = make_view(
+        &id,
+        &config,
+        snapshot.scope.as_ref(),
+        snapshot.candidate.as_deref(),
+        None,
+        snapshot.canonical_root.as_deref(),
+    )?;
+    let previous = chat::replace_undo(&mut guard, &id, undo(&view.revision));
+    guard.restore_agent_config(&id, config);
     let persist = guard.control_plane_persist_request();
     let store = persist.store_config();
     if store.is_none() {
+        chat::replace_undo(&mut guard, &id, previous);
         guard.restore_agent_config(&id, snapshot.config);
         return Err(ApiError::service_unavailable("Personality requires durable control-plane storage; configure the profile store before saving"));
     }
@@ -569,33 +612,29 @@ async fn save_locked(
                     .await
                     .ok()
                     .flatten()
-                    .and_then(|snapshot| {
+                    .and_then(|mut snapshot| {
+                        let undo = snapshot.agent_lifecycle.personality_undo.remove(&id);
                         snapshot
                             .agents
                             .into_iter()
                             .find(|agent| agent.state.id == id)
-                            .map(|agent| agent.state.config)
+                            .map(|agent| (agent.state.config, undo))
                     }),
                 None => None,
             };
-            if let Some(observed) = observed {
+            if let Some((observed, undo)) = observed {
+                chat::replace_undo(&mut guard, &id, undo);
                 guard.restore_agent_config(&id, observed);
             } else if let Some(owner) = guard.profile_owner() {
                 owner.mark_lost();
             }
             return Err(ApiError::service_unavailable("Personality save acknowledgement is uncertain; reload to inspect the stored document. Restart the daemon if profile ownership is unavailable."));
         }
+        chat::replace_undo(&mut guard, &id, previous);
         guard.restore_agent_config(&id, snapshot.config);
         return Err(ApiError::service_unavailable(error.to_string()));
     }
-    make_view(
-        &id,
-        &config,
-        snapshot.scope.as_ref(),
-        snapshot.candidate.as_deref(),
-        None,
-        snapshot.canonical_root.as_deref(),
-    )
+    Ok(view)
 }
 fn answer(result: Result<PersonalityView, ApiError>) -> Response {
     no_store(match result {

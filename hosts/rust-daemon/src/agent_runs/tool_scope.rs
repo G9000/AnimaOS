@@ -184,6 +184,7 @@ pub(crate) fn select(
                 | "export_chat"
                 | "change_look"
                 | "set_agent_talk"
+                | "change_personality"
                 | "manage_mcp"
                 | crate::tools::account_action::NAME
                 | "manage_skill_runtime"
@@ -206,6 +207,7 @@ pub(crate) fn select(
             "export_chat",
             "change_look",
             "set_agent_talk",
+            "change_personality",
             "show_result",
             "list_results",
         ] {

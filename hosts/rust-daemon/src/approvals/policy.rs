@@ -63,6 +63,7 @@ const WRITE_TOOLS: &[&str] = &[
     "manage_chat_goal",
     "change_look",
     "set_agent_talk",
+    "change_personality",
     "compact_chat",
     "show_result",
     "write_file",
@@ -841,6 +842,22 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn personality_changes_follow_owner_write_policy_without_a_default_prompt() {
+        let edit = call("change_personality", &[("action", "change")]);
+        let default = ApprovalPolicy::default();
+        assert_eq!(evaluate(&default, &[], &[], &edit), Verdict::Allow);
+        assert_eq!(
+            evaluate(
+                &default.with(RiskClass::Write, PolicyAction::Deny),
+                &[],
+                &[],
+                &edit
+            ),
+            Verdict::Deny
+        );
     }
 
     #[test]

@@ -834,6 +834,7 @@ mod tests {
                 "export_chat",
                 "change_look",
                 "set_agent_talk",
+                "change_personality",
                 "show_result",
                 "list_results",
             ]

@@ -644,6 +644,11 @@ fn registry_defines_every_registered_tool_schema() {
         ("execute_code", &["code"][..], &["reset"][..]),
         ("list_workspace_agents", &[][..], &[][..]),
         ("delegate_to_agent", &["agent_id", "task"][..], &[][..]),
+        (
+            "change_personality",
+            &["action"][..],
+            &["revision", "old_text", "new_text"][..],
+        ),
         ("set_agent_talk", &["agent", "enabled"][..], &[][..]),
         ("dissolve_helpers", &[][..], &[][..]),
         (

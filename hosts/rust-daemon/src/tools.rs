@@ -36,6 +36,7 @@ mod mcp_tests;
 mod memory;
 mod memory_publications;
 mod output_safety;
+mod personality;
 pub(crate) mod process;
 pub(crate) mod skill_runtime;
 pub(crate) mod skill_setup;
@@ -1481,6 +1482,7 @@ impl ToolRegistry {
         clarify::register(&mut registry);
         chat_controls::register(&mut registry);
         agent_team::register(&mut registry);
+        personality::register(&mut registry);
         chat_results::register(&mut registry);
         desktop::register(&mut registry);
         images::register(&mut registry);

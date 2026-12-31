@@ -4672,6 +4672,7 @@ impl DaemonState {
     }
 
     pub(crate) fn remove_agent(&mut self, agent_id: &str) {
+        self.agent_lifecycle.personality_undo.remove(agent_id);
         crate::tools::process::revoke_all(&self.process_manager, agent_id);
         self.handoff_grants.remove(agent_id);
         self.browser_permission_epochs.remove(agent_id);

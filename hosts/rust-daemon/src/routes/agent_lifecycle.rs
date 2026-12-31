@@ -428,6 +428,7 @@ async fn finish_reset(
     );
     fresh.main_chat = true;
     guard.sessions.insert(fresh);
+    let undo = guard.agent_lifecycle.personality_undo.remove(id);
     record.stage = ResetStage::Complete;
     guard
         .agent_lifecycle
@@ -435,6 +436,12 @@ async fn finish_reset(
         .insert(id.into(), record.clone());
     if let Err(error) = guard.control_plane_persist_request().save().await {
         if !crate::control_plane_store::is_durability_uncertain(&error) {
+            if let Some(undo) = undo {
+                guard
+                    .agent_lifecycle
+                    .personality_undo
+                    .insert(id.into(), undo);
+            }
             guard.restore_agent_config(id, original);
             guard.sessions.remove(id, &record.main_session_id);
             for chat in prior {

@@ -8,14 +8,22 @@ use std::collections::{BTreeMap, BTreeSet};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AgentLifecycle {
     #[serde(default)]
+    pub(crate) personality_undo: BTreeMap<String, PersonalityUndo>,
+    #[serde(default)]
     pub(crate) archived: BTreeSet<String>,
     #[serde(default)]
     pub(crate) resets: BTreeMap<String, ResetRecord>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct PersonalityUndo {
+    pub(crate) content: String,
+    pub(crate) revision: String,
+}
+
 impl AgentLifecycle {
     pub(crate) fn is_empty(&self) -> bool {
-        self.archived.is_empty() && self.resets.is_empty()
+        self.personality_undo.is_empty() && self.archived.is_empty() && self.resets.is_empty()
     }
 }
 

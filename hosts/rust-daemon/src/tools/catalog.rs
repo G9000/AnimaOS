@@ -201,6 +201,7 @@ impl RunToolCatalog {
                             | "export_chat"
                             | "change_look"
                             | "set_agent_talk"
+                            | "change_personality"
                             | "manage_mcp"
                             | super::account_action::NAME
                             | "manage_skill_runtime"
@@ -833,6 +834,7 @@ impl RunToolCatalog {
             "export_chat",
             "change_look",
             "set_agent_talk",
+            "change_personality",
             "manage_mcp",
             super::account_action::NAME,
         ] {

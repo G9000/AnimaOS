@@ -173,7 +173,13 @@ the same starting guidance. You can ask for a formal tone or fewer questions
 in chat. The personality editor lets you change the style without replacing
 the rest of the document.
 
-For a lasting change, use the personality editor or your own `SOUL.md`.
+For a lasting change, ask in a direct owner chat, for example "Be more
+sarcastic from now on." It takes effect on the next turn. Say "undo that"
+to restore the previous text, even after a restart. Undo stops working if
+you edit the personality elsewhere. Requests for one reply or one chat stay
+in that conversation. Use Settings to edit a shared SOUL.md or M.O.T.H.E.R
+to change a personality supplied by a companion binding.
+
 An accepted workspace or agent-profile SOUL replaces the complete configured
 personality, including these defaults. Without an accepted SOUL, a custom system
 personality replaces the built-in fallback. Existing saved personalities stay

@@ -123,6 +123,11 @@ describe('agent file preview client', () => {
         revision: 'r1',
       }),
     ).toEqual(personality);
+    expect(await client.agentFiles.undoPersonality('a/b')).toEqual(personality);
+    expect(calls[2]).toMatchObject({
+      url: '/api/agents/a%2Fb/personality/undo',
+      method: 'POST',
+    });
     expect(calls[0]).toMatchObject({
       url: '/api/agents/a%2Fb/personality',
       signal,
