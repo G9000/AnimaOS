@@ -13,7 +13,6 @@ import {
   type TranscriptActions,
 } from '../../lib/transcript';
 import type { ChatMessage } from '../../lib/types';
-import { pixelOrb } from '../PixelArt';
 import { ApprovalCard, ComposerApprovalId } from './ApprovalCard';
 import { ApprovalRecord } from './ApprovalRecord';
 import { DecidedApprovals, decidedForSteps } from '../../lib/decided-approvals';
@@ -26,8 +25,7 @@ import { LookChangeNotice } from './LookChangeNotice';
 import { CodingSessionCard } from '../coding/CodingSessionCard';
 import { ChevronIcon } from '../icons';
 import { formatTime } from '../ui-bits';
-import { HaloOrb } from '../halo/HaloOrb';
-import { orbPixel, useAgentOrbStyle } from '../../lib/orb-style-preferences';
+import { AgentCharacter } from '../character/AgentCharacter';
 import { useAppearancePreferences } from '../../lib/appearance-preferences';
 import { workStatus } from '../../lib/work-status';
 import { usePresenceSignals } from '../../lib/presence';
@@ -164,7 +162,6 @@ export function ToolBlock({
 }) {
   const [open, setOpen] = useState(false);
   const [{ showWork }] = useAppearancePreferences();
-  const orbStyle = useAgentOrbStyle(actions?.sessionAgentId ?? '');
   const count = steps.length;
   const total =
     elapsedMs ?? steps.reduce((sum, step) => sum + (step.durationMs ?? 0), 0);
@@ -218,6 +215,18 @@ export function ToolBlock({
       });
   const { waitingRunIds } = usePresenceSignals();
   const status = workStatus(steps, waitingRunIds);
+  const character = (
+    <span className="tool-block-live" aria-hidden>
+      <AgentCharacter
+        agentId={agentId ?? ''}
+        mood={
+          steps.some((step) => step.status === 'running')
+            ? 'working'
+            : 'thinking'
+        }
+      />
+    </span>
+  );
   return (
     <div
       className="tool-block"
@@ -227,7 +236,6 @@ export function ToolBlock({
       {head && (
         <div className="chat-agent-head">
           <span className="chat-agent-name">
-            {pixelOrb}
             {head.name}
           </span>
           {head.time && <span className="chat-time">{head.time}</span>}
@@ -246,13 +254,7 @@ export function ToolBlock({
       ))}
       {!showWork && active && !awaitingApproval && (
         <div className="tool-block-label tool-block-simple" aria-label={status}>
-          <span className="tool-block-live" aria-hidden>
-            <HaloOrb
-              accent={orbStyle.color}
-              energy={0.85}
-              pixel={orbPixel(orbStyle.grain)}
-            />
-          </span>
+          {character}
           <span className="tool-block-title">{status}</span>
         </div>
       )}
@@ -263,15 +265,7 @@ export function ToolBlock({
         <div className="tool-block-card" data-open={expanded || undefined}>
           {active ? (
             <div className="tool-block-label" aria-label={label}>
-              {!awaitingApproval && (
-                <span className="tool-block-live" aria-hidden>
-                  <HaloOrb
-                    accent={orbStyle.color}
-                    energy={0.85}
-                    pixel={orbPixel(orbStyle.grain)}
-                  />
-                </span>
-              )}
+              {!awaitingApproval && character}
               <span className="tool-block-title">{title}</span>
               <span className="tool-block-meta">{meta}</span>
             </div>

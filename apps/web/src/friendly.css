@@ -164,13 +164,6 @@
   background: var(--ph-field);
 }
 
-.agent-switch .agent-avatar {
-  flex: none;
-  border-radius: var(--ph-radius);
-  background: none;
-  box-shadow: none;
-}
-
 .agent-switch-text {
   display: grid;
   min-width: 0;
@@ -1091,10 +1084,10 @@
 .friendly-shell .composer-bar .composer-talk {
   padding-inline-start: 10px;
 
-  > svg {
-    width: 27px;
-    height: 27px;
-    color: var(--appearance-orb-accent);
+  > .halo-orb {
+    width: 32px;
+    height: 32px;
+    margin-inline-start: -3px;
   }
 
   &:disabled {
@@ -1468,13 +1461,6 @@
 
 .friendly-shell .chat-agent-name {
   color: var(--friendly-ink);
-}
-
-.friendly-shell .chat-agent-name svg {
-  display: inline-block;
-  margin-inline-end: 6px;
-  vertical-align: -4px;
-  color: var(--ph-link);
 }
 
 .friendly-shell .chat-time,

@@ -1,10 +1,15 @@
 import { useRef, useState } from 'react';
 import { daemon } from '../lib/daemon-api';
 import type { AgentDetail } from '../lib/types';
-import { AgentAvatar, refreshAgentAvatar } from './AgentAvatar';
+import { refreshAgentAvatar } from '../hooks/useAgentPicture';
+import {
+  readAgentOrbStyle,
+  saveAgentOrbStyle,
+} from '../lib/orb-style-preferences';
+import { AgentAvatar } from './AgentAvatar';
 import { SettingsLine } from './settings/SettingsKit';
 
-/** The agent's picture: choose one, or go back to its orb. */
+/** The agent's picture: choose one, or go back to its character. */
 export function AgentPicture({
   agent,
   disabled,
@@ -29,8 +34,15 @@ export function AgentPicture({
     }
     setBusy(true);
     try {
-      if (file) await daemon.setAgentAvatar(agent.id, file);
-      else await daemon.removeAgentAvatar(agent.id);
+      if (file) {
+        await daemon.setAgentAvatar(agent.id, file);
+        // A new picture shows at once, with its eyes in their usual place.
+        saveAgentOrbStyle(agent.id, {
+          ...readAgentOrbStyle(agent.id),
+          body: 'picture',
+          eyes: undefined,
+        });
+      } else await daemon.removeAgentAvatar(agent.id);
       refreshAgentAvatar(agent.id);
       setNotice(file ? 'Picture saved.' : 'Picture removed.');
     } catch (caught) {
@@ -55,7 +67,7 @@ export function AgentPicture({
       }
     >
       <span className="sk-actions">
-        <AgentAvatar id={agent.id} name={agent.name} size={28} />
+        <AgentAvatar id={agent.id} name={agent.name} size={36} />
         <button
           type="button"
           className="ui-button"

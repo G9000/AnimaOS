@@ -58,10 +58,9 @@ import {
 import { onOpenInbox } from '../lib/inbox-events';
 import { HeaderContextProvider, HeaderOptionsSlot } from '../lib/header-context';
 import { HeaderContextLine } from './HeaderContextLine';
-import {
-  accentHex,
-  useDocumentAppearance,
-} from '../lib/appearance-preferences';
+import { selectDefaultAgent } from '../lib/agent-access';
+import { useDocumentAppearance } from '../lib/appearance-preferences';
+import { giveCharacterBodies } from '../lib/orb-style-preferences';
 
 /** Other chats the agent menu shows before "See all". */
 const MAX_MENU_CHATS = 3;
@@ -474,7 +473,13 @@ export function WorkspaceShell({
   const projectShown = route.kind === 'project';
   // The message box stays under a Settings page, to ask for a change there.
   const docked = isSettingsPage(page) || page === 'settings';
-  const appearance = useDocumentAppearance();
+  useDocumentAppearance();
+  const firstAgentId = selectDefaultAgent(agents)?.id;
+  const agentIds = JSON.stringify(agents.map((agent) => agent.id));
+  useEffect(
+    () => giveCharacterBodies(firstAgentId, JSON.parse(agentIds)),
+    [firstAgentId, agentIds],
+  );
   const presenceSignals = usePresenceSignals();
   const presence = presenceMode({
     signals: presenceSignals,
@@ -731,8 +736,7 @@ export function WorkspaceShell({
                       })
                 }
                 busy={presence !== 'calm'}
-                presence={page === null ? presence : 'calm'}
-                appearanceAccent={accentHex(appearance)}
+                presence={presence}
                 locked={locked}
                 inMainChat={placeName === 'Main chat' && !sideThread}
                 onOpenMainChat={newChat}

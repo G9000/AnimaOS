@@ -51,7 +51,7 @@ describe('appearance page', () => {
     expect(screen.getByRole('radio', { name: /Default/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /Comfortable/ })).toBeChecked();
     expect(
-      screen.getByRole('switch', { name: 'Keep the orb still' }),
+      screen.getByRole('switch', { name: 'Keep characters still' }),
     ).not.toBeChecked();
   });
 
@@ -96,7 +96,7 @@ describe('appearance page', () => {
     await user.click(screen.getByRole('radio', { name: /Large/ }));
     await user.click(screen.getByRole('radio', { name: /Compact/ }));
     await user.click(
-      screen.getByRole('switch', { name: 'Keep the orb still' }),
+      screen.getByRole('switch', { name: 'Keep characters still' }),
     );
     await user.click(
       screen.getByRole('switch', {
@@ -143,7 +143,7 @@ describe('appearance page', () => {
     }
 
     for (const name of [
-      'Keep the orb still',
+      'Keep characters still',
       'Show Do, Plan and the model in the message box',
       'Show each step while an agent works',
     ]) {
@@ -196,7 +196,7 @@ describe('appearance page', () => {
       return { ref, action: 'setValue', args: [item!.value] };
     });
     const switches = [
-      'Keep the orb still',
+      'Keep characters still',
       'Show Do, Plan and the model in the message box',
       'Show each step while an agent works',
     ].map((ref) => {

@@ -14,7 +14,6 @@ import {
   type VoiceSettings,
 } from '../../lib/voice-settings';
 import { PhosphorIcon } from '../PhosphorIcon';
-import { pixelOrb } from '../PixelArt';
 import { VoiceMeter } from './VoiceMeter';
 
 export interface DictationControlProps {
@@ -460,7 +459,7 @@ function MicrophoneButton({
           (pushToTalk ? ' is-hold' : '')
         }
       >
-        {words && words !== 'Done' && pixelOrb}
+        {words && words !== 'Done' && <PhosphorIcon name={icon} />}
         {words ?? (compact ? <PhosphorIcon name={icon} /> : label)}
       </button>
       {panel && statusTarget ? createPortal(panel, statusTarget) : panel}

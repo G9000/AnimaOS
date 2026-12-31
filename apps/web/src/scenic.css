@@ -1,7 +1,7 @@
 /* Scenic shell: the conversation sits on a plain dark field; everything else
  * is a square, solid surface on top of it. Loaded after the studio sheets. */
 
-/* ── The field, and anima's orb where it appears (avatar, status line) ── */
+/* ── The field, and the agent's character where it appears ── */
 
 .scenic-shell .studio-main {
   background: var(--ph-canvas);
@@ -12,10 +12,25 @@
 }
 
 .halo-orb > svg,
+.halo-orb > img,
 .halo-orb canvas {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.agent-character canvas {
+  image-rendering: pixelated;
+}
+
+.agent-character[data-original] canvas {
+  image-rendering: auto;
+}
+
+/* A picture before it is a character, or where the browser cannot draw one. */
+.halo-orb > img {
+  object-fit: cover;
+  border-radius: 50%;
 }
 
 .halo-orb[data-fallback] {
@@ -160,9 +175,6 @@
 
 .agent-avatar {
   position: relative;
-  border-radius: var(--control-radius);
-  background: rgb(11 11 10 / 0.7);
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.18);
 }
 
 .agent-avatar > .halo-orb {
@@ -687,11 +699,9 @@
 .scenic-shell .tool-block-live {
   display: inline-flex;
   flex: none;
-  width: 18px;
-  height: 18px;
-  margin: -3px 0;
-  overflow: hidden;
-  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  margin: -6px 0;
 }
 
 .scenic-shell .tool-block-live > * {
@@ -699,7 +709,7 @@
   height: 100%;
 }
 
-/* Show work off: no card, just the orb and what it is doing. */
+/* Show work off: no card, just the character and what it is doing. */
 .scenic-shell .tool-block-simple {
   padding: 4px 0;
   color: var(--color-ink-3);
@@ -713,10 +723,6 @@
   min-height: 22px;
   font-size: 13px;
   color: var(--color-ink-3);
-}
-
-.chat-thinking-orb {
-  color: var(--ph-link);
 }
 
 .chat-thinking .typing-dot {
@@ -3590,7 +3596,7 @@ details.settings-item > :not(summary) {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  width: min(500px, 100%);
+  width: min(560px, 100%);
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
   padding: clamp(14px, 4vw, 24px);
@@ -3645,11 +3651,50 @@ details.settings-item > :not(summary) {
 .orb-style-preview {
   display: grid;
   place-items: center;
+  gap: 8px;
 }
 
 .orb-style-preview-orb {
-  width: clamp(74px, 16dvh, 116px);
+  width: clamp(96px, 22dvh, 176px);
   aspect-ratio: 1;
+}
+
+.orb-style-dialog .orb-style-aim {
+  padding: 0;
+  border-color: transparent;
+  cursor: crosshair;
+}
+
+.orb-style-dialog .orb-style-aim:hover {
+  background: none;
+}
+
+.orb-style-moods {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.orb-style-bodies {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.orb-style-dialog .orb-style-bodies button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 4px;
+  padding-inline: 2px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.orb-style-body {
+  width: 48px;
+  height: 48px;
 }
 
 .orb-style-fieldset {
@@ -3734,6 +3779,10 @@ details.settings-item > :not(summary) {
 }
 
 @media (max-width: 540px) {
+  .orb-style-bodies {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .orb-style-colors {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -3786,13 +3835,6 @@ details.settings-item > :not(summary) {
     );
     border-radius: var(--window-radius);
   }
-}
-
-.settings-window .agent-avatar {
-  border-radius: 50%;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
 }
 
 .settings-window .approvals-page {
