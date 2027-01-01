@@ -524,21 +524,6 @@ async fn memory_provider_additive_online_then_revoked_keeps_native_recall_and_ca
         calls_before,
         "revoked reads and publication preflight must not contact the provider"
     );
-    let records = memory
-        .read()
-        .await
-        .get_recent(anima_memory::RecentMemoryOptions {
-            agent_id: Some(f.agent.clone()),
-            ..Default::default()
-        });
-    assert!(
-        records
-            .iter()
-            .filter(|record| record.memory_type == MemoryType::TaskResult)
-            .count()
-            >= 2,
-        "both completed turns must retain native task-result capture"
-    );
     assert_eq!(
         memory.read().await.get(&selected.id).unwrap().content,
         selected.content

@@ -5,7 +5,6 @@ use anima_core::{
     content_retry_key, AgentCommunicationRoute, AgentConfig, AgentConfigUpdate, AgentSettings,
     AgentState, Content, DataValue, RunControl, TaskResult,
 };
-use anima_memory::{MemoryType, NewMemory};
 use chrono::{Datelike, TimeZone};
 use futures::future::{select, Either};
 use tokio::sync::{Mutex, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
@@ -13,7 +12,6 @@ use tracing::warn;
 
 use crate::app::SharedDaemonState;
 use crate::live::{committed_message_events, run_status_event, LiveEventBody, LiveRun, LiveRunEnd};
-use crate::memory_store::MemoryMutation;
 use crate::routes::{AgentRunEnvelope, AgentRuntimeSnapshotResponse, ApiError, TaskResultResponse};
 use crate::runs::{
     RunChangeSet, RunError, RunOutcome, RunRecord, RunSource, RunStart, RunStatus, COMMIT_FAILED,
@@ -2557,6 +2555,14 @@ impl AgentRunCoordinator {
         }
         runtime.set_host_guidance(instructions);
         guidance::computer_use(&mut runtime);
+        if standing_admission.local_owner
+            && delegated_parent.is_none()
+            && peer_sources.is_empty()
+            && self.state.read().await.learning_mode(&agent_id)
+                == crate::learning::LearningMode::Free
+        {
+            guidance::remember_as_you_go(&mut runtime);
+        }
         let navigation = self
             .browser
             .as_ref()
@@ -3029,16 +3035,12 @@ impl AgentRunCoordinator {
         let transaction = self.control_plane_transaction().await;
         let (
             reply,
-            agent_name,
             change_set,
             finished,
             capture_allowed,
             turn_change,
             previous_automation_events,
             previous_skills,
-            memory,
-            memory_embeddings,
-            memory_store,
             history_outbox,
             persist_request,
             orphaned_approvals,
@@ -3177,7 +3179,6 @@ impl AgentRunCoordinator {
             let helper_result_undo = result.data.as_ref().and_then(|reply| {
                 Self::stage_helper_result_in_main_chat(&mut guard, &run_id, &reply.text)
             });
-            let agent_name = guard.agents[&agent_id].state_ref().name.clone();
             let reply = R::capture(&guard, &agent_id, &result);
             let finished = guard.runs.get(&run_id).cloned();
             let previous_skills = guard.skills.clone();
@@ -3222,16 +3223,12 @@ impl AgentRunCoordinator {
             }
             (
                 reply,
-                agent_name,
                 change_set,
                 finished,
                 capture_allowed,
                 turn_change,
                 previous_automation_events,
                 previous_skills,
-                guard.memory_handle(),
-                guard.memory_embeddings_handle(),
-                guard.memory_store_config(),
                 guard.history.clone(),
                 guard.control_plane_persist_request(),
                 orphaned_approvals,
@@ -3365,24 +3362,11 @@ impl AgentRunCoordinator {
         // event-driven admission seam. It never waits for model capacity.
         self.pump_helper_completions(&run_id).await;
 
-        // A silent check-in stores no task-result memory; otherwise silent
-        // check-ins crowd real memories out of the recent-memory context (spec §9.2).
         let silent_checkin = checkin_input
             && result
                 .data
                 .as_ref()
                 .is_some_and(|reply| crate::schedules::is_silent_checkin_reply(&reply.text));
-        if !silent_checkin && capture_allowed {
-            persist_task_result_memory(
-                &result,
-                &agent_id,
-                &agent_name,
-                memory,
-                memory_embeddings,
-                memory_store,
-            )
-            .await;
-        }
 
         // The same owner turns that count toward a conversation review also go
         // to the external memory provider, in the background (a no-op for none).
@@ -3740,64 +3724,6 @@ impl Drop for InFlightRunGuard {
     }
 }
 
-async fn persist_task_result_memory(
-    result: &TaskResult<Content>,
-    runtime_id: &str,
-    runtime_name: &str,
-    memory: crate::state::SharedMemoryStore,
-    memory_embeddings: crate::memory_embeddings::SharedMemoryEmbeddings,
-    memory_store: Option<crate::memory_store::MemoryStoreConfig>,
-) {
-    let Some(content) = result.data.as_ref() else {
-        return;
-    };
-    if result.status != anima_core::TaskStatus::Success || content.text.trim().is_empty() {
-        return;
-    }
-
-    let persist_result: Result<_, String> = {
-        let mut memory_guard = memory.write().await;
-        let mut memory_guard = MemoryMutation::new(&mut memory_guard);
-        match memory_guard.add(NewMemory {
-            agent_id: runtime_id.to_string(),
-            agent_name: runtime_name.to_string(),
-            memory_type: MemoryType::TaskResult,
-            content: content.text.clone(),
-            importance: 0.25,
-            tags: Some(vec!["runtime".into(), "task-result".into()]),
-            scope: None,
-            room_id: None,
-            world_id: None,
-            session_id: None,
-        }) {
-            Ok(memory) => match memory_guard.persist(memory_store.as_ref()).await {
-                Ok(()) => Ok(memory),
-                Err(error) => Err(format!("failed to persist memory: {error}")),
-            },
-            Err(error) => Err(error.message().to_string()),
-        }
-    };
-    match persist_result {
-        Ok(memory) => {
-            if let Err(error) = memory_embeddings.write().await.upsert_memory(&memory) {
-                warn!(
-                    agent_id = %runtime_id,
-                    memory_id = %memory.id,
-                    error = %error,
-                    "failed to index runtime task result memory embedding"
-                );
-            }
-        }
-        Err(error) => {
-            warn!(
-                agent_id = %runtime_id,
-                error = %error,
-                "failed to persist runtime task result memory"
-            );
-        }
-    }
-}
-
 #[cfg(test)]
 mod action_receipt_tests;
 #[cfg(test)]
@@ -3846,6 +3772,8 @@ mod provider_task_tests;
 mod queue_tests;
 #[cfg(test)]
 mod readiness_tests;
+#[cfg(test)]
+mod remember_tests;
 #[cfg(test)]
 mod skill_tests;
 #[cfg(test)]

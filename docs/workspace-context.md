@@ -1,6 +1,6 @@
 # Native memory with an independent shared garden
 
-AnimaOS can use M.O.T.H.E.R as an additive memory provider for one selected agent. AnimaOS keeps native memory tools, recall, task-result capture and learning. M.O.T.H.E.R holds shared context contributed by permitted harnesses. Choosing where personality comes from is independent of choosing additive memory.
+AnimaOS can use M.O.T.H.E.R as an additive memory provider for one selected agent. AnimaOS keeps native memory tools, recall and learning. M.O.T.H.E.R holds shared context contributed by permitted harnesses. Choosing where personality comes from is independent of choosing additive memory.
 
 ## Additive mode and explicit conversion
 
@@ -14,7 +14,7 @@ The conversation model owns query interpretation and reformulation, including mi
 
 Provider results include `source: "mother"`, distinct locators, complete current record data and coverage. Mother locators are not native IDs for editing, deletion, consolidation or sharing. The model compares evidence with the original question and can refine, translate or change modes through another ordinary tool call. Literal mode matches one contiguous substring. Search metadata preserves actual mode/fallback, index coverage and server omissions; local coverage reports bounded candidate/record exclusions and graph status. Empty or bounded retrieval does not establish absence. Provider errors never silently substitute native results; native recall remains independently available.
 
-No English stop-word, personal-intent, species, capitalization or citation-acronym classifier chooses queries. Native `task_result` and reflection memories remain attributed local history; old failed-recall claims do not establish current garden contents. The model uses inventory/connection state without requesting unrelated personal facts when only checking availability. The same bootstrap behavior applies in every language.
+No English stop-word, personal-intent, species, capitalization or citation-acronym classifier chooses queries. Native reflection memories remain attributed local history; old failed-recall claims do not establish current garden contents. The model uses inventory/connection state without requesting unrelated personal facts when only checking availability. The same bootstrap behavior applies in every language.
 
 Optional exact-name constraints are model-authored, normalized with Unicode NFKC/lowercase and rechecked on complete current content. Alphanumeric boundaries distinguish names such as `AsterOS` and `AsterOS2`; CJK/Kana/Hangul names can match within continuous text. These are literal entity constraints, not translations or proof of identity. Semantic/paraphrase results need not share query words, and learned/provider order is preserved. Inspect actual model coverage: Unicode handling alone is not multilingual semantics. Native recall uses its existing configured multilingual embeddings; Mother independently reports its own model and any literal fallback.
 
@@ -174,7 +174,7 @@ Before a reply, AnimaOS checks the current connection, workspace, generation, gr
 
 If the source is offline, revoked, incompatible or mismatched, the conversation continues in the **same chat** with the saved local personality and a memory-unavailable notice. Previously loaded messages remain in chat history. The failed connection's tools cannot be used to bypass the unavailable binding. On a later turn, a successful read can restore companion mode without replaying any memory writes.
 
-Companion mode keeps durable memory in M.O.T.H.E.R, including during fallback: AnimaOS does not silently capture a second local copy, automatically persist task-result memories, or mirror turns to another memory provider. Ordinary conversation history is still saved by AnimaOS. Memory proposals require the usual M.O.T.H.E.R owner review; offline or uncertain writes must never be reported as saved.
+Companion mode keeps durable memory in M.O.T.H.E.R, including during fallback: AnimaOS does not silently capture a second local copy or mirror turns to another memory provider. Ordinary conversation history is still saved by AnimaOS. Memory proposals require the usual M.O.T.H.E.R owner review; offline or uncertain writes must never be reported as saved.
 
 Closing M.O.T.H.E.R's dashboard does not necessarily stop its MCP service. Availability depends on the actual configured connection. Access changes cannot erase context already received in an existing conversation.
 

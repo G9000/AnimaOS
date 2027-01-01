@@ -47,14 +47,17 @@ fn visible_memory(memory: &Memory) -> bool {
             .is_some_and(|tags| tags.iter().any(|tag| has_hidden_text(tag)))
 }
 
-fn durable_memory(memory: &Memory) -> bool {
-    // Automatic reply copies, including legacy ones, are the assistant's
-    // previous answers. Explicitly saved task results remain searchable.
-    let reply = memory.memory_type == MemoryType::TaskResult
+/// A copy of the assistant's own reply, which runs used to save by themselves.
+/// Explicitly saved task results carry other tags and stay.
+pub(crate) fn is_reply_copy(memory: &Memory) -> bool {
+    memory.memory_type == MemoryType::TaskResult
         && memory.tags.as_ref().is_some_and(|tags| {
             tags.iter().any(|tag| tag == "runtime") && tags.iter().any(|tag| tag == "task-result")
-        });
-    !reply && visible_memory(memory)
+        })
+}
+
+fn durable_memory(memory: &Memory) -> bool {
+    !is_reply_copy(memory) && visible_memory(memory)
 }
 
 pub(super) fn execute_memory_search(

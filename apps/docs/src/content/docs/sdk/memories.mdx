@@ -57,7 +57,7 @@ const memory = await client.memories.create({
 | `room` | Visible to agents in the specified room |
 
 <Aside type="note">
-  Memories also come from the agent's own tools (`memory_add`, `core_memory`), from conversation and task reviews, and from these routes. There is no per-reply memory evaluator.
+  Memories also come from the agent's own tools (`memory_add`, `core_memory`), from conversation and task reviews, and from these routes. Replies stay in the chat history and are not copied into memory.
 </Aside>
 
 ## Search Memories

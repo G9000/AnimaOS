@@ -221,6 +221,14 @@ The first check contrasts ordinary positive cosine matches with chat evidence, i
 
 For a less biased estimate, a separate writer who had not seen the code wrote 128 questions in several languages, half of them unanswerable. The right note reaches the model for 60 of the 64 answerable ones, up from 50 with the earlier rules. The set has been replayed a few times during this work, so treat it as lightly used rather than unseen.
 
+Two opt-in checks ask a real model, through the ChatGPT sign-in, whether the agent keeps what the owner mentions in passing. They use invented messages in English and Spanish, three with a lasting fact and three with nothing to keep. `ANIMA_LIVE_MODEL` picks the model.
+
+```powershell
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test -p anima-daemon --lib remember_tests::live_ -- --ignored --nocapture
+```
+
+On 2027-01-01 `gpt-6.2-sol` kept all three facts in three chat runs and two review runs. `gpt-6-luna` missed one, two and one in its three runs, and the review after ten messages is there to catch those. Neither model kept anything from the other three messages. Six messages show that the path works, not how often it does in daily use.
+
 Offering a note for every question is only safe if the model ignores the ones that do not fit. A small model that saw only the offered notes and the prompt text, from a slightly earlier ranking, answered 57 of 64 correctly and gave no answer to all 64 unanswerable questions. That is 121 of 128 right, against 75 when rules decided whether to return anything. This was a one-off check with a single model, not a gate.
 
 On the 1,531 dialogue questions above, recall with E5 returns some supporting evidence for 922 and all of it for 755, up from 905 and 737.

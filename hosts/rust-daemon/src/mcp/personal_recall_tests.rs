@@ -226,7 +226,7 @@ async fn multilingual_recall_bootstrap_keeps_only_explicit_pins_and_native_guida
     assert!(context.identity.is_none() && !context.withheld_tools.contains("memory_search"));
     assert!(
         context.reference.contains("ADDITIVE memory provider")
-            && context.reference.contains("task_result")
+            && context.reference.contains("Native reflection records")
     );
     assert!(context.reference.contains("source mother"));
     f.manager.shutdown().await;

@@ -641,7 +641,7 @@ async fn run_agent_reuses_async_runtime_state_across_provider_and_tool_paths() {
         .lines()
         .any(|line| line == "\"provider context memory\""));
     assert!(tool_run.contains("provider context memory"));
-    assert!(recent_response.contains("\"type\":\"task_result\""));
+    assert!(!recent_response.contains("\"type\":\"task_result\""));
     assert!(!recent_response.contains("\"type\":\"reflection\""));
 }
 
@@ -708,7 +708,7 @@ async fn run_agent_rejects_missing_text() {
 }
 
 #[tokio::test]
-async fn run_agent_persists_task_result_memory() {
+async fn run_agent_keeps_its_reply_out_of_memory() {
     let app = test_app();
     let (_, create_response) = create_agent(&app, r#"{"name":"operator","model":"gpt-5.4"}"#).await;
     let agent_id = extract_json_string_field(&create_response, "id");
@@ -723,8 +723,10 @@ async fn run_agent_persists_task_result_memory() {
 
     assert_eq!(run_status, StatusCode::OK);
     assert_eq!(recent_status, StatusCode::OK);
-    assert!(recent_response.contains("\"type\":\"task_result\""));
-    assert!(recent_response.contains("\"content\":\"operator handled task: Produce final answer\""));
+    assert_eq!(
+        response_json(&recent_response)["memories"],
+        serde_json::json!([])
+    );
 }
 
 #[tokio::test]

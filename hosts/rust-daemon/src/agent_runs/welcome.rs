@@ -65,8 +65,10 @@ pub(super) fn introduce(
     if turns >= INTRODUCTION_TURNS {
         return None;
     }
-    // Shown only when the model really has the tool in that request.
-    runtime.add_tool_guidance(&["core_memory"], REMEMBER.into());
+    // Why: in Free mode every owner turn already carries the fuller instruction.
+    if state.learning_mode(runtime.id()) != crate::learning::LearningMode::Free {
+        runtime.add_tool_guidance(&["core_memory"], REMEMBER.into());
+    }
     Some(INTRODUCTION)
 }
 
