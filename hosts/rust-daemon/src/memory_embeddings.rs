@@ -9,7 +9,7 @@ use anima_memory::{
     InMemoryVectorIndex, Memory, MemoryManager, MemoryTextEmbedder, MemoryVectorError,
     MemoryVectorIndex, RecentMemoryOptions, TextAnalyzer, VectorMemoryHit,
 };
-use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
+use fastembed::{EmbeddingModel, InitOptionsUserDefined, TextEmbedding, TextInitOptions};
 use reqwest::blocking::Client as BlockingHttpClient;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::RwLock as AsyncRwLock;
 use tracing::{info, warn};
 
+mod compact;
 mod idle;
 mod project;
 use idle::IdleModel;
@@ -1220,7 +1221,37 @@ enum FastEmbedTextRole {
 }
 
 impl FastEmbedEmbeddingConfig {
+    /// Opens the default model from its shrunk copy, which needs far less
+    /// memory and finds the same notes. Every other model, and a default one
+    /// that cannot be shrunk, opens as it was downloaded.
     fn open(&self) -> io::Result<TextEmbedding> {
+        if self.model != EmbeddingModel::MultilingualE5Small {
+            return self.open_downloaded();
+        }
+        if self.downloaded_file().is_none() {
+            // Why: the first open is what downloads it.
+            let model = self.open_downloaded()?;
+            if self.downloaded_file().is_none() {
+                return Ok(model);
+            }
+        }
+        if let Some(file) = self.downloaded_file() {
+            // Why: the conversion drops the environment, and opening fails without it.
+            let options = InitOptionsUserDefined::from(self.options()?)
+                .with_environment(anima_model_adapters::onnx_environment()?);
+            match compact::open(&file, options) {
+                Ok(model) => return Ok(model),
+                Err(error) => warn!(%error, "using the full-size memory search model"),
+            }
+        }
+        self.open_downloaded()
+    }
+
+    fn open_downloaded(&self) -> io::Result<TextEmbedding> {
+        TextEmbedding::try_new(self.options()?).map_err(fastembed_error)
+    }
+
+    fn options(&self) -> io::Result<TextInitOptions> {
         let threads = std::thread::available_parallelism()
             .map_or(1, std::num::NonZero::get)
             .min(INFERENCE_THREADS);
@@ -1234,7 +1265,7 @@ impl FastEmbedEmbeddingConfig {
         if let Some(cache_dir) = &self.cache_dir {
             options = options.with_cache_dir(cache_dir.clone());
         }
-        TextEmbedding::try_new(options).map_err(fastembed_error)
+        Ok(options)
     }
 
     /// The model file in the download cache, found the way fastembed does.

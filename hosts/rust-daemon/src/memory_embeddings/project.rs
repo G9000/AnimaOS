@@ -75,25 +75,13 @@ impl LocalProjectEmbedder {
 pub(crate) fn offline_project_runtime(
     snapshot: &std::path::Path,
 ) -> std::io::Result<MemoryEmbeddingRuntime> {
-    use fastembed::{
-        InitOptionsUserDefined, Pooling, TextEmbedding, TokenizerFiles, UserDefinedEmbeddingModel,
-    };
-    let files = TokenizerFiles {
-        tokenizer_file: std::fs::read(snapshot.join("tokenizer.json"))?,
-        config_file: std::fs::read(snapshot.join("config.json"))?,
-        special_tokens_map_file: std::fs::read(snapshot.join("special_tokens_map.json"))?,
-        tokenizer_config_file: std::fs::read(snapshot.join("tokenizer_config.json"))?,
-    };
-    let model =
-        UserDefinedEmbeddingModel::new(std::fs::read(snapshot.join("onnx/model.onnx"))?, files)
-            .with_pooling(Pooling::Mean);
-    let model = TextEmbedding::try_new_from_user_defined(
-        model,
-        InitOptionsUserDefined::new()
-            .with_environment(anima_model_adapters::onnx_environment()?)
-            .with_max_length(512),
-    )
-    .map_err(super::fastembed_error)?;
+    // Why: shrunk as in a real run, but without writing beside the supplied files.
+    let original = std::fs::read(snapshot.join("onnx/model.onnx"))?;
+    let mut model = Vec::new();
+    super::compact::write(&original, &mut model)?;
+    let options = fastembed::InitOptionsUserDefined::new()
+        .with_environment(anima_model_adapters::onnx_environment()?);
+    let model = super::compact::open_bytes(model, snapshot, options)?;
     Ok(MemoryEmbeddingRuntime::from_provider(
         MemoryEmbeddingProvider::FastEmbed(FastEmbedMemoryEmbedder {
             project_session: uuid::Uuid::new_v4().to_string(),

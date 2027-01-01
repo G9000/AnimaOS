@@ -3,7 +3,7 @@
 ## 2027-01-01
 
 - Both documentation sites have a new look and home page. Add [How a turn works](../apps/contributor-docs/src/content/docs/architecture/rust-core/agent-loop.mdx) and [Crash safety](../apps/contributor-docs/src/content/docs/architecture/rust-core/crash-safety.mdx), which covers what is saved during a turn, what happens after a restart and what is still missing. Update the [tool step](../apps/contributor-docs/src/content/docs/architecture/rust-core/anima-core/agent-runtime.mdx#step-persistence) and [model request limits](../apps/contributor-docs/src/content/docs/architecture/rust-core/model-adapters.mdx#providermodeladapter).
-- Explain when the local memory search model [leaves memory and loads again](../hosts/rust-daemon/README.md#environment-variables).
+- Explain when the local memory search model [leaves memory and loads again](../hosts/rust-daemon/README.md#environment-variables), and the shrunk copy it opens.
 - Explain how a chat [keeps the tools it found](companion/runtime-capabilities.md#deferred-tool-discovery) for later messages, how [the system prompt is ordered](../apps/contributor-docs/src/content/docs/architecture/rust-core/anima-core/agent-runtime.mdx#system-prompt) and how [each provider reuses earlier text](../apps/contributor-docs/src/content/docs/architecture/rust-core/model-adapters.mdx#prompt-reuse). Record that Claude cost estimates leave out the charge for saving text for reuse.
 
 ## 2026-12-30
