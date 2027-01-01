@@ -60,7 +60,7 @@ bun run daemon
 
 # 3. Launch it
 cd my-agent
-bun run animaos launch "Write a blog post about AI" --no-tui
+bun run animaos launch "Write a blog post about AI"
 ```
 
 That's it. The `create` command sets up the local files, and the daemon-backed commands talk to the runnable host in `hosts/rust-daemon`.
@@ -98,12 +98,12 @@ Runtime ownership in the current repo:
 
 ### Commands Overview
 
-| Command | Needs Daemon | Description |
-|---------|-------------|-------------|
-| `create` | No | Create a new single-agent workspace (local files only) |
-| `launch` | Yes | Launch a task in an agency directory |
-| `run` | Yes | Run a one-off agent or swarm task |
-| `chat` | Yes | Start an interactive chat session |
+| Command  | Needs Daemon | Description                                            |
+| -------- | ------------ | ------------------------------------------------------ |
+| `create` | No           | Create a new single-agent workspace (local files only) |
+| `launch` | Yes          | Launch a task in an agency directory                   |
+| `run`    | Yes          | Run a one-off agent or swarm task                      |
+| `chat`   | Yes          | Start an interactive chat session                      |
 
 ### Creating an Agent Workspace
 
@@ -120,18 +120,18 @@ bun run animaos create agent my-agent \
 ```bash
 cd my-agency
 
-# Launch with TUI
+# One task
 bun run animaos launch "Write a blog post about AI"
 
-# Launch without TUI
-bun run animaos launch "Write a blog post about AI" --no-tui
+# Type tasks one by one
+bun run animaos launch
 ```
 
 ### Running One-off Tasks
 
 ```bash
 cd my-agency
-bun run animaos run "Summarize this document" --no-tui
+bun run animaos run "Summarize this document"
 ```
 
 ### Interactive Chat
@@ -268,7 +268,8 @@ const contentTeam = swarm({
     name: 'manager',
     provider: 'openai',
     model: 'gpt-4o',
-    system: 'Break complex tasks into subtasks and synthesize the final answer.',
+    system:
+      'Break complex tasks into subtasks and synthesize the final answer.',
     settings: modelSettings,
   }),
   workers: [
@@ -388,21 +389,21 @@ try {
 
 ### Supported Providers
 
-| Provider | Name | Environment Variables |
-|----------|------|----------------------|
-| OpenAI | `openai` | `OPENAI_API_KEY`, `OPENAI_BASE_URL` |
-| Anthropic | `anthropic` | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` |
-| Google Gemini | `google` / `gemini` | `GOOGLE_API_KEY`, `GOOGLE_BASE_URL` |
-| Ollama | `ollama` | `OLLAMA_API_KEY`, `OLLAMA_BASE_URL` |
-| Groq | `groq` | `GROQ_API_KEY`, `GROQ_BASE_URL` |
-| xAI | `xai` / `grok` | `XAI_API_KEY`, `XAI_BASE_URL` |
-| OpenRouter | `openrouter` | `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` |
-| Mistral | `mistral` | `MISTRAL_API_KEY`, `MISTRAL_BASE_URL` |
-| Together | `together` | `TOGETHER_API_KEY`, `TOGETHER_BASE_URL` |
-| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL` |
-| Fireworks | `fireworks` | `FIREWORKS_API_KEY`, `FIREWORKS_BASE_URL` |
-| Perplexity | `perplexity` | `PERPLEXITY_API_KEY`, `PERPLEXITY_BASE_URL` |
-| Moonshot Kimi | `moonshot` / `kimi` | `MOONSHOT_API_KEY`, `MOONSHOT_BASE_URL` |
+| Provider      | Name                | Environment Variables                       |
+| ------------- | ------------------- | ------------------------------------------- |
+| OpenAI        | `openai`            | `OPENAI_API_KEY`, `OPENAI_BASE_URL`         |
+| Anthropic     | `anthropic`         | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`   |
+| Google Gemini | `google` / `gemini` | `GOOGLE_API_KEY`, `GOOGLE_BASE_URL`         |
+| Ollama        | `ollama`            | `OLLAMA_API_KEY`, `OLLAMA_BASE_URL`         |
+| Groq          | `groq`              | `GROQ_API_KEY`, `GROQ_BASE_URL`             |
+| xAI           | `xai` / `grok`      | `XAI_API_KEY`, `XAI_BASE_URL`               |
+| OpenRouter    | `openrouter`        | `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` |
+| Mistral       | `mistral`           | `MISTRAL_API_KEY`, `MISTRAL_BASE_URL`       |
+| Together      | `together`          | `TOGETHER_API_KEY`, `TOGETHER_BASE_URL`     |
+| DeepSeek      | `deepseek`          | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`     |
+| Fireworks     | `fireworks`         | `FIREWORKS_API_KEY`, `FIREWORKS_BASE_URL`   |
+| Perplexity    | `perplexity`        | `PERPLEXITY_API_KEY`, `PERPLEXITY_BASE_URL` |
+| Moonshot Kimi | `moonshot` / `kimi` | `MOONSHOT_API_KEY`, `MOONSHOT_BASE_URL`     |
 
 ### Configuration Priority
 
@@ -462,7 +463,7 @@ async function main() {
       settings: {
         apiKey: process.env.OPENAI_API_KEY,
       },
-    })
+    }),
   );
 
   const run = await client.agents.run(researcher.state.id, {
@@ -525,7 +526,7 @@ async function createContentTeam() {
           settings: modelSettings,
         }),
       ],
-    })
+    }),
   );
 
   const stream = client.swarms.subscribe(contentSwarm.id);
@@ -583,7 +584,7 @@ async function conversationalAgent() {
       settings: {
         apiKey: process.env.OPENAI_API_KEY,
       },
-    })
+    }),
   );
 
   await client.agents.run(assistant.state.id, {

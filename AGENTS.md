@@ -12,14 +12,14 @@
 
 ## Where changes belong
 
-| Area | Responsibility |
-| --- | --- |
+| Area                        | Responsibility                                                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/core-rust/crates` | Reusable engine, memory, scheduling, swarm and embeddable harness. Keep `anima-core` independent of HTTP frameworks, databases and host runtimes. |
-| Other `packages/*` | Libraries, runtime ports and shared tooling. Keep `sdk`, `cli`, `tui` and `ui` thin. Execution stays in Rust. |
-| `hosts/rust-daemon` | Runnable API, persistence and connector lifecycle, including Telegram polling, pairing, delivery and recovery. |
-| `hosts/anima` | Installable supervisor, tray and updater. Only runnable backends belong under `hosts/*`. |
-| `apps/*` | Web console, end-to-end tests and Astro sites. |
-| `tools/workspace-dev` | Host selection, ports and process orchestration. `rust` is the only supported host. Keep host details out of clients. |
+| Other `packages/*`          | Libraries, runtime ports and shared tooling. Keep `sdk`, `cli` and `ui` thin. Execution stays in Rust.                                            |
+| `hosts/rust-daemon`         | Runnable API, persistence and connector lifecycle, including Telegram polling, pairing, delivery and recovery.                                    |
+| `hosts/anima`               | Installable supervisor, tray, updater and terminal check-up (`anima doctor`). Only runnable backends belong under `hosts/*`.                      |
+| `apps/*`                    | Web console, end-to-end tests and Astro sites.                                                                                                    |
+| `tools/workspace-dev`       | Host selection, ports and process orchestration. `rust` is the only supported host. Keep host details out of clients.                             |
 
 ### Design
 
@@ -55,13 +55,13 @@ A pre-commit hook and CI reject changes that break these. Do not bypass them wit
 
 Cover meaningful behavior and regression risks. Run focused checks while iterating, then the applicable checks below in the current tree. Investigate failures and report any remaining gaps. Claim completion only when the required checks pass.
 
-| Changed area | Checks |
-| --- | --- |
-| Rust core or host | `bun run rust:test` covers core, daemon and packaged supervisor. Use `bun run rust:lint` for formatting and lint checks. |
-| Launcher or host selection | `bun run --filter workspace-dev test` |
-| TypeScript package | Run the workspace's `test`, `build` and `typecheck` scripts. |
-| Astro docs | `bun run --filter @animaos/docs build` or `bun run --filter @animaos/contributor-docs build` for each affected site. |
-| Workspace-wide | `bun run build`, `bun run test`, `bun run typecheck` and `bun run lint` |
+| Changed area               | Checks                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Rust core or host          | `bun run rust:test` covers core, daemon and packaged supervisor. Use `bun run rust:lint` for formatting and lint checks. |
+| Launcher or host selection | `bun run --filter workspace-dev test`                                                                                    |
+| TypeScript package         | Run the workspace's `test`, `build` and `typecheck` scripts.                                                             |
+| Astro docs                 | `bun run --filter @animaos/docs build` or `bun run --filter @animaos/contributor-docs build` for each affected site.     |
+| Workspace-wide             | `bun run build`, `bun run test`, `bun run typecheck` and `bun run lint`                                                  |
 
 ### Build and test hygiene
 

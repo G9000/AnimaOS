@@ -1,9 +1,14 @@
-import { useId, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import type { Session } from '@animaos/sdk';
 import { useDaemonImage } from '../hooks/useDaemonImage';
 import { useMenuButton } from '../hooks/useMenuButton';
 import { companionAgents } from '../lib/active-agent';
-import { APPEARANCE_ACCENT_HEX } from '../lib/appearance-preferences';
 import { workspaceAvatarUrl } from '../lib/daemon-api';
 import type { PresenceMode } from '../lib/presence';
 import { sessionKey } from '../lib/session-groups';
@@ -11,8 +16,7 @@ import type { AgentDetail } from '../lib/types';
 import { AgentAvatar } from './AgentAvatar';
 import { AnimaWordmark } from './AnimaWordmark';
 import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
-import { HaloOrb } from './halo/HaloOrb';
-import { presenceLook } from './halo/presence-look';
+import type { CharacterMood } from './character/character-pose';
 
 function agentName(name: string) {
   return name.trim().toLowerCase() === 'anima' ? (
@@ -31,6 +35,35 @@ function agentNote(agent: AgentDetail, online: boolean): string | null {
   return null;
 }
 
+/** How long an agent looks pleased after it finishes. */
+const DONE_MS = 2_200;
+
+/** True for a moment after this agent finishes its work, never after a
+ *  failure or a change of agent. */
+function useJustFinished({ id, status }: AgentDetail): boolean {
+  const [seen, setSeen] = useState({ id, status });
+  const [finished, setFinished] = useState(false);
+  if (seen.id !== id || seen.status !== status) {
+    setSeen({ id, status });
+    setFinished(
+      seen.id === id && seen.status === 'Running' && status === 'Completed',
+    );
+  }
+  useEffect(() => {
+    if (!finished) return;
+    const timer = window.setTimeout(() => setFinished(false), DONE_MS);
+    return () => window.clearTimeout(timer);
+  }, [finished]);
+  return finished;
+}
+
+const PRESENCE_MOODS: Record<PresenceMode, CharacterMood> = {
+  calm: 'idle',
+  thinking: 'working',
+  speaking: 'speaking',
+  attention: 'needs',
+};
+
 function WorkspacePicture({ hasAvatar }: { hasAvatar: boolean }) {
   const { src } = useDaemonImage(hasAvatar ? workspaceAvatarUrl(0) : null);
   return src ? <img src={src} alt="" /> : null;
@@ -46,7 +79,6 @@ export function AgentSwitcher({
   status,
   busy,
   presence = 'calm',
-  appearanceAccent = APPEARANCE_ACCENT_HEX.pink,
   locked = false,
   inMainChat = false,
   onOpenMainChat,
@@ -71,10 +103,8 @@ export function AgentSwitcher({
   status: string;
   /** The agent is doing something. */
   busy: boolean;
-  /** What the agent is doing: its orb moves and glows to match. */
+  /** What the agent is doing: its character acts it out. */
   presence?: PresenceMode;
-  /** The accent in effect, as `#rrggbb`. */
-  appearanceAccent?: string;
   /** Settings hold their page while a change settles. */
   locked?: boolean;
   inMainChat?: boolean;
@@ -100,7 +130,12 @@ export function AgentSwitcher({
   const menu = useMenuButton(menuTriggerRef);
   const chatsId = useId();
   const agentsId = useId();
-  const look = presenceLook(presence, appearanceAccent);
+  const finished = useJustFinished(agent);
+  const mood = !online
+    ? 'asleep'
+    : finished && presence === 'calm'
+      ? 'done'
+      : PRESENCE_MOODS[presence];
   const unrestricted = agent.permissionMode === 'unrestricted';
   const pick = (action: () => void) => () => {
     menu.close();
@@ -145,8 +180,9 @@ export function AgentSwitcher({
         <AgentAvatar
           id={agent.id}
           name={agent.name}
-          size={32}
-          fallback={<HaloOrb accent={look.accent} energy={look.energy} />}
+          size={40}
+          mood={mood}
+          dozes
         />
         <span className="agent-switch-text">
           <span className="agent-switch-name" title={agent.name}>
@@ -250,8 +286,16 @@ export function AgentSwitcher({
                   <AgentAvatar
                     id={other.id}
                     name={other.name}
-                    size={24}
-                    fallback={<HaloOrb energy={0.4} />}
+                    size={32}
+                    mood={
+                      !online
+                        ? 'asleep'
+                        : active
+                          ? mood
+                          : other.status === 'Running'
+                            ? 'working'
+                            : 'idle'
+                    }
                   />
                   <span>{other.name}</span>
                   {note && <small>{note}</small>}

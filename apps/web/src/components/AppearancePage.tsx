@@ -63,7 +63,7 @@ const SWITCHES = [
     'Show each step while an agent works',
     'Steps, tools and timing',
   ],
-  ['reduceMotion', 'Keep the orb still', 'And fewer animations'],
+  ['reduceMotion', 'Keep characters still', 'And fewer animations'],
   [
     'advancedInput',
     'Show Do, Plan and the model in the message box',

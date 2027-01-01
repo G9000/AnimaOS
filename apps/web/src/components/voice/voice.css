@@ -41,11 +41,10 @@
   font-weight: 560;
 }
 
-.talk-state > svg {
+.talk-state > .halo-orb {
   flex: none;
-  width: 26px;
-  height: 26px;
-  color: var(--appearance-orb-accent);
+  width: 32px;
+  height: 32px;
 }
 
 .talk-state .voice-level {
@@ -53,10 +52,6 @@
   width: auto;
   height: 28px;
   max-width: 112px;
-}
-
-.talk-state[data-muted] > svg {
-  color: var(--color-ink-2);
 }
 
 .talk-panel .studio-tool-button {
@@ -258,7 +253,8 @@
 }
 
 .composer-transcription > *,
-:is(.composer-transcription, .studio-native-speech) :is(select, .studio-tool-button) {
+:is(.composer-transcription, .studio-native-speech)
+  :is(select, .studio-tool-button) {
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;

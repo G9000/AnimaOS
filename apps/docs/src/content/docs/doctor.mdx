@@ -1,0 +1,65 @@
+---
+title: Terminal check-up
+description: Check on Anima from a terminal with anima doctor, including its health, what it used, what it can use and what it is doing.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`anima doctor` is a small screen for checking on an installed Anima from a terminal. It shows how Anima is doing and can fix a few things in place. Conversations and settings stay in the web console.
+
+```bash
+anima doctor            # the screen
+anima doctor --plain    # the same answers as plain lines
+```
+
+It is part of the installed `anima` program and needs nothing else. It reads the Anima on this computer; a development daemon keeps its own data and is not shown.
+
+## The four pages
+
+| Page      | What it answers                                                                                      |
+| --------- | ---------------------------------------------------------------------------------------------------- |
+| Health    | Is everything well? Anima itself, its model, memory, saving, automations, connections and this month |
+| Usage     | How much was used today, in 7 days or in 30 days, by which model and for what                        |
+| Available | The models, connections, tools, skills and limits Anima has right now                                |
+| Activity  | What is running, what comes next and the latest lines of the log                                     |
+
+When something needs you, the Health page says so first. Open it to read what happened and what you can do.
+
+## Keys
+
+| Key                | What it does                                                |
+| ------------------ | ----------------------------------------------------------- |
+| `1` to `4`         | Go to a page. The left and right arrows work too            |
+| Up, Down and Enter | Choose a line and open it                                   |
+| `Esc`              | Go back                                                     |
+| `o`                | Open Anima in the browser                                   |
+| `t`                | Change the period on Usage, or test the models on Available |
+| `e`, `Space`       | Show only problems, or hold the log still, on Activity      |
+| `u`                | Turn an automation you just paused back on                  |
+| `q`                | Leave                                                       |
+
+You can also click. The screen needs at least 80 columns by 24 rows and shows more at 100 by 30.
+
+## What it can change
+
+- Start Anima when it is not running.
+- Pause an automation that keeps failing, and turn it back on with `u`.
+
+Everything else is read only. Opening or leaving the screen never starts, stops or changes Anima.
+
+<Aside type="note">
+  Testing a model sends one short request to that provider, which may charge for
+  it.
+</Aside>
+
+## Plain lines
+
+`anima doctor --plain` prints one line for each part of Anima and leaves. It is also what you get when the output goes to a file or another program. The exit code tells a script the result:
+
+| Exit code | Meaning              |
+| --------- | -------------------- |
+| `0`       | All is well          |
+| `1`       | Something needs you  |
+| `3`       | Anima is not running |
+
+Use `--still` to keep the picture from moving, and set `NO_COLOR` to turn colors off.

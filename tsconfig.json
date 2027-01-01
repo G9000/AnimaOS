@@ -16,9 +16,6 @@
       "path": "./apps/web"
     },
     {
-      "path": "./packages/tui"
-    },
-    {
       "path": "./tools/workspace-dev"
     },
     {

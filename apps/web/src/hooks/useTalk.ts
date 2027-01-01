@@ -117,6 +117,7 @@ export function useTalk(
   if (!available || !history || disabled) return;
   return {
     ...status,
+    agentId: history.agentId,
     open,
     meter: attachMeter,
     browser: settings.playbackEngine === 'browser',

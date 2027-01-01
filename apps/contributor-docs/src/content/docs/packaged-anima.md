@@ -38,6 +38,7 @@ Until `anima setup` has chosen a workspace, `anima`, `anima start` and `anima su
 | `anima`                                        | Start Anima if needed, then open the console                                 |
 | `anima setup`                                  | First-run questions; safe to re-run. `--yes` accepts the defaults            |
 | `anima status`                                 | Running / stopped, version, address, workspace, connectors, update available |
+| `anima doctor [--plain] [--still]`             | Check-up screen: health, usage, what is available and activity (below)       |
 | `anima start` / `stop` / `restart`             | Start or stop the server; the tray stays                                     |
 | `anima quit`                                   | Stop everything, including the tray                                          |
 | `anima autostart on` / `off`                   | Start at login, or not                                                       |
@@ -49,6 +50,17 @@ Until `anima setup` has chosen a workspace, `anima`, `anima start` and `anima su
 | `anima supervise [--background] [--no-tray]`   | Run the supervisor (what autostart launches)                                 |
 
 `stop`, `restart`, `quit` and portable `update` accept `--now` to skip waiting for running work. Windows setup always waits for work to finish.
+
+### `anima doctor`
+
+`anima doctor` (`hosts/anima/src/doctor/`) draws its screen with Ratatui and is a client like any other: it reads the daemon's HTTP routes with the packaged admin token and keeps no state. Its look follows `design/phosphor/terminal.html`.
+
+- `data.rs` turns the daemon's answers into what each page says. Every field is optional, so an older or newer daemon still gets a page.
+- `app.rs` holds what is open and chosen, and turns keys and clicks into questions for the daemon.
+- `screens.rs` draws the four pages, once for 100 by 30 and once for 80 by 24.
+- `server.rs` asks the questions. It writes only when the owner starts Anima, pauses or resumes an automation, or tests a model.
+
+`--plain`, or output that is not a terminal, prints lines instead. The exit code is `0` when all is well, `1` when something needs the owner and `3` when Anima is not running.
 
 ## On-Disk Layout and Config
 
