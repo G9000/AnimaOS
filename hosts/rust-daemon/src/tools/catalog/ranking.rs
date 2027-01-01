@@ -279,6 +279,14 @@ fn capability_words(name: &str) -> &'static str {
         "calendar_delete_event" => "cancel",
         "mail_list_messages" => "inbox unread messages",
         "mail_create_draft" => "compose",
+        "discord_read" => "server guild channel member role thread message",
+        "discord_change" => {
+            "server guild channel role thread message react poll event emoji pin moderate ban kick timeout webhook invite send photo file"
+        }
+        "telegram_read" => "chat group member file",
+        "telegram_change" => {
+            "chat group message send photo video voice sticker location poll button react pin edit delete command"
+        }
         "generate_image" => "illustrate draw paint sketch",
         "show_result" => "present visual result",
         _ => "",

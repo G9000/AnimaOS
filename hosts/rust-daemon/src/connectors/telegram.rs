@@ -12,6 +12,13 @@ use zeroize::Zeroizing;
 use super::credentials::TelegramBotToken;
 use super::{TelegramBotIdentity, TelegramChatKind, TelegramChatMetadata, TelegramSenderMetadata};
 
+mod api;
+mod content;
+pub(crate) use api::MAX_DOWNLOAD_BYTES;
+pub(crate) use content::{save_hint, TelegramFile, TelegramMessageDetails};
+
+type Map = serde_json::Map<String, serde_json::Value>;
+
 const TELEGRAM_API_BASE: &str = "https://api.telegram.org/";
 const DEFAULT_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const DEFAULT_LONG_POLL_SECONDS: u64 = 30;
@@ -34,6 +41,8 @@ pub(crate) const TELEGRAM_MESSAGE_CHARACTER_LIMIT: usize = 4096;
 struct TelegramClientConfig {
     connect_timeout: Duration,
     request_timeout: Duration,
+    /// Files take longer than ordinary calls.
+    transfer_timeout: Duration,
     long_poll_request_timeout: Duration,
     long_poll_seconds: u64,
     max_response_bytes: usize,
@@ -44,6 +53,7 @@ impl Default for TelegramClientConfig {
         Self {
             connect_timeout: Duration::from_secs(5),
             request_timeout: Duration::from_secs(15),
+            transfer_timeout: Duration::from_secs(120),
             long_poll_request_timeout: Duration::from_secs(40),
             long_poll_seconds: DEFAULT_LONG_POLL_SECONDS,
             max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
@@ -62,6 +72,7 @@ impl TelegramClientConfig {
         Self {
             connect_timeout: request_timeout,
             request_timeout,
+            transfer_timeout: request_timeout,
             long_poll_request_timeout: request_timeout,
             long_poll_seconds: 1,
             max_response_bytes,
@@ -158,7 +169,7 @@ impl TelegramClient {
                 &GetUpdatesRequest {
                     offset,
                     timeout: self.config.long_poll_seconds,
-                    allowed_updates: ["message"],
+                    allowed_updates: ["message", "callback_query"],
                 },
                 self.config.long_poll_request_timeout,
             )
@@ -183,6 +194,7 @@ impl TelegramClient {
             }
         }
         normalized.sort_by_key(|update| update.update_id);
+        let normalized = content::join_albums(normalized);
         let next_update_id = match maximum_update_id {
             Some(update_id) => update_id
                 .checked_add(1)
@@ -396,6 +408,7 @@ pub(crate) struct TelegramTextUpdate {
     pub(crate) text: String,
     pub(crate) sender: TelegramSenderMetadata,
     pub(crate) chat: TelegramChatMetadata,
+    pub(crate) details: TelegramMessageDetails,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -472,7 +485,7 @@ struct EmptyRequest {}
 struct GetUpdatesRequest<'a> {
     offset: i64,
     timeout: u64,
-    allowed_updates: [&'a str; 1],
+    allowed_updates: [&'a str; 2],
 }
 
 #[derive(Serialize)]
@@ -499,17 +512,28 @@ struct TelegramUpdate {
     update_id: i64,
     #[serde(default)]
     message: Option<TelegramMessage>,
+    #[serde(default)]
+    callback_query: Option<serde_json::Value>,
 }
 
 impl TelegramUpdate {
     fn into_text_update(self) -> Result<Option<TelegramTextUpdate>, TelegramTransportError> {
+        if let Some(callback) = self.callback_query {
+            return Ok(content::button_tap(self.update_id, callback));
+        }
         let Some(message) = self.message else {
             return Ok(None);
         };
-        let Some(text) = message.text else {
+        let Some((text, details)) = content::read(&message) else {
             return Ok(None);
         };
-        if message.message_id <= 0 || !is_bounded_nonempty(&text, MAX_TELEGRAM_INPUT_TEXT_SCALARS) {
+        // Why: service posts and anonymous senders carry nothing to answer.
+        if message.text.is_none() && message.sender.is_none() {
+            return Ok(None);
+        }
+        if message.message_id <= 0
+            || !is_bounded_optional(message.text.as_deref(), MAX_TELEGRAM_INPUT_TEXT_SCALARS)
+        {
             return Err(TelegramTransportError::InvalidResponse);
         }
         let sender = message
@@ -525,6 +549,7 @@ impl TelegramUpdate {
             text,
             sender,
             chat,
+            details,
         }))
     }
 }
@@ -537,6 +562,9 @@ struct TelegramMessage {
     chat: TelegramChat,
     #[serde(default)]
     text: Option<String>,
+    /// Everything else Telegram describes, read leniently by `content`.
+    #[serde(flatten)]
+    extra: Map,
 }
 
 #[derive(Deserialize)]
@@ -806,7 +834,105 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&request.body).unwrap();
         assert_eq!(json["offset"], 8);
         assert!(json["timeout"].as_u64().unwrap() > 0);
-        assert_eq!(json["allowed_updates"], serde_json::json!(["message"]));
+        assert_eq!(
+            json["allowed_updates"],
+            serde_json::json!(["message", "callback_query"])
+        );
+    }
+
+    #[tokio::test]
+    async fn photos_files_taps_and_other_kinds_reach_the_agent() {
+        let from = serde_json::json!({"id": 7, "first_name": "Ada"});
+        let chat = serde_json::json!({"id": 7, "type": "private", "first_name": "Ada"});
+        let message = |id: i64, extra: serde_json::Value| {
+            let mut message = serde_json::json!({"message_id": id, "from": from, "chat": chat});
+            let fields = message.as_object_mut().unwrap();
+            fields.extend(extra.as_object().unwrap().clone());
+            serde_json::json!({"update_id": id, "message": message})
+        };
+        let updates = serde_json::json!({"ok": true, "result": [
+            message(1, serde_json::json!({"caption": "look", "photo": [
+                {"file_id": "small", "file_size": 1}, {"file_id": "large", "file_size": 9}]})),
+            message(2, serde_json::json!({"document": {"file_id": "doc", "file_name": "a.pdf"}})),
+            message(3, serde_json::json!({"voice": {"file_id": "v1", "duration": 5}})),
+            message(4, serde_json::json!({"location": {"latitude": 1.5, "longitude": 2.5}})),
+            message(5, serde_json::json!({"text": "delete this", "reply_to_message": {
+                "message_id": 2, "text": "old \"news\""}})),
+            message(6, serde_json::json!({"media_group_id": "g", "photo": [{"file_id": "p1"}]})),
+            message(7, serde_json::json!({"media_group_id": "g", "photo": [{"file_id": "p2"}]})),
+            message(8, serde_json::json!({"new_chat_title": "Den"})),
+            {"update_id": 9, "callback_query": {"id": "cb", "from": from, "data": "yes",
+                "message": {"message_id": 5, "chat": chat}}},
+            {"update_id": 10, "callback_query": {"id": "cb", "from": from}},
+        ]});
+        let client = client_for_response(updates.to_string()).await;
+        let batch = client.get_updates(&token(), 0).await.unwrap();
+        assert_eq!(batch.next_update_id, 11);
+        let texts: Vec<_> = batch
+            .updates
+            .iter()
+            .map(|update| update.text.as_str())
+            .collect();
+        assert_eq!(texts[0], "look");
+        assert_eq!(texts[1], "");
+        assert!(texts[2].contains("voice message, 5 seconds") && texts[2].contains(r#""v1""#));
+        assert!(texts[3].contains(r#"{"latitude":1.5,"longitude":2.5}"#));
+        assert_eq!(
+            texts[4],
+            "delete this\n[Replying to Telegram message 2: \"old \\\"news\\\"\"]"
+        );
+        assert_eq!(texts[6], r#"[Button pressed: "yes" on Telegram message 5]"#);
+        assert_eq!(texts.len(), 7);
+        let files = |index: usize| -> Vec<_> {
+            let files = &batch.updates[index].details.files;
+            files
+                .iter()
+                .map(|file| (file.id.as_str(), file.name.as_str()))
+                .collect()
+        };
+        assert_eq!(files(0), [("large", "photo-1.jpg")]);
+        assert_eq!(files(1), [("doc", "a.pdf")]);
+        // Why: an album is one request.
+        assert_eq!(files(5), [("p1", "photo-6.jpg"), ("p2", "photo-7.jpg")]);
+        assert_eq!(batch.updates[6].details.callback_id.as_deref(), Some("cb"));
+        assert_eq!(batch.updates[0].details.message_id, Some(1));
+    }
+
+    #[tokio::test]
+    async fn any_method_can_be_called_and_files_are_downloaded_without_leaking_the_token() {
+        use crate::connectors::chat_apps::ApiBody;
+        let app = Router::new().fallback(any(|request: Request| async move {
+            let path = request.uri().path().to_owned();
+            let (status, body) = if path.ends_with("/sendPoll") {
+                (
+                    400,
+                    r#"{"ok":false,"description":"Bad Request: no options"}"#,
+                )
+            } else if path.ends_with("/getFile") {
+                (
+                    200,
+                    r#"{"ok":true,"result":{"file_id":"x","file_path":"photos/a.jpg"}}"#,
+                )
+            } else if path == format!("/file/bot{SENTINEL}/photos/a.jpg") {
+                (200, "picture")
+            } else {
+                (404, "{}")
+            };
+            Response::builder()
+                .status(status)
+                .body(Body::from(body))
+                .unwrap()
+        }));
+        let client = client_for(app).await;
+        let body = ApiBody::Json(serde_json::json!({"chat_id": 1}));
+        let reply = client.call(&token(), "sendPoll", &body).await.unwrap();
+        assert_eq!(reply.status, 400);
+        assert_eq!(reply.data["description"], "Bad Request: no options");
+        let (name, bytes) = client.download(&token(), "x").await.unwrap();
+        assert_eq!(
+            (name.as_str(), bytes.as_slice()),
+            ("a.jpg", b"picture".as_slice())
+        );
     }
 
     #[tokio::test]

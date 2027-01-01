@@ -34,14 +34,27 @@ fn quoted_name(value: &str) -> Option<String> {
 /// Called only for an admitted native receipt, after sender/channel checks.
 /// Raw receipt and accepted-run inputs stay unchanged for replay semantics.
 pub(super) fn attributed_text(inbound: &DiscordInboundRecord) -> String {
-    let mut prefix = format!("[Discord sender: user_id={}", inbound.sender.id);
-    for (key, value) in [
-        ("display_name", inbound.sender.display_name.as_deref()),
-        ("username", inbound.sender.username.as_deref()),
-    ] {
+    with_sender(
+        "Discord",
+        &inbound.sender.id,
+        inbound.sender.display_name.as_deref(),
+        inbound.sender.username.as_deref(),
+        &inbound.text,
+    )
+}
+
+pub(crate) fn with_sender(
+    app: &str,
+    id: &str,
+    display_name: Option<&str>,
+    username: Option<&str>,
+    text: &str,
+) -> String {
+    let mut prefix = format!("[{app} sender: user_id={id}");
+    for (key, value) in [("display_name", display_name), ("username", username)] {
         if let Some(name) = value.and_then(quoted_name) {
             prefix.push_str(&format!("; {key}={name}"));
         }
     }
-    format!("{prefix}]\n{}", inbound.text)
+    format!("{prefix}]\n{text}")
 }

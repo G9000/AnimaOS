@@ -169,23 +169,46 @@ impl ConnectorManager {
         let rollback_target = inbound.clone();
         let rollback_key = key.clone();
         let rollback_outbound_id = outbound_id.clone();
+        let metadata = BTreeMap::from([
+            ("source".into(), DataValue::String("telegram".into())),
+            (
+                "connectorId".into(),
+                DataValue::String(inbound.connector_id.clone()),
+            ),
+            (
+                "updateId".into(),
+                DataValue::Number(inbound.update_id as f64),
+            ),
+        ]);
+        let store = self.state.read().await.history.store();
+        let records = crate::agent_runs::attachments::resolve_run_attachments(
+            store.as_ref(),
+            &inbound.agent_id,
+            &crate::sessions::session_id_for_room(&inbound.room_id),
+            &inbound.attachment_ids,
+        )
+        .await;
+        let mut text = inbound.normalized_text.clone();
+        // Why: several people can write in a group, so each message says who did.
+        if inbound.chat.kind != crate::connectors::TelegramChatKind::Private {
+            text = crate::connectors::discord::sender::with_sender(
+                "Telegram",
+                &inbound.sender.id,
+                inbound.sender.display_name.as_deref(),
+                inbound.sender.username.as_deref(),
+                &text,
+            );
+        }
+        if records.is_err() {
+            text.push_str("\n[The attached files are no longer available. Ask for them again.]");
+        }
         let request = AgentRunRequest {
             agent_id: inbound.agent_id.clone(),
-            content: Content {
-                text: inbound.normalized_text.clone(),
-                metadata: Some(BTreeMap::from([
-                    ("source".into(), DataValue::String("telegram".into())),
-                    (
-                        "connectorId".into(),
-                        DataValue::String(inbound.connector_id.clone()),
-                    ),
-                    (
-                        "updateId".into(),
-                        DataValue::Number(inbound.update_id as f64),
-                    ),
-                ])),
-                attachments: None,
-            },
+            content: crate::agent_runs::attachments::attachment_content(
+                &text,
+                &records.unwrap_or_default(),
+                Some(metadata),
+            ),
             room: RunRoom::Stable(inbound.room_id.clone()),
             idempotency_key: Some(inbound.run_idempotency_key.clone()),
             source: RunSource::Telegram,

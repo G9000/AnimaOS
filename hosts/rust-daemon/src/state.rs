@@ -1284,6 +1284,8 @@ mod tests {
         TelegramInboundRecord {
             connector_id: "telegram-a".into(),
             update_id: 42,
+            message_id: None,
+            attachment_ids: vec![],
             agent_id: agent_id.into(),
             room_id: "room-1".into(),
             normalized_text: "hello daemon".into(),
@@ -1363,6 +1365,7 @@ mod tests {
             delivery_events: Vec::new(),
             verification: None,
             verification_for: None,
+            asked_by_guest: false,
             goal_check: None,
             done_at_ms: None,
         }
@@ -2026,6 +2029,7 @@ pub(crate) struct DaemonState {
     pub(crate) calendar_writes: HashMap<String, CalendarPendingWriteRecord>,
     calendar_manager: Option<crate::connectors::gcalendar::WeakCalendarManager>,
     pub(crate) mail_manager: Option<crate::connectors::mail::WeakMailManager>,
+    pub(crate) chat_apps: Option<crate::connectors::chat_apps::ChatApps>,
     pub(crate) drive_records: HashMap<String, crate::connectors::drive::DriveRecord>,
     pub(crate) microsoft_file_records:
         HashMap<String, crate::connectors::microsoft_files::model::MicrosoftFileRecord>,
@@ -2854,6 +2858,7 @@ impl DaemonState {
             calendar_connectors: HashMap::new(),
             calendar_writes: HashMap::new(),
             calendar_manager: None,
+            chat_apps: None,
             mail_manager: None,
             connected_search: Default::default(),
             connected_search_service: None,

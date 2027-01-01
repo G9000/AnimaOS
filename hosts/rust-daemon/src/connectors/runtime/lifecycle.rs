@@ -473,6 +473,8 @@ impl ConnectorManager {
         detached.publish(&*self.state.read().await);
         self.statuses.lock().await.remove(&connector_id);
         self.remove_delivery_authority(&connector_id);
+        drop(_mutation);
+        self.sync_agent_tools(&connector.agent_id).await;
         Ok(())
     }
 }

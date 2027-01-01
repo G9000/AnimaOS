@@ -58,6 +58,16 @@ const WORDS: Readonly<Record<string, RequestWords>> = {
     yes: 'Save draft',
     no: 'Don’t save',
   },
+  discord_change: {
+    question: 'Do this in Discord?',
+    yes: 'Do it',
+    no: 'Don’t do it',
+  },
+  telegram_change: {
+    question: 'Do this in Telegram?',
+    yes: 'Do it',
+    no: 'Don’t do it',
+  },
   mail_send_message: {
     question: 'Send this email?',
     yes: 'Send email',
@@ -188,6 +198,8 @@ export function coverage(tool: string, matcher: ApprovalMatcher): string {
   const value = revealHiddenCharacters(matcher.value);
   switch (matcher.kind) {
     case 'command_prefix':
+      if (tool === 'discord_change') return `Discord actions like “${value}”`;
+      if (tool === 'telegram_change') return `Telegram action “${value}”`;
       return `Commands starting with “${value}”`;
     case 'path_glob':
       return `Files matching “${value}”`;

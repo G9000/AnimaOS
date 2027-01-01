@@ -522,3 +522,23 @@ async fn fp04_lifecycle_allows_live_granted_non_direct_sources() {
         assert!(result.error.is_none(), "{name}: {:?}", result.error);
     }
 }
+
+#[tokio::test]
+async fn a_schedule_remembers_when_someone_the_owner_did_not_name_wrote_it() {
+    let fixture = Fixture::new().await;
+    for (source, guest) in [(RunSource::Email, true), (RunSource::Web, false)] {
+        let mut state = fixture.state.write().await;
+        state.runs.get_mut(&fixture.link.run_id).unwrap().source = source;
+        state.schedules.retain(|id, _| id == "mine");
+        drop(state);
+        for name in ["create_automation", "update_automation"] {
+            let result = fixture.invoke(name).await;
+            assert!(result.error.is_none(), "{name}: {:?}", result.error);
+        }
+        let state = fixture.state.read().await;
+        assert_eq!(state.schedules.len(), 2);
+        for schedule in state.schedules.values() {
+            assert_eq!(schedule.asked_by_guest, guest, "{source:?}");
+        }
+    }
+}

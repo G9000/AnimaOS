@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) mod account_tools;
 pub(crate) mod adapters;
+pub(crate) mod chat_apps;
 pub(crate) mod credentials;
 pub(crate) mod gcalendar;
 pub(crate) mod mail;
@@ -95,6 +96,10 @@ pub(crate) struct TelegramSenderMetadata {
 pub(crate) struct TelegramInboundRecord {
     pub(crate) connector_id: String,
     pub(crate) update_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) message_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) attachment_ids: Vec<String>,
     pub(crate) agent_id: String,
     pub(crate) room_id: String,
     pub(crate) normalized_text: String,

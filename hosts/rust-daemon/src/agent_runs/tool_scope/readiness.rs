@@ -131,6 +131,24 @@ fn native_setup(
         | "calendar_delete_event" => {
             calendar_setup(state, agent)
         }
+        "discord_read" | "discord_change" => Setup::connector(
+            "Connected Discord bot",
+            state
+                .discord_connectors
+                .values()
+                .any(|record| record.agent_id == agent && record.is_active()),
+            false,
+            "Connect a Discord bot for this agent, or turn it back on.",
+        ),
+        "telegram_read" | "telegram_change" => Setup::connector(
+            "Connected Telegram bot",
+            state
+                .connectors
+                .values()
+                .any(|record| record.agent_id == agent && record.is_active()),
+            false,
+            "Connect a Telegram bot for this agent.",
+        ),
         crate::tools::account_action::NAME => {
             let mail = mail_setup(state, agent);
             let calendar = calendar_setup(state, agent);

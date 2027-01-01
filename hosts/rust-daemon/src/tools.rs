@@ -8,6 +8,7 @@ pub(crate) mod calendar;
 pub(crate) mod catalog;
 #[cfg(test)]
 mod catalog_tests;
+mod chat_apps;
 mod chat_controls;
 mod chat_results;
 mod checkpoints;
@@ -92,6 +93,7 @@ pub(crate) fn requires_host_execution(name: &str) -> bool {
                 | "acp_prompt"
         )
 }
+pub(crate) use chat_apps::{read_upload_file, save_new_download};
 pub(crate) use memory::is_reply_copy;
 pub(crate) use process::{
     background_process_count, new_shared_process_manager_with_limit, SharedProcessManager,
@@ -171,6 +173,7 @@ pub(crate) struct ToolExecutionContext {
     checkpoint_preimage_hook: Option<Arc<std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>>>,
     pub(super) calendar: Option<CalendarManager>,
     pub(super) mail: Option<MailManager>,
+    pub(super) chat_apps: Option<crate::connectors::chat_apps::ChatApps>,
     pub(super) connected_search: Option<crate::connected_search::SearchService>,
     pub(super) image_approval: Option<crate::images::approval::ImageOwnerApproval>,
     #[cfg(test)]
@@ -305,6 +308,7 @@ impl ToolExecutionContext {
             checkpoint_validation_hook: None,
             calendar: None,
             mail: None,
+            chat_apps: None,
             connected_search: None,
             image_approval: None,
             #[cfg(test)]
@@ -358,6 +362,14 @@ impl ToolExecutionContext {
 
     pub(crate) fn with_mail(mut self, mail: Option<MailManager>) -> Self {
         self.mail = mail;
+        self
+    }
+
+    pub(crate) fn with_chat_apps(
+        mut self,
+        chat_apps: Option<crate::connectors::chat_apps::ChatApps>,
+    ) -> Self {
+        self.chat_apps = chat_apps;
         self
     }
 
@@ -2470,6 +2482,7 @@ impl ToolRegistry {
             calendar::execute_calendar_delete_event,
         );
         account_action::register(&mut registry);
+        chat_apps::register(&mut registry);
         registry.register(
             tool_descriptor(
                 "mail_list_messages",

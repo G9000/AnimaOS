@@ -321,6 +321,28 @@ impl ConnectorCredentialStore for GatePutUncertainDeleteStore {
 
 #[async_trait]
 impl TelegramTransport for FakeTransport {
+    async fn call(
+        &self,
+        _token: &TelegramBotToken,
+        _method: &str,
+        _body: &crate::connectors::chat_apps::ApiBody,
+    ) -> Result<crate::connectors::chat_apps::ApiReply, TelegramTransportError> {
+        self.calls.lock().unwrap().push("call");
+        Err(TelegramTransportError::Transport)
+    }
+
+    async fn download(
+        &self,
+        _token: &TelegramBotToken,
+        file_id: &str,
+    ) -> Result<(String, Vec<u8>), TelegramTransportError> {
+        self.calls.lock().unwrap().push("download");
+        if file_id != "notes" {
+            return Err(TelegramTransportError::Transport);
+        }
+        Ok(("notes.txt".into(), b"lunch at one".to_vec()))
+    }
+
     async fn get_me(
         &self,
         token: &TelegramBotToken,
@@ -591,6 +613,7 @@ fn text_update(update_id: i64, chat_id: &str, text: &str) -> TelegramTextUpdate 
             title: None,
             username: Some("operator".into()),
         },
+        details: Default::default(),
     }
 }
 
