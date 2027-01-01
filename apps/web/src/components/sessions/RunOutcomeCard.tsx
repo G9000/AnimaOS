@@ -4,9 +4,6 @@ import { isOwnerWritten } from '../../lib/transcript';
 import { ActionReceiptList } from './ActionReceiptList';
 import { RunRecovery } from './RunRecovery';
 
-/** Why an interrupted run did not reply: a restart in the web's words,
- *  otherwise the daemon's own reason, such as a stop or a full queue that
- *  left a steer unread. */
 function interruptedReason(run: Run): string {
   switch (run.error?.code) {
     case 'restart_during_run':
@@ -18,8 +15,7 @@ function interruptedReason(run: Run): string {
   }
 }
 
-/** Why a reply failed, in plain words where the daemon's own are internal.
- *  Runs saved before the `execution_deadline` code carry only its message. */
+// Why: runs saved before the execution_deadline code carry only its message.
 function failedReason(run: Run): string {
   if (!run.error) return 'This reply failed.';
   if (
@@ -41,7 +37,6 @@ function actionReceipts(run: Run) {
   );
 }
 
-/** How a run ended when it did not simply reply (spec §15.2). */
 export function RunOutcomeCard({
   run,
   onSendAgain,
@@ -49,10 +44,8 @@ export function RunOutcomeCard({
 }: {
   run: Run;
   onSendAgain?: (run: Run) => void;
-  /** Already sent again from this page: its button is used up. */
   resent?: boolean;
 }) {
-  // Outcome tasks use their own report controls; a new run cannot continue them.
   const sendAgain =
     !run.input.readOnly && !run.outcome && isOwnerWritten(run)
       ? onSendAgain
@@ -80,7 +73,6 @@ export function RunOutcomeCard({
         {actionReceipts(run)}
       </div>
     );
-  // The daemon withholds completion while a delivered reply awaits owner review.
   const report = run.outcome;
   if (
     run.status === 'failed' &&

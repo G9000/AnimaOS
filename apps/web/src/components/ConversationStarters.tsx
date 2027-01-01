@@ -57,7 +57,7 @@ export function ConversationStarters({
   onPick: (text: string) => void;
 }) {
   const [showIdeas, setShowIdeas] = useState(false);
-  // The history list can still hold the previous agent during a switch.
+  // Why: the history list can still hold the previous agent during a switch.
   const chats =
     recentChats?.sessions
       .filter(

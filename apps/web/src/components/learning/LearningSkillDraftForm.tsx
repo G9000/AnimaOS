@@ -17,8 +17,6 @@ interface SkillFields {
   expectedHash: string | null;
 }
 
-/** Writes a skill from a lesson. It then waits in Skills like any other new
- *  skill: nothing here saves or turns one on. */
 export function LearningSkillDraftForm({
   agentId,
   review,

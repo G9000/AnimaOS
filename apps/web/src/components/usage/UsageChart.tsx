@@ -8,8 +8,6 @@ const TOP = 8;
 const LABEL_BAND = 22;
 const PLOT = HEIGHT - TOP - LABEL_BAND;
 
-/** Tokens per day as plain SVG bars (spec §15.4). The caller shows its
- *  empty state instead when the range has no calls. */
 export function UsageChart({
   days,
   rangeDays,

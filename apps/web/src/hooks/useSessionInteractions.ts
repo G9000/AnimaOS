@@ -79,8 +79,8 @@ export function useSessionInteractions(options: SessionInteractionOptions) {
       }
     };
     void readRequests();
-    // Questions may arrive while the run is still inside a tool call. A
-    // bounded read also recovers them when the stream is disconnected.
+    // Why: questions can arrive inside a tool call,
+    // and the poll finds them without the stream.
     const interval = window.setInterval(() => void readRequests(), 2000);
     return () => {
       active = false;

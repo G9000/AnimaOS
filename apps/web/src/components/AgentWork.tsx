@@ -110,8 +110,8 @@ export function AgentTasksView({
     },
     [editorRef],
   );
-  // This reservation survives connection generations until the physical PUT
-  // settles. Display freshness alone must never authorize another submission.
+  // Why: only the finished save may allow another;
+  // a fresh-looking list must not submit twice.
   const pendingRef = useRef<PendingTasksSave | null>(null);
   const [pending, setPending] = useState<PendingTasksSave | null>(null);
   const runningRef = useLatest(running);
@@ -174,8 +174,8 @@ export function AgentTasksView({
     [context, isCurrent, updateEditor],
   );
 
-  // Establish mount ownership before starting reads so root StrictMode replay
-  // starts a live request while the discarded replay response stays fenced.
+  // Why: StrictMode replays effects, so the
+  // discarded first read must stay fenced.
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -195,8 +195,6 @@ export function AgentTasksView({
     if (context.online) void load();
   }, [context, load]);
 
-  // Project an agent/connection transition during render, before the effects.
-  // Same-agent drafts remain visible, but old clean rows cannot appear fresh.
   const editor =
     state.owner === context.owner ? state : emptyTasksEditor(context);
   const currentRead = editor.read?.context === context ? editor.read : null;

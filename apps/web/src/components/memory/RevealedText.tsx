@@ -1,7 +1,7 @@
 import { invisibleNote, revealInvisible } from '../../lib/skills';
 
-/** Model-written text, as text: hidden characters are shown as ⟨U+XXXX⟩
- *  markers and a note counts them (spec §14). Never markup. */
+// Why: the model wrote this text, so hidden
+// characters are marked and it is never markup.
 export function RevealedText({
   text,
   className,

@@ -34,11 +34,9 @@ import {
 } from '../lib/memory';
 
 export interface MemoryPageProps {
-  /** The companion. */
   agentId: string;
   agentName: string;
   online: boolean;
-  /** `LiveState.epoch`: a snapshot or resync reads again. */
   epoch: number;
   target?: { id: string; query: string };
 }
@@ -47,8 +45,6 @@ const TYPE_OPTIONS = ['all', ...MEMORY_TYPES] as const;
 const LOADING_TEXT = 'Loading memory…';
 const NO_TYPE_MATCH = 'No memories of this type.';
 
-/** Spec §15.4: what the companion remembers, with edit and delete. Model
- *  text renders only through `RevealedText`. */
 export function MemoryPage({
   agentId,
   agentName,
@@ -114,8 +110,6 @@ export function MemoryPage({
     view.search(searchText.trim());
   };
 
-  // A refused removal belongs to its entity: it shows beside
-  // it and nowhere else.
   const entityRefused =
     removingEntity !== null &&
     view.error !== null &&
@@ -136,12 +130,10 @@ export function MemoryPage({
     );
   }
 
-  // Always-on entries have their own rows; the list holds everything else.
   const ordinary = view.memories.filter(
     (memory) => coreBlockLabel(memory.tags) === null,
   );
   const shown = sortMemories(filterByType(ordinary, typeFilter), sort);
-  // The daemon searches memories; what is listed whole is searched here.
   const words = view.query.toLowerCase();
   const has = (...texts: (string | null | undefined)[]) =>
     texts.some((text) => text?.toLowerCase().includes(words));

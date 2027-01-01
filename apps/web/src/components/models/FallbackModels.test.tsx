@@ -55,7 +55,6 @@ describe('FallbackModels', () => {
       screen.getByRole('button', { name: 'Save fallbacks' }),
     ).toBeDisabled();
 
-    // Add a third, then move it to the front.
     await user.click(screen.getByRole('button', { name: 'Add fallback' }));
     await user.selectOptions(
       screen.getByLabelText('Fallback 3 provider'),
@@ -63,7 +62,6 @@ describe('FallbackModels', () => {
     );
     await user.clear(screen.getByLabelText('Fallback 3 model'));
     await user.type(screen.getByLabelText('Fallback 3 model'), 'gpt-4o-mini');
-    // Three is the most.
     expect(screen.queryByRole('button', { name: 'Add fallback' })).toBeNull();
     await user.click(
       screen.getByRole('button', { name: 'Move fallback 3 up' }),
@@ -133,7 +131,6 @@ describe('FallbackModels', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Add fallback' }));
     const select = screen.getByLabelText('Fallback 1 provider');
-    // google: the first configured provider that isn't the primary's.
     expect(select).toHaveValue('google');
     const options = Array.from(
       select.querySelectorAll('option'),

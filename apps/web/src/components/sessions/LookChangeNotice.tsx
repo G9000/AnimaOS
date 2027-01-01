@@ -10,8 +10,6 @@ import {
   type LookChange,
 } from '../../lib/owner-look';
 
-/** A look the companion changed from chat, with Undo while it is still the
- *  look in effect. */
 export function LookChangeNotice({ change }: { change: LookChange }) {
   const [appearance] = useAppearancePreferences();
   const [undoing, setUndoing] = useState(false);
@@ -23,7 +21,6 @@ export function LookChangeNotice({ change }: { change: LookChange }) {
     try {
       await changeLook(change.previous);
     } catch {
-      // The daemon still holds the change: show it again here.
       applyLook(change.look);
       setProblem(COMPANION_UNREACHABLE);
     }

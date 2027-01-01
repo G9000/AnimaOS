@@ -65,7 +65,6 @@ it('runs a pinned template with fresh input keys and renders input as safe text'
       inputs: { topic: '<script>alert(1)</script>' },
     },
   ]);
-  // The list is read again after a start; fill it in afresh.
   fireEvent.change(await screen.findByLabelText('topic'), {
     target: { value: 'Second' },
   });
@@ -136,7 +135,6 @@ it('saves a named parameterized template and leaves fields disabled offline', as
     ),
   );
   view.rerender(<WorkflowTemplates agentId="alpha" online={false} />);
-  // Offline, nothing can be saved or started.
   for (const button of screen.queryAllByRole('button', {
     name: /^(Start|Save template)$/,
   }))

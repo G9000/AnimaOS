@@ -13,12 +13,9 @@ import type { FirstChatOffer } from '../../lib/first-chat';
 import { PhosphorIcon } from '../PhosphorIcon';
 
 export interface FirstChatOffersProps {
-  /** Dismissed or taken before. */
   closed: readonly FirstChatOffer[];
   onClose: (offer: FirstChatOffer) => void;
-  /** This chat is on screen: what the Anima app says is read again. */
   active: boolean;
-  /** Known to have no Telegram connection. */
   offerTelegram: boolean;
   onOpenTelegram: () => void;
   onOpenProfile: () => void;
@@ -28,9 +25,7 @@ export interface FirstChatOffersProps {
   };
 }
 
-/** A keyboard press removes the row it came from: move to a neighbour's
- *  action, or the message box. A pointer leaves focus, and the phone
- *  keyboard, alone. */
+// Why: a pointer leaves focus alone so the phone keyboard does not open.
 function focusNext(event: MouseEvent<HTMLElement>) {
   if (event.detail !== 0) return;
   const row = event.currentTarget.closest('li');
@@ -73,7 +68,6 @@ function Offer({
   );
 }
 
-/** A few optional next steps under a new agent's greeting. */
 export function FirstChatOffers({
   closed,
   onClose,
@@ -88,7 +82,7 @@ export function FirstChatOffers({
   );
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
-  // The owner's own change is newer than any read still on its way.
+  // Why: the owner's own change is newer than any read still on its way.
   const taken = useRef(false);
   const offered = !closed.includes('autostart');
 
@@ -104,7 +98,6 @@ export function FirstChatOffers({
               : 'unknown',
           );
       },
-      // Without the Anima app there is nothing to offer.
       () => undefined,
     );
     return () => {
@@ -132,7 +125,6 @@ export function FirstChatOffers({
     }
   };
 
-  // Once turned on here, it stays to say so until the page is left.
   const showAutostart =
     !dismissed && autostart !== 'unknown' && (offered || autostart === 'on');
   const showTelegram = offerTelegram && !closed.includes('telegram');
@@ -155,7 +147,6 @@ export function FirstChatOffers({
             </>
           }
           action={
-            // The same button then says it is on, so focus stays put.
             <Button
               aria-label={
                 autostart === 'on'

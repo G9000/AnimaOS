@@ -11,15 +11,10 @@ import { describeTrigger } from './automations';
 import { LOOK_KEYS, describeLookChange, type OwnerLook } from './owner-look';
 import { parseSchedule } from './schedule-parse';
 
-/** Something the console can do itself the moment the owner asks, so the
- *  composer can say what it will be before anything happens. */
 export type ComposerIntent = {
   icon: PhosphorIconName;
-  /** What will happen, in a few words. */
   label: string;
-  /** The button that does it. */
   action: string;
-  /** Said once it is done; absent when the result speaks for itself. */
   done?: string;
 } & (
   | { kind: 'look'; look: OwnerLook }
@@ -69,7 +64,6 @@ function lookIntent(text: string, look: OwnerLook): ComposerIntent | null {
   };
 }
 
-/** "today at 15:00", or the date once it is further away than tomorrow. */
 function dayAndTime(ms: number, nowMs: number, timeZone: string): string {
   const day = (at: number) =>
     new Date(at).toLocaleDateString('en-CA', { timeZone });
@@ -87,9 +81,9 @@ function dayAndTime(ms: number, nowMs: number, timeZone: string): string {
   return `${name} at ${time}`;
 }
 
-/** A bare "at 3" could be either half of the day: the agent can ask. */
+// Why: "at 3" could be morning or afternoon, so the agent asks.
 const UNCLEAR_CLOCK = /\bat (?:[1-9]|1[0-2])$/i;
-/** Time words left in the task mean the schedule was only partly read. */
+// Why: time words left over mean the schedule was only partly read.
 const TIME_WORDS =
   /\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|today|tonight|tomorrow|next|every|each|daily|weekly|monthly|weekdays?|weekends?|weeks?|months?|mornings?|afternoons?|evenings?|nights?|jan(?:uary)?|feb(?:ruary)?|march|april|june|july|aug(?:ust)?|sept(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|\d{1,2}(?:st|nd|rd|th)|on|at|in|by|until|before|after)$|\b(?:today|tonight|tomorrow|every|each)\b/i;
 
@@ -107,8 +101,6 @@ function reminderIntent(
   let task = '';
   let trigger = null as ReturnType<typeof parseSchedule>;
   if (/^to /i.test(rest)) {
-    // The longest ending that reads as a time: "tomorrow at 15:00", not
-    // only "at 15:00".
     const words = rest.slice(3).split(' ');
     for (let start = 1; start < words.length && !trigger; start++) {
       trigger = read(words.slice(start).join(' '));
@@ -142,9 +134,6 @@ function reminderIntent(
   };
 }
 
-/** What the console would do with this message, or null to send it to the
- *  agent. Only whole, plain requests match: a sentence that merely mentions
- *  a colour or a time is an ordinary message. */
 export function readIntent(
   draft: string,
   context: IntentContext,

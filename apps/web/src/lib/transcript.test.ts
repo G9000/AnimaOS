@@ -584,11 +584,8 @@ describe('buildTranscript', () => {
     ]);
   });
 
-  // Ruling 3: the daemon never writes `taskResult` on committed messages
-  // (it stays filtered — hosts/rust-daemon EXPOSED_MESSAGE_METADATA). A
-  // failed tool result's error lives in the tool message's own JSON text,
-  // the shape `content_from_tool_result` (anima-core runtime.rs) writes on
-  // the wire: `{"status":"error","data":null,"error":"…"}`.
+  // Why: the daemon keeps a failed result's
+  // error in the message text, not in metadata.
   it('shows a failed tool’s error and keeps results whose call is not loaded', () => {
     const items = buildTranscript({
       messages: [
@@ -609,14 +606,11 @@ describe('buildTranscript', () => {
     expect(block.kind === 'tools' && block.steps).toEqual([
       expect.objectContaining({
         toolCallId: 'call_0',
-        // The call itself is on an older, unloaded page: nothing named
-        // it, so the card falls back to the generic label.
         name: 'tool',
         status: 'error',
         result: 'file not found',
         durationMs: 12,
       }),
-      // A stored call with no recorded result is not left spinning.
       expect.objectContaining({
         toolCallId: 'call_1',
         status: 'error',
@@ -625,11 +619,6 @@ describe('buildTranscript', () => {
     ]);
   });
 
-  // A result can arrive detached from its call's block: a recovered or
-  // delayed result recorded after the run moved on (spec §4.6's restart
-  // recovery), here after an unrelated later run's own turn closed the
-  // block. Within the same run it answers its call's earlier card, rather
-  // than leaving that card stuck at ✗ beside a second card (T17).
   it('merges a recovered result into its call’s earlier card in the same run', () => {
     const messages = [
       message('a0', 'Assistant', 'On it.', {
@@ -659,15 +648,9 @@ describe('buildTranscript', () => {
       }),
     ]);
     expect(block.kind === 'tools' && block.messageIds).toEqual(['a0', 't0']);
-    // The run's last item is still its card, not the later run's turn.
     expect(buildHistory({ messages }).lastOfRun.get('run_1')).toBe(1);
   });
 
-  // Ruling 3 (web part): an orphan card — a tool result whose call is not
-  // in the same block, and not known to be of the same run — takes its
-  // name from the matching assistant message's `toolCalls` (found anywhere
-  // in the loaded history), never from a `toolName` metadata key the
-  // daemon does not write.
   it('names an orphan card from the assistant message that made its call', () => {
     const items = buildTranscript({
       messages: [
@@ -694,7 +677,7 @@ describe('buildTranscript', () => {
   });
 
   it('reads a legacy tool result’s status from its JSON text when `toolStatus` is absent', () => {
-    // Pre-M3 tool messages carry no `toolStatus` marker at all.
+    // Why: older tool messages have no toolStatus.
     const items = buildTranscript({
       messages: [
         message('a1', 'Assistant', '', {
@@ -729,8 +712,6 @@ describe('buildTranscript', () => {
           toolCallId: 'c1',
           toolStatus: 'success',
         }),
-        // run_b's first visible message is itself a tool call, with
-        // nothing textual closing run_a's block first.
         message('a2', 'Assistant', '', {
           runId: 'run_b',
           toolCalls: [{ id: 'c2', name: 'write', args: {} }],
@@ -780,7 +761,6 @@ describe('buildTranscript', () => {
   });
 
   it('gives a result to the call of its own step when steps reuse a call id', () => {
-    // Step 1's call never got a result; step 2 reuses its id.
     const items = buildTranscript({
       messages: [
         message('a1', 'Assistant', '', {
@@ -826,12 +806,6 @@ describe('buildTranscript', () => {
   });
 
   it('keeps same-anchor outcome inserts in the order they were given', () => {
-    // buildTranscript's own contract does not require a pre-deduplicated
-    // `runs` list (mergeSessionRuns is what normally deduplicates before
-    // this is called); if a caller passes the same run twice — e.g. a
-    // stale copy from a race between the live stream and a ledger refetch
-    // — both outcome inserts share the same anchor and must not flip
-    // relative order.
     const first = runFixture('run_dup', {
       status: 'failed',
       startedAtMs: 1,
@@ -991,7 +965,6 @@ describe('buildTranscript', () => {
       'a2',
       'run:run_i',
       'outcome:run_i',
-      // A run still going stays at the end, whenever it was accepted.
       'run:run_a',
     ]);
   });
@@ -1173,21 +1146,18 @@ describe('mergeSessionRuns', () => {
     const staleQueuedLive = emptyLiveRun(queued);
     const ledgerRunning = { ...queued, status: 'running' as const };
 
-    // A stale live `queued` snapshot must not shadow the ledger's `running`
-    // (it would otherwise still show "Queued" with a Cancel button).
+    // Why: an old queued status must not hide that the run has started.
     expect(
       mergeSessionRuns([staleQueuedLive], [ledgerRunning])[0].run.status,
     ).toBe('running');
 
-    // The reverse never regresses a fresher live status back down.
     const runningLive = emptyLiveRun({ ...queued, status: 'running' });
     expect(mergeSessionRuns([runningLive], [queued])[0].run.status).toBe(
       'running',
     );
 
-    // Running and awaiting approval are both in flight: the stream's view
-    // wins, so a stale ledger read never puts a resumed run back to
-    // "awaiting approval" (M4 Review Focus 5).
+    // Why: an old ledger read must not put a
+    // resumed run back to waiting for approval.
     const awaitingLedger = { ...queued, status: 'awaiting_approval' as const };
     expect(
       mergeSessionRuns([runningLive], [awaitingLedger])[0].run.status,
@@ -1270,7 +1240,6 @@ describe('the note after a fallback', () => {
       runs: [completed([fallbackStep('run-1:1'), fallbackStep('run-1:2')])],
     });
     expect(notes(items)).toHaveLength(1);
-    // Placed after the tool work of the step that fell back, before the reply.
     expect(kinds(items)).toEqual(['tools', 'model-note', 'message']);
   });
 

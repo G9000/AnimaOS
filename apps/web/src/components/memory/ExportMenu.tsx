@@ -11,8 +11,6 @@ import { COMPANION_UNREACHABLE } from '../../lib/approvals';
 import { daemon } from '../../lib/daemon-api';
 import { DaemonHttpError } from '@animaos/sdk';
 
-/** The download's name, as the daemon names it: the agent id kept to safe
- *  characters, and today's date. */
 export function exportFilename(
   agentId: string | null,
   format: MemoryExportFormat,
@@ -25,8 +23,6 @@ export function exportFilename(
   return `animaos-memory-${agent}-${now.toISOString().slice(0, 10)}.${format}`;
 }
 
-/** Saves memories to a file, for this agent or all, as Markdown or JSON. The
- *  file is fetched through the SDK as a blob and saved from the browser. */
 export function MemoryCopy({ agentId }: { agentId: string }) {
   const [whose, setWhose] = useState<'this' | 'all'>('this');
   const [format, setFormat] = useState<MemoryExportFormat>('md');

@@ -14,14 +14,14 @@ animaOS is an agent runtime with a Rust engine and a single runnable host:
 1. **Core** (`packages/core-rust`): reusable Rust crates for the agent loop, memory, swarms, model-provider adapters and a few tool-support libraries. `anima-core` has no HTTP, database or filesystem dependency.
 2. **Host** (`hosts/rust-daemon`): the `anima-daemon` process. It wraps the core in an Axum HTTP/SSE server and supplies the real world: provider calls, persistence, connectors, approvals, process custody.
 3. **Packaged host** (`hosts/anima`): the installable `anima` program. It supervises the daemon, adds a tray icon and a self-updater, and embeds the web console.
-4. **Surfaces**: the TypeScript SDK, CLI, TUI, web console and playground. They are thin clients of the daemon over HTTP/SSE and embed no execution engine.
+4. **Surfaces**: the TypeScript SDK, CLI, TUI and web console. They are thin clients of the daemon over HTTP/SSE and embed no execution engine.
 
 The repo previously carried a TypeScript runtime, a mod system, an agency generator and placeholder Elixir/Python hosts. They were removed; the Rust daemon is the only host.
 
 ## Design Philosophy
 
 - **Core defines behavior, hosts provide reality.** `anima-core` does no I/O. External concerns (model calls, storage, tools) arrive through traits such as `ModelAdapter`, `Provider`, `Evaluator` and `DatabaseAdapter`.
-- **One host, thin clients.** The SDK, CLI, TUI, web console and playground talk to the daemon on `127.0.0.1:8080` (dev) or `8787` (installed). Host selection for dev lives in `tools/workspace-dev` only.
+- **One host, thin clients.** The SDK, CLI, TUI and web console talk to the daemon on `127.0.0.1:8080` (dev) or `8787` (installed). Host selection for dev lives in `tools/workspace-dev` only.
 - **Memory is a first-class primitive.** Agents have BM25 plus vector plus relationship plus temporal recall, owner-editable core memory, and conversation reviews. See [anima-memory](/architecture/rust-core/anima-memory/).
 - **The owner stays in control.** Tool calls are risk-classed and gated by per-agent approval policy; owner-only routes require a loopback bind and an approved browser origin or an admin token. See [Runs and Sessions](/hosts/rust-daemon/runs/).
 
@@ -38,7 +38,6 @@ The repo previously carried a TypeScript runtime, a mod system, an agency genera
 | `hosts/anima/`                         | `anima`: installable supervisor, tray, updater                                                                                                                                                                          | Rust       |
 | `apps/web/`                            | Web console (thin client of the daemon)                                                                                                                                                                                 | TypeScript |
 | `apps/web-e2e/`                        | Browser tests for the console                                                                                                                                                                                           | TypeScript |
-| `apps/playground/`                     | Interactive playground                                                                                                                                                                                                  | TypeScript |
 | `apps/docs/`                           | Public user-facing documentation site                                                                                                                                                                                   | Astro      |
 | `apps/contributor-docs/`               | This site                                                                                                                                                                                                               | Astro      |
 | `tools/workspace-dev/`                 | Dev launcher behind `bun dev`                                                                                                                                                                                           | TypeScript |
@@ -76,7 +75,7 @@ The repo previously carried a TypeScript runtime, a mod system, an agency genera
    bun dev --host rust
    ```
 
-   This starts the Rust daemon on `127.0.0.1:8080`, the web console (`4200`), the playground (`4201`), the public docs (`4321`) and these contributor docs (`4322`). The daemon keeps its data across restarts; see [Development](/workflow/dev/).
+   This starts the Rust daemon on `127.0.0.1:8080`, the web console (`4200`), the public docs (`4321`) and these contributor docs (`4322`). The daemon keeps its data across restarts; see [Development](/workflow/dev/).
 
 4. **Run the checks for what you changed**
 

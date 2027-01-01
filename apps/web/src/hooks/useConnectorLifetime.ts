@@ -7,7 +7,7 @@ interface ConnectorLifetime {
   epoch: number;
 }
 
-/** Invalidate captured work on selection commits, before passive effects run. */
+// Why: old work must be invalidated before passive effects run.
 export function useConnectorLifetime(
   owner: string | null,
   online = true,
@@ -30,8 +30,8 @@ export function useConnectorLifetime(
       mounted.current && captured.online && latest.current === captured,
     [latest],
   );
-  // A parent-owned busy lock can settle after panel navigation, but never after
-  // an owner, epoch or online transition. This does not permit data publication.
+  // Why: a busy lock may settle after navigation,
+  // but never for another owner or connection.
   const matches = useCallback(
     (captured: ConnectorLifetime) =>
       captured.online && latest.current === captured,

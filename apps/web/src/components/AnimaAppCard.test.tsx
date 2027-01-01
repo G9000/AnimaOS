@@ -668,7 +668,6 @@ describe('AnimaAppCard', () => {
     );
     await renderCard(client);
 
-    // Quit is not a button here; a drain's forced quit is the same call.
     client.status.mockResolvedValue(
       draining(
         { jobs: 1 },
@@ -759,7 +758,6 @@ describe('AnimaAppCard', () => {
     expect(toggle).toBeChecked();
     expect(toggle).toBeDisabled();
 
-    // A read begun before the answer still says off, and lands after it.
     let late!: (status: SystemStatus) => void;
     client.status.mockReturnValueOnce(
       new Promise<SystemStatus>((resolve) => {
@@ -789,7 +787,6 @@ describe('AnimaAppCard', () => {
     );
     expect(toggle).not.toBeChecked();
     expect(toggle).toBeEnabled();
-    // The next status read does not take the reason away.
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     expect(screen.getByRole('alert')).toBeVisible();
   });

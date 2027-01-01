@@ -1,9 +1,7 @@
-/** The tool that presents a proposal to the owner. */
 export const PLAN_TOOL = 'propose_plan';
 
 export interface PlanStep {
   action: string;
-  /** The model expects an additional permission prompt for this step. */
   asksFirst: boolean;
 }
 
@@ -13,8 +11,7 @@ export interface Plan {
   estimate: string | null;
 }
 
-/** The plan in a `propose_plan` call's arguments, or null when they are
- *  cut short or not a plan. The model wrote them: callers show text only. */
+// Why: the model wrote these, so callers must show them only as text.
 export function parsePlan(argumentsJson: string): Plan | null {
   let value: unknown;
   try {

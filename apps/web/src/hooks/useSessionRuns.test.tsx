@@ -92,14 +92,11 @@ describe('useSessionRuns', () => {
     expect(result.current.started()).toBe(1);
     await waitFor(() => expect(result.current.landed).toBe(1));
 
-    // A failed read keeps what landed before.
     rerender({ sessionId: 'chat:1', refresh: 5 });
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     expect(result.current.runs).toEqual([runFixture('run_1')]);
     expect(result.current.landed).toBe(1);
 
-    // Away and back with no refresh in between: the read begun on return
-    // has a number of its own, above every earlier one.
     rerender({ sessionId: 'chat:2', refresh: 5 });
     expect(result.current.landed).toBe(null);
     await waitFor(() => expect(result.current.landed).toBe(3));

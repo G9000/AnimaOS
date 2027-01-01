@@ -1,12 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
-/** What the voice controls report to the orb: whether a reply is being read
- *  aloud. One store for the whole console. Dictation stays in the composer:
- *  its words go into the input, not onto the orb. */
 export interface PresenceSignals {
   speaking: boolean;
   waitingRunIds?: readonly string[];
-  /** The approval the message box is showing. */
   askingApprovalId?: string | null;
 }
 
@@ -53,8 +49,6 @@ export type PresenceMode =
   | 'speaking'
   | 'attention';
 
-/** A pending approval outranks everything, because anima is waiting on the
- *  owner. */
 export function presenceMode({
   signals,
   running,

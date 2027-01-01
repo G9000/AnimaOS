@@ -56,7 +56,6 @@ describe('fillDays', () => {
   });
 
   it('cuts days at the range offset', () => {
-    // 02:00 UTC is still the previous evening at -300 minutes.
     const from = Date.UTC(2026, 8, 21, 5);
     const range = { from, to: from + 2 * DAY, tzOffsetMinutes: -300 };
     expect(fillDays([], range).map((day) => day.key)).toEqual([

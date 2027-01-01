@@ -11,7 +11,6 @@ const CORE_BLOCK_LABEL: Record<LearningCoreEdit['block'], string> = {
   notes: 'Agent notes',
 };
 
-/** "Add to About you: …", "Replace in Agent notes: … → …", "Remove from …". */
 export function coreEditLine(edit: LearningCoreEdit): string {
   const label = CORE_BLOCK_LABEL[edit.block];
   switch (edit.action) {
@@ -24,8 +23,6 @@ export function coreEditLine(edit: LearningCoreEdit): string {
   }
 }
 
-/** What a lesson became, or could become: a line for memory, a skill, or
- *  only advice. */
 export type ProposalKind = 'memory' | 'skill' | 'advice';
 
 export function proposalKind(proposal: LearningProposal): ProposalKind {
@@ -33,7 +30,6 @@ export function proposalKind(proposal: LearningProposal): ProposalKind {
   return proposal.skillDraftId ? 'skill' : 'advice';
 }
 
-/** The skill's own name: "Verify career listings", else from its folder. */
 export function proposalSkillName(proposal: LearningProposal): string | null {
   const candidate = proposal.skillCandidate;
   const name = candidate?.name?.trim();
@@ -42,7 +38,6 @@ export function proposalSkillName(proposal: LearningProposal): string | null {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : null;
 }
 
-/** The proposal in one line. */
 export function proposalTitle(proposal: LearningProposal): string {
   if (proposal.coreEdit) return coreEditLine(proposal.coreEdit);
   return (
@@ -51,7 +46,6 @@ export function proposalTitle(proposal: LearningProposal): string {
   );
 }
 
-/** Where the proposal stands, in the owner's words. */
 export function proposalOutcome(proposal: LearningProposal): string {
   const kind = proposalKind(proposal);
   switch (proposal.decision) {
@@ -60,7 +54,7 @@ export function proposalOutcome(proposal: LearningProposal): string {
     case 'failed':
       return 'Not saved';
     case 'dismissed':
-      // A dismissed lesson that has a memory was kept, then undone.
+      // Why: a dismissed lesson with a memory was kept and then undone.
       if (proposal.memoryId) return 'Forgotten';
       return kind === 'skill' ? 'Skill not kept' : 'Dismissed';
     case 'acknowledged':
@@ -76,11 +70,9 @@ export const waitsForOwner = (review: LearningReview) =>
   review.state === 'completed' &&
   review.proposals.some((proposal) => proposal.decision === 'pending');
 
-/** A review with something to read. The rest looked back and found nothing. */
 export const worthListing = (review: LearningReview) =>
   settling(review) || review.proposals.length > 0;
 
-/** What a review came to: its first lesson, or why there is none. */
 export function reviewTitle(review: LearningReview): string {
   if (settling(review)) return 'Looking back now…';
   if (review.state === 'cancelled') return 'Cancelled';

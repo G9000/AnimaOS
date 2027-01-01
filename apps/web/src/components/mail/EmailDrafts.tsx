@@ -32,7 +32,6 @@ interface DraftSummary {
   uncertain: boolean;
 }
 
-/** Local email drafts that still need review or have a recorded outcome. */
 export function EmailDrafts({
   agentId,
   agentName,

@@ -116,7 +116,6 @@ describe('useApprovals', () => {
     await waitFor(() =>
       expect(result.current.error).toBe('history store unavailable'),
     );
-    // The policy and rules reads settled fine and do not clear it.
     await waitFor(() => expect(result.current.policy).not.toBeNull());
     expect(result.current.error).toBe('history store unavailable');
   });

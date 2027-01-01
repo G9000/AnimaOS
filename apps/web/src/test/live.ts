@@ -9,7 +9,6 @@ import type {
 
 import { daemon } from '../lib/daemon-api';
 
-/** A web run of `agent-main` in `chat:1`, queued unless overridden. */
 export function runFixture(id: string, overrides: Partial<Run> = {}): Run {
   return {
     id,
@@ -179,7 +178,6 @@ export function toolFinishedEvent(
   };
 }
 
-/** A pending `bash` approval of `run_1` in `chat:1`, unless overridden. */
 export function approvalFixture(
   id: string,
   overrides: Partial<Approval> = {},
@@ -231,7 +229,6 @@ async function* silentStream(
   yield* [];
 }
 
-/** `daemon.agentEvents` streams that stay open and silent until closed. */
 export function idleAgentEvents() {
   return vi
     .spyOn(daemon, 'agentEvents')
@@ -240,29 +237,22 @@ export function idleAgentEvents() {
     );
 }
 
-/** One `daemon.agentEvents` stream a test feeds by hand. */
 export interface ScriptedStream {
   readonly agentId: string;
   readonly signal: AbortSignal | undefined;
   push(...events: AgentEvent[]): void;
-  /** Ends the stream as the daemon closing it would. */
   end(): void;
-  /** Fails the stream as a dropped connection or an HTTP error would. */
   fail(error: unknown): void;
 }
 
-/** Every `daemon.agentEvents` call returns a new scripted stream. */
 export function scriptedAgentEvents() {
   const streams: ScriptedStream[] = [];
   vi.spyOn(daemon, 'agentEvents').mockImplementation(
     (agentId, options = {}) => {
       const queue: AgentEvent[] = [];
       let ended = false;
-      // `as` (not `: T | null =`) sidesteps a TS control-flow quirk: with an
-      // explicit annotation, `failure`'s type at `if (failure)` below stays
-      // narrowed to the initializer's `null` and never widens back even
-      // though `fail` (a sibling closure) reassigns it, so `failure.error`
-      // resolves to `never`.
+      // Why: an explicit annotation makes TypeScript
+      // narrow this to null and never widen it.
       let failure = null as { error: unknown } | null;
       let wake: (() => void) | null = null;
       const notify = () => {

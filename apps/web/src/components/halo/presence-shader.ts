@@ -1,4 +1,3 @@
-/** The orb's fragment shader, shared with design/shaders/presence.glsl (textureSize swapped for u_image_size so it runs on WebGL1). */
 export const PRESENCE_FRAGMENT = `
 precision highp float;
 uniform vec2 u_resolution;

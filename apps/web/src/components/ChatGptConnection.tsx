@@ -5,7 +5,6 @@ import { useLatest } from '../hooks/useLatest';
 
 const client = createDaemonClient({ baseUrl: '', fetch: ownerFetch }).chatgpt;
 const verificationUrl = 'https://auth.openai.com/codex/device';
-// The shared settings button (.ui-button in styles.css).
 const buttonClass = 'ui-button';
 const compactButtonClass =
   'onboarding__button onboarding__button--secondary onboarding__button--small';
@@ -15,10 +14,8 @@ export function ChatGptConnection({
   onModelScopeChange,
   compact = false,
 }: {
-  /** Drops the card chrome and the long explanation, for use inside a choice. */
   compact?: boolean;
   onConnectionChange?: (accountId: string | null) => void | Promise<void>;
-  /** Invalidates picker requests before auth work; settled events reconcile cache only. */
   onModelScopeChange?: (pending: boolean) => void;
 }) {
   const [status, setStatus] = useState<ChatGptStatus | null>(null);

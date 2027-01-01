@@ -13,16 +13,8 @@ import {
 } from 'react';
 import { PhosphorIcon, type PhosphorIconName } from '../PhosphorIcon';
 
-/** True inside `SettingsRows`: a section there is one opening row. */
 const AsRow = createContext(false);
 
-/**
- * The building blocks every settings page shares, so they read alike: a
- * section is a short title and one line of description, with its one action
- * on the right, then a card of rows. A row puts what a setting is on the
- * left and its control on the right; a row with more to it opens in place.
- * Styles live in settings-kit.css.
- */
 export function SettingsSection({
   title,
   description,
@@ -37,17 +29,12 @@ export function SettingsSection({
 }: {
   title: ReactNode;
   description?: ReactNode;
-  /** How it stands now, for a section shown as one row of `SettingsRows`. */
   now?: ReactNode;
   defaultOpen?: boolean;
-  /** A word or two at the end of the title line, such as whose this is. */
   note?: ReactNode;
-  /** The section's one action (Add, New…), beside the title. */
   action?: ReactNode;
   children?: ReactNode;
-  /** The heading's id, for aria-labelledby. */
   id?: string;
-  /** Links and the page list reach it at `#/<page>/<part>`. */
   part?: string;
   className?: string;
 }) {
@@ -94,7 +81,6 @@ export function SettingsSection({
   );
 }
 
-/** A bordered group of rows; rows are divided by hairlines. */
 export function SettingsCard({
   children,
   className = '',
@@ -104,7 +90,6 @@ export function SettingsCard({
   children: ReactNode;
   className?: string;
   as?: 'div' | 'ul' | 'ol';
-  /** Names a list for assistive tech. */
   label?: string;
 }) {
   return (
@@ -114,8 +99,6 @@ export function SettingsCard({
   );
 }
 
-/** One setting: what it is on the left, its control on the right. Extra
- *  content (details, an editor) goes under it, full width. */
 export function SettingsRow({
   title,
   icon,
@@ -157,8 +140,6 @@ export function SettingsRow({
   );
 }
 
-/** A card whose sections are one opening row each, so a page lists what can
- *  be set and opens one thing at a time. */
 export function SettingsRows({
   children,
   label,
@@ -177,7 +158,6 @@ export function SettingsRows({
   );
 }
 
-/** One of a few values, side by side. */
 export function SettingsChoice<T extends string>({
   label,
   options,
@@ -188,11 +168,9 @@ export function SettingsChoice<T extends string>({
 }: {
   label: string;
   options: readonly { value: T; label: string; tone?: string }[];
-  /** Null when it is none of them. */
   value: T | null;
   onChange: (value: T) => void;
   disabled?: boolean;
-  /** An agent can neither see nor set it, such as what it may do itself. */
   ownerOnly?: boolean;
 }) {
   return (
@@ -219,9 +197,6 @@ export function SettingsChoice<T extends string>({
   );
 }
 
-/** A row with more to it: what it is now, and the rest when opened. The rest
- *  loads the first time it opens and then stays, so nothing typed is lost;
- *  `eager` rows, whose rest is small, have it ready. */
 export function SettingsMore({
   title,
   headingId,
@@ -241,28 +216,23 @@ export function SettingsMore({
 }: {
   title: ReactNode;
   headingId?: string;
-  /** A service's own logo; plain rows have none. */
   icon?: ReactNode;
   description?: ReactNode;
   value?: ReactNode;
-  /** Usable without opening the row, such as its switch. */
   control?: ReactNode;
   children: ReactNode;
-  /** Links reach it at `#/<page>/<part>`, and open it. */
   part?: string;
   className?: string;
   as?: 'div' | 'li' | 'section';
   defaultOpen?: boolean;
   eager?: boolean;
-  /** What opening it does, in a word, in place of the arrow: Connect. */
   cue?: string;
-  /** Rows that share a group open one at a time. */
   group?: string;
   onOpenChange?: (open: boolean) => void;
 }) {
   const [opened, setOpened] = useState(defaultOpen);
   const details = useRef<HTMLDetailsElement>(null);
-  // An incoming alert may reveal a row. Resolving it must not close an editor.
+  // Why: resolving an alert must not close an editor the owner has open.
   useLayoutEffect(() => {
     if (defaultOpen && details.current) details.current.open = true;
   }, [defaultOpen]);
@@ -276,7 +246,7 @@ export function SettingsMore({
         id={part && `settings-${part}`}
         name={group}
         onToggle={(event) => {
-          // A row inside this one opening is not this one opening.
+          // Why: toggle also arrives from rows nested inside this one.
           if (event.target !== event.currentTarget) return;
           const { open } = event.currentTarget;
           if (open) setOpened(true);
@@ -310,7 +280,6 @@ export function SettingsMore({
   );
 }
 
-/** One line inside an opened row: what it is, and its value or control. */
 export function SettingsLine({
   label,
   description,
@@ -320,7 +289,6 @@ export function SettingsLine({
   label: ReactNode;
   description?: ReactNode;
   children?: ReactNode;
-  /** `label` when the line holds one form control. */
   as?: 'div' | 'li' | 'label';
 }) {
   return (
@@ -334,7 +302,6 @@ export function SettingsLine({
   );
 }
 
-/** What a card says when it has nothing to list yet. */
 export function SettingsEmpty({ children }: { children: ReactNode }) {
   return <p className="sk-empty">{children}</p>;
 }

@@ -4,20 +4,15 @@ import type { Approval } from '@animaos/sdk';
 import { daemon } from './daemon-api';
 import type { ToolStep } from './transcript';
 
-/** Requests of the open chat that have been answered, oldest first. */
 export const DecidedApprovals = createContext<readonly Approval[]>([]);
 
 const NONE: readonly Approval[] = [];
 
-/** The most the daemon returns in one read. */
 const MAX_DECIDED = 100;
 
-/** Reads what was decided in a chat, again each time a request settles. The
- *  chat reads the same without it, so a failed read shows nothing. */
 export function useDecidedApprovals(
   agentId: string,
   sessionId: string | null,
-  /** Changes when a request settles; null while the chat used no tools. */
   settled: string | null,
 ): readonly Approval[] {
   const [read, setRead] = useState<{
@@ -58,8 +53,7 @@ export function useDecidedApprovals(
   );
 }
 
-/** The answered requests these steps made. A provider may reuse a call id,
- *  so each request belongs to one step only. */
+// Why: a provider may reuse a call id, so each request belongs to one step.
 export function decidedForSteps(
   approvals: readonly Approval[],
   steps: readonly ToolStep[],
@@ -78,7 +72,6 @@ export function decidedForSteps(
   });
 }
 
-/** What the owner said, in a few words. */
 export function decidedText(approval: Approval): string {
   const resolution = approval.resolution;
   if (resolution?.resolvedBy === 'unrestricted')

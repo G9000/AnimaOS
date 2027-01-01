@@ -5,7 +5,6 @@ export function limitExpiry(limit: ProviderUsageLimit): number {
   return Math.min(limit.observedAtMs + 300_000, limit.resetsAtMs ?? Infinity);
 }
 
-/** Expire received observations without polling or contacting providers. */
 export function useCatalogClock(deadlines: number[]): number {
   const [now, setNow] = useState(Date.now);
   const next = useMemo(

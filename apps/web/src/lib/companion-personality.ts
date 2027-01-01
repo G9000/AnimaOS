@@ -1,6 +1,6 @@
 import defaultPersonality from '../../../../packages/core-rust/crates/anima-core/src/default_personality.md?raw';
 
-// These paragraphs also identify presets in saved companion documents.
+// Why: saved companion files are matched by these exact paragraphs.
 export const COMPANION_PRESETS = {
   quiet:
     'Wait for the owner to ask before suggesting more work. Keep answers short.',
@@ -20,7 +20,7 @@ interface CompanionOptions {
   mission?: string;
 }
 
-// Keep multiline owner input inside its section when the editor parses Markdown.
+// Why: owner text must not start a new Markdown section.
 function paragraph(text: string) {
   return text.trim().replace(/\r\n?|\n/g, '\n> ');
 }

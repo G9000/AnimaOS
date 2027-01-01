@@ -21,7 +21,6 @@ function ids(sessions: readonly Session[]): string[] {
   return sessions.map((session) => session.id);
 }
 
-/** Catches the 10 s poll's callback instead of arming a real timer. */
 function capturePoll() {
   const poll: { run?: () => void; armed: number } = { armed: 0 };
   vi.spyOn(window, 'setTimeout').mockImplementation(((
@@ -38,12 +37,6 @@ function capturePoll() {
   return poll;
 }
 
-/**
- * A daemon that lists `order` (or what `order` gives for the request's
- * filters) one session per page, with a `page-N` cursor for page N. While
- * held, every request waits for `releaseAll`, which answers them (oldest or
- * newest first) from the listing as it is then.
- */
 function pagedDaemon(
   order: Session[] | ((options: SessionListOptions) => Session[]),
 ) {
@@ -244,7 +237,6 @@ describe('useCompanionSessions', () => {
     });
     expect(ids(result.current.sessions)).toEqual(['chat:a', 'chat:b']);
 
-    // chat:b gets new activity: it is page 1 now, and chat:a slides to page 2.
     server.setOrder([b, a]);
     await waitFor(() => expect(poll.run).toBeDefined());
     await act(async () => {
@@ -329,7 +321,6 @@ describe('useCompanionSessions', () => {
         void result.current.loadMore();
       });
       expect(result.current.loadingMore).toBe(true);
-      // The poll lands while loadMore's request is still in flight.
       act(() => {
         poll.run?.();
       });
@@ -441,21 +432,16 @@ describe('useCompanionSessions', () => {
       useCompanionSessions('agent-main', { archived: false, query: '' }),
     );
 
-    // The first refresh succeeds and arms the routine 10 s poll.
     await waitFor(() => expect(result.current.sessions).toHaveLength(1));
     await waitFor(() => expect(poll.armed).toBe(1));
 
-    // That poll flags the daemon as too old.
     await act(async () => {
       poll.run?.();
     });
     await waitFor(() => expect(result.current.daemonTooOld).toBe(true));
     expect(list).toHaveBeenCalledTimes(2);
-    // No further timer is armed once the daemon is flagged too old.
     expect(poll.armed).toBe(1);
 
-    // A manual refresh still asks the daemon, clears the flag, and re-arms
-    // the 10 s poll (R3).
     list.mockResolvedValue({ sessions: [], nextCursor: null });
     await act(async () => {
       await result.current.refresh();
@@ -542,7 +528,6 @@ describe('useCompanionSessions', () => {
     });
     expect(ids(result.current.sessions)).toEqual(['chat:new']);
 
-    // A walk begun after the changes shows the daemon's listing as it is.
     server.setOrder([sessionFixture('chat:new'), sessionFixture('chat:1')]);
     await act(async () => {
       await result.current.refresh();

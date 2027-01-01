@@ -23,12 +23,10 @@ import { Note } from './Note';
 export interface Permissions {
   mode: PermissionMode;
   confirmUnrestricted?: boolean;
-  /** Used only in Custom. */
   tools: string[];
   policy: ApprovalPolicy;
 }
 
-/** One row with the current mode; it opens the full list of modes. */
 export function PermissionsField({
   value,
   onChange,
@@ -101,7 +99,6 @@ export function PermissionsField({
           )}
         </CollapsiblePanel>
       </Collapsible>
-      {/* The open list already says what each mode allows. */}
       {!open && <Note>{current.summary}</Note>}
       {mode === 'unrestricted' && (
         <UnrestrictedNotice

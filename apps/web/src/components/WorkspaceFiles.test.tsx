@@ -22,7 +22,6 @@ const files = [
   { path: 'plan.txt', name: 'plan.txt', sizeBytes: 2000, modifiedAtMs: 1000 },
 ];
 
-/** Opens a file's row, which reads it. */
 async function openFile(name: string) {
   await waitFor(() => row(name));
   toggleRow(name);
@@ -168,7 +167,6 @@ it('searches real paths and renders escaped, read-only truncated previews', asyn
     truncated: true,
   });
   render(<WorkspaceFiles online />);
-  // The newest few first; the rest and the search come with See all.
   await waitFor(() => row('a.txt'));
   expect(screen.getAllByRole('listitem')).toHaveLength(5);
   expect(screen.queryByRole('searchbox')).toBeNull();

@@ -169,7 +169,6 @@ describe('useAgentEvents', () => {
 
     await waitFor(() => expect(result.current.status).toBe('reconnecting'));
     expect(warn).toHaveBeenCalled();
-    // Not reconnected immediately: still just the one stream.
     expect(streams).toHaveLength(1);
 
     await act(async () => {
@@ -230,8 +229,6 @@ describe('useAgentEvents', () => {
     const { streams } = scriptedAgentEvents();
     renderHook(() => useAgentEvents('agent-main'));
 
-    // The first RESYNC_BACKOFF_AFTER resync-only connections reconnect at
-    // once, same as a single isolated resync.
     for (let attempt = 0; attempt < RESYNC_BACKOFF_AFTER; attempt += 1) {
       const stream = streams[streams.length - 1];
       const expectedLength = streams.length + 1;
@@ -239,9 +236,6 @@ describe('useAgentEvents', () => {
       await waitFor(() => expect(streams).toHaveLength(expectedLength));
     }
 
-    // The next connection also only ever sees a resync: the streak is now
-    // RESYNC_BACKOFF_AFTER long, so this one waits for the normal back-off
-    // instead of reconnecting immediately.
     const flappingStream = streams[streams.length - 1];
     const beforeBackoff = streams.length;
     await act(async () =>
@@ -268,9 +262,6 @@ describe('useAgentEvents', () => {
       await waitFor(() => expect(streams).toHaveLength(expectedLength));
     }
 
-    // This time the connection also delivers a real event before its
-    // resync, which proves the stream is otherwise healthy and resets the
-    // streak: the next resync-only connection still reconnects at once.
     const healthyStream = streams[streams.length - 1];
     const run = runFixture('run_1');
     const beforeHealthy = streams.length;
@@ -293,10 +284,8 @@ describe('useAgentEvents', () => {
 
   it('stops for good when the daemon has no event stream', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    // Ruling 2: a plain 404 alone can't tell "the agent is gone" apart from
-    // "the daemon predates this route", so the hook probes the agent first;
-    // stubbing the probe to resolve simulates it existing (the route is the
-    // thing missing).
+    // Why: a 404 cannot tell a missing agent from a
+    // daemon without this route, so the agent is checked.
     vi.spyOn(daemon, 'getAgent').mockResolvedValue({
       agent: { state: { id: 'agent-main' } },
     } as never);
@@ -320,8 +309,6 @@ describe('useAgentEvents', () => {
     const { streams } = scriptedAgentEvents();
     renderHook(() => useAgentEvents('agent-main'));
 
-    // Cycle 1: snapshot, then an immediate drop (well short of
-    // STREAM_HEALTHY_AFTER_MS). The first back-off is the floor.
     await act(async () => streams[0].push(snapshotEvent([])));
     await act(async () => streams[0].end());
     await act(async () => {
@@ -329,10 +316,6 @@ describe('useAgentEvents', () => {
     });
     expect(streams).toHaveLength(2);
 
-    // Cycle 2: the same thing again. If the snapshot had reset the back-off
-    // counter, this would also reconnect after STREAM_RETRY_MIN_MS; instead
-    // the delay must have grown, since this connection never proved itself
-    // healthy either.
     await act(async () => streams[1].push(snapshotEvent([])));
     await act(async () => streams[1].end());
     await act(async () => {
@@ -352,8 +335,6 @@ describe('useAgentEvents', () => {
     const { streams } = scriptedAgentEvents();
     renderHook(() => useAgentEvents('agent-main'));
 
-    // Cycle 1: snapshot then drop — the floor delay, and the back-off
-    // counter climbs for next time.
     await act(async () => streams[0].push(snapshotEvent([])));
     await act(async () => streams[0].end());
     await act(async () => {
@@ -361,15 +342,12 @@ describe('useAgentEvents', () => {
     });
     expect(streams).toHaveLength(2);
 
-    // This connection gets its snapshot and then just stays open long
-    // enough to count as healthy, with no other event.
     await act(async () => streams[1].push(snapshotEvent([])));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(STREAM_HEALTHY_AFTER_MS);
     });
     await act(async () => streams[1].end());
 
-    // Back at the floor delay: STREAM_RETRY_MIN_MS is now enough again.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(STREAM_RETRY_MIN_MS);
     });

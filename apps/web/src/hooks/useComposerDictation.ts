@@ -45,13 +45,12 @@ function insert({ source, start, end }: Insertion, words: string) {
   if (!words) return { value: source, caret: end };
   const before = source.slice(0, start);
   const after = source.slice(end);
-  // Double-click selection can include a space. Keep the word boundary
-  // without adding spaces to deliberate replacements inside a word.
+  // Why: a double-click selection can include the space after the word.
   const left =
     start === end || /\s/u.test(source[start])
       ? joinWords(before, words)
       : before + words;
-  // Whisper can supply the same punctuation that's already in the draft.
+  // Why: Whisper can repeat punctuation that is already in the draft.
   if (/^[.,!?;:，。！？、]/u.test(after) && words.endsWith(after[0])) {
     return { value: left + after.slice(1), caret: left.length };
   }
@@ -62,8 +61,6 @@ function insert({ source, start, end }: Insertion, words: string) {
   return { value, caret: left.length };
 }
 
-/** Preview speech separately from the stored draft. Only a completed
- * recording commits an edit, so Escape can restore the original selection. */
 export function useComposerDictation(
   field: RefObject<HTMLTextAreaElement | null>,
   key: string,
@@ -137,7 +134,7 @@ export function useComposerDictation(
 
   function commit(words: string, target: Insertion) {
     if (!words.trim()) return;
-    // An external edit (for example a restored draft) always survives.
+    // Why: a draft changed elsewhere must always survive.
     const location = target.source === draft ? target : atEnd(draft);
     const { dictionary, autoClean } = readVoiceSettings();
     const raw = insert(location, applyDictationDictionary(words, dictionary));
@@ -205,7 +202,7 @@ export function useComposerDictation(
     onFocus: () => {
       focused.current = true;
     },
-    // The attachment preview may already contain deliberate user edits.
+    // Why: the attachment preview may already hold the owner's edits.
     append: (text: string) => {
       const next = insert(atEnd(draft), text);
       spoken.current = true;

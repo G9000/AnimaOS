@@ -1,6 +1,5 @@
 import type { Session } from '@animaos/sdk';
 
-/** A read-write chat of `agent-main` with every derived field. */
 export function sessionFixture(
   id: string,
   overrides: Partial<Session> = {},

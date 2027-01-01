@@ -127,7 +127,6 @@ describe('ComposerMode', () => {
         model={model()}
       />,
     );
-    // A stale Plan choice reads as Do: it cannot plan.
     await user.click(screen.getByRole('button', { name: /^Do, gpt-4\.1/ }));
     const plan = screen.getByRole('menuitemradio', { name: /^Plan/ });
     expect(plan).toBeDisabled();

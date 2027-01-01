@@ -35,8 +35,7 @@ describe('workspace-dev orchestration', () => {
   it.each([
     ['docs', ['@animaos/docs', '@animaos/contributor-docs']],
     ['game', ['Village game']],
-    ['playground', ['rust-daemon', '@animaos/playground']],
-    ['all', ['rust-daemon', '@animaos/web', '@animaos/playground', '@animaos/docs', '@animaos/contributor-docs', 'Village game']],
+    ['all', ['rust-daemon', '@animaos/web', '@animaos/docs', '@animaos/contributor-docs', 'Village game']],
   ] as const)('starts exactly the requested %s services', (surface, names) => {
     const plan = buildWorkspaceDevPlan('rust', { surface, env: {}, homeDir: '/home/dev' });
     expect(plan.processes.map(p => p.name)).toEqual(names);
@@ -53,7 +52,7 @@ describe('workspace-dev orchestration', () => {
   it('reuses one daemon for all assistant surfaces', () => {
     const plan = buildWorkspaceDevPlan('rust', { surface: 'all', reuseExistingHost: true });
     expect(plan.processes.map(p => p.name)).toEqual([
-      '@animaos/web', '@animaos/playground', '@animaos/docs', '@animaos/contributor-docs', 'Village game',
+      '@animaos/web', '@animaos/docs', '@animaos/contributor-docs', 'Village game',
     ]);
   });
 

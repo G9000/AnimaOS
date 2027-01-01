@@ -1,5 +1,3 @@
-/** Saves `text` as a file through a temporary link; the object URL is
- *  revoked after the click. */
 export function downloadText(
   filename: string,
   text: string,

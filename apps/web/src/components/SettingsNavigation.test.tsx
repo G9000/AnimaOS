@@ -142,7 +142,6 @@ describe('all settings, on a phone', () => {
     );
     expect(screen.getAllByRole('listitem')).toHaveLength(8);
     expect(screen.getByText('12 things remembered')).toBeVisible();
-    // Something waiting matters more than how the page is set.
     expect(screen.getByText('1 waiting for you')).toBeVisible();
     expect(screen.queryByText('Asks first')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /^Memory/ }));

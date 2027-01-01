@@ -46,16 +46,12 @@ export interface AutomationsPageProps {
   view: AutomationsView;
   agentId: string;
   agentName: string;
-  /** `LiveState.automationsVersion`, so an open history reads again. */
   version: number;
   online: boolean;
   destinations?: readonly AutomationDestination[];
-  /** An automation to open in the editor ("Edit automation" in a check-in). */
   focusId?: string | null;
   onFocusHandled?: () => void;
-  /** Goes to the main chat, at the automation's card when it is loaded. */
   onShowInChat: ShowInChat;
-  /** The step by step work, between the list and the check-in. */
   steps?: ReactNode;
 }
 
@@ -77,9 +73,6 @@ function destination(chip: DestinationChip): string {
 
 const rowId = (id: string) => `settings-automation-${id}`;
 
-/** What runs by itself: each automation as one row with its switch, and the
- *  rest when opened. What one says always lands in the main chat; the opened
- *  row says where else it goes. */
 export function AutomationsPage({
   view,
   agentId,
@@ -92,7 +85,6 @@ export function AutomationsPage({
   onShowInChat,
   steps,
 }: AutomationsPageProps) {
-  /** The automation being changed, or 'new'. */
   const [editing, setEditing] = useState<string | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -118,8 +110,7 @@ export function AutomationsPage({
     let saved = false;
     if (current) {
       saved = await view.update(current, {
-        // The daemon refuses an empty name; the target is sent only when
-        // the owner changed it.
+        // Why: the daemon refuses an empty name.
         ...(draft.name ? { name: draft.name } : {}),
         prompt: draft.prompt,
         ...(draft.target ? { target: draft.target } : {}),
@@ -152,7 +143,6 @@ export function AutomationsPage({
     />
   );
 
-  // The check-in has a row of its own, unless one of its runs needs the owner.
   const heartbeat = view.automations.find(
     (item) => item.preset === 'heartbeat' && !isInterrupted(item),
   );
@@ -166,8 +156,8 @@ export function AutomationsPage({
   ];
 
   const row = (automation: Automation, finished = false) => {
-    // Names and prompts can be the companion's: invisible
-    // characters are shown as markers, never rendered.
+    // Why: the companion may have written the
+    // name, so hidden characters are shown.
     const name = revealInvisible(automation.name).text;
     const prompt = revealInvisible(automation.prompt).text;
     const interrupted = isInterrupted(automation);
@@ -239,7 +229,6 @@ export function AutomationsPage({
             <>
               <pre className="automation-prompt">{prompt}</pre>
               <p>
-                {/* The row above says when, unless something is wrong. */}
                 {!finished &&
                   (interrupted || failures > 0) &&
                   `${scheduleSentence(automation.trigger)}. `}

@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { PhosphorIcon } from '../PhosphorIcon';
 
-/** One radio choice, as a full-width row. */
 export function Choice({
   name,
   checked,

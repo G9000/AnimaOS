@@ -108,7 +108,6 @@ describe('useAutomations', () => {
     expect(done).toBe(false);
     expect(result.current.error).toBe('This automation is already running');
     expect(result.current.errorStatus).toBe(409);
-    // Each action, and the 409, read the list again.
     expect(daemon.listAutomations).toHaveBeenCalledTimes(4);
   });
 
@@ -174,7 +173,6 @@ describe('useAutomations', () => {
         result.current.undo(result.current.automations[0]),
       ).rejects.toBe(refusal);
     });
-    // The page-level error stays empty; the 409 read the list again.
     expect(result.current.error).toBeNull();
     expect(daemon.listAutomations).toHaveBeenCalledTimes(2);
   });

@@ -19,11 +19,9 @@ use crate::console_session::{
     self, LaunchRefusal, Lifetime, SpentLaunchCodes, REMEMBERED_TTL_SECS, SESSION_HEADER,
 };
 
-const DEFAULT_LOCAL_UI_ORIGINS: [&str; 4] = [
+const DEFAULT_LOCAL_UI_ORIGINS: [&str; 2] = [
     "http://localhost:4200",
     "http://127.0.0.1:4200",
-    "http://localhost:4201",
-    "http://127.0.0.1:4201",
 ];
 const MAX_LOCAL_ADMIN_TOKEN_BYTES: usize = 4096;
 

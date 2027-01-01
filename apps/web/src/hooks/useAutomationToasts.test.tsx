@@ -6,7 +6,6 @@ import type { ChatAttention } from '../lib/automation-toasts';
 import { daemon } from '../lib/daemon-api';
 import { useAutomationToasts } from './useAutomationToasts';
 
-// The shared stream is replaced by one this test pushes events into.
 let emit: (event: AgentEvent) => void = () => undefined;
 vi.mock('./useAgentEvents', () => ({
   useAgentEvents: (_agentId: string | null, onEvent?: (e: AgentEvent) => void) => {

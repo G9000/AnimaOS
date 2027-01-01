@@ -15,8 +15,6 @@ const STATUS_LABELS: Record<ToolStep['status'], string> = {
   error: 'failed',
 };
 
-/** One tool call (spec §15.2): name, short arguments, a spinner then ✓ or ✗,
- *  its duration, and an expandable result. */
 export function ToolStepCard({
   step,
   agentId,
@@ -25,10 +23,7 @@ export function ToolStepCard({
 }: {
   step: ToolStep;
   awaitingApproval?: boolean;
-  /** The agent that ran it, for an app session's Stop. */
   agentId?: string;
-  /** Its session's latest snapshot is already shown under the steps: the
-   *  result opens as plain text. */
   pinned?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -78,9 +73,7 @@ export function ToolStepCard({
           <ChatExportDownload {...exported} />
         </div>
       )}
-      {/* Mounted only while open (a long result is never kept in the DOM),
-       *  so aria-controls above names the region only when it exists
-       *  (S3b-E). */}
+      {/* Why: a long result stays out of the DOM until opened. */}
       {open && (
         <div id={resultId} className="tool-step-result">
           {step.result === null ? (
@@ -133,8 +126,6 @@ export function ToolStepCard({
   );
 }
 
-/** An app or coding-agent snapshot as its card; anything else, or one cut
- *  short, as the plain result. */
 function StepResult({
   result,
   agentId,

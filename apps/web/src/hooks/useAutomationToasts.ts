@@ -15,32 +15,18 @@ import { useAgentEvents } from './useAgentEvents';
 import { useLatest } from './useLatest';
 import { useRenderScope } from './useRenderScope';
 
-/** The daemon commits a message and then announces it; a read that races the
- *  announcement tries again after these waits. */
+// Why: a read can race the announcement of the message it looks for.
 export const TOAST_READ_RETRY_MS: readonly number[] = [0, 400, 1_200];
-/** Messages read to find the announced one (it is among the newest). */
 const NEWEST_MESSAGES = 20;
 
 export interface AutomationToastsOptions {
   agentId: string | null;
-  /** The main chat's session; null until it is known. */
   mainSessionId: string | null;
   enabled: boolean;
-  /** What the owner is looking at, read when a message arrives. */
   attention: (sessionId: string) => ChatAttention;
-  /** Called for each toast shown (a system notification by default). */
   notify?: (toast: AutomationToast) => void;
 }
 
-/**
- * Toasts for what automations say in the main chat while the owner is not
- * looking at the bottom of it. The companion's event stream (the one stream
- * every view shares) announces each message of every session with
- * `message.created`. For possible side posts we read the message. An `automation` or
- * `automationNote` message becomes a toast unless the owner is already
- * looking at it. Only messages that arrive live are announced: a page that
- * loads later shows them in the chat itself.
- */
 export function useAutomationToasts({
   agentId,
   mainSessionId,
@@ -72,7 +58,6 @@ export function useAutomationToasts({
       pending.clear();
     };
   }, []);
-  // Another companion's chat starts clean.
   useEffect(() => {
     seen.current.clear();
   }, [agentId, mainSessionId]);
@@ -124,7 +109,8 @@ export function useAutomationToasts({
         enabled: on,
       } = latestRef.current;
       if (!on || event.agentId !== agent || !event.sessionId) return;
-      // Ordinary run commits aren't automation posts. Older streams may omit runId.
+      // Why: ordinary run messages are not automation
+      // posts, and older streams may omit runId.
       if ((event.runId || event.sessionId !== session) && !event.messageId.startsWith('automation:'))
         return;
       announce(event.agentId, event.sessionId, event.messageId);

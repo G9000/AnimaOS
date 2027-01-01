@@ -54,21 +54,15 @@ const GROUP_ORDER: readonly SessionGroupLabel[] = [
   'Older',
 ];
 
-/**
- * Whether a session is something the owner navigates to. An automation's own
- * check-in thread is not: everything it says lands in the main chat, and the
- * thread stays an implementation detail.
- */
+// Why: a check-in posts to the main chat, so its own thread stays hidden.
 export function shouldShowSession(session: Pick<Session, 'kind'>): boolean {
   return session.kind !== 'checkin';
 }
 
-/** Sessions are keyed by agent and id; helper sessions belong to other agents. */
 export function sessionKey(session: Pick<Session, 'agentId' | 'id'>): string {
   return `${session.agentId}\u0000${session.id}`;
 }
 
-/** The kinds present, in sidebar order (spec §15.1: only kinds that exist). */
 export function presentKinds(sessions: readonly Session[]): SessionKind[] {
   const kinds = new Set(sessions.map((session) => session.kind));
   return SESSION_KIND_ORDER.filter((kind) => kinds.has(kind));
@@ -81,11 +75,6 @@ function groupLabel(activityMs: number, today: number): SessionGroupLabel {
   return 'Older';
 }
 
-/**
- * Top-level sessions by last activity (local days). With `nestHelpers`, a
- * helper session sits under the listed session it came from; one whose parent
- * is not listed stays at the top level.
- */
 export function groupSessions(
   sessions: readonly Session[],
   now: Date = new Date(),
@@ -135,7 +124,6 @@ export function groupSessions(
   }));
 }
 
-/** A download name from a title, matching the daemon's export file name. */
 export function exportFileName(title: string): string {
   const stem = title
     .toLowerCase()

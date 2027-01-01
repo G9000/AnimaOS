@@ -264,8 +264,8 @@ describe('applyEvent', () => {
   });
 
   it('joins a step mid-stream without repeating text its snapshot carried', () => {
-    // "Hi 👋" is 5 UTF-16 units; the next delta was coalesced before the
-    // snapshot was taken and starts inside it (Review Focus 1).
+    // Why: the emoji is two UTF-16 units, and
+    // the next delta starts inside the snapshot.
     const state = applyAll([
       snapshotEvent([
         snapshotRun(running, { stepId: 'run_1:1', text: 'Hi 👋' }),
@@ -343,8 +343,7 @@ describe('applyEvent', () => {
   });
 
   it('keeps a card per step when two steps reuse one tool-call id', () => {
-    // Some providers number their calls per response, so `call_0` comes
-    // back in every step of a run.
+    // Why: some providers reuse call_0 in every step.
     const state = applyAll([
       snapshotEvent([snapshotRun(running)]),
       toolStartedEvent(running, 'call_0', 'search', 2, '{}', 'run_1:1'),
@@ -353,7 +352,6 @@ describe('applyEvent', () => {
         resultPreview: 'first',
       }),
       toolStartedEvent(running, 'call_0', 'search', 4, '{}', 'run_1:2'),
-      // A late start of step 1's call changes nothing.
       toolStartedEvent(running, 'call_0', 'search', 5, '{}', 'run_1:1'),
     ]);
 
@@ -520,7 +518,6 @@ describe('trimCommittedRun (S3b-B)', () => {
 
     expect(trimmed.runs.run_1.steps).toEqual([]);
     expect(trimmed.runs.run_1.tools).toEqual([]);
-    // Nothing else about the run changes.
     expect(trimmed.runs.run_1.run).toBe(state.runs.run_1.run);
   });
 
@@ -740,7 +737,6 @@ describe('approvals', () => {
         2,
       ),
     ]);
-    // A stop publishes no `run.started`; the terminal event ends the wait.
     expect(waiting.runs.run_1.approvals).toEqual([]);
 
     const stopped = applyEvent(

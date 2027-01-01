@@ -6,7 +6,6 @@ import type { ConsoleSessionClaim } from '../lib/console-session';
 export function App({
   consoleClaim,
 }: {
-  /** Trading the launch code this console was opened with, if any. */
   consoleClaim?: Promise<ConsoleSessionClaim>;
 }) {
   return (

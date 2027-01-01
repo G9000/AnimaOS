@@ -69,7 +69,6 @@ it('says in a line how each page stands', async () => {
     expect(result.current).toMatchObject({
       memory: 'Remembers 4 things',
       permissions: 'Earlier settings',
-      // Gmail and its calendar are one account, beside one chat app.
       connections: '2 connected',
       automations: '2 on',
       work: '1 task in progress, 2 drafts to send',

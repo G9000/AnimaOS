@@ -94,7 +94,6 @@ describe('SaveToMemory', () => {
       .mockResolvedValue({ kind: 'failed', message: 'Couldn’t save that.' });
     render(<SaveToMemory message={message} save={save} saved={null} />);
 
-    // Mounted empty, so the text arriving is announced.
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
     await user.click(screen.getByRole('button', { name: 'Save to memory' }));
     await waitFor(() =>

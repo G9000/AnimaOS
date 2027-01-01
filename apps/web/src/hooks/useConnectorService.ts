@@ -16,7 +16,6 @@ export const connectorClient = createDaemonClient({
   fetch: ownerFetch,
 }).connectors;
 
-/** Whose connections a card reads, and whether it may change them. */
 export const ConnectorContext = createContext({
   owner: '',
   online: true,
@@ -24,7 +23,6 @@ export const ConnectorContext = createContext({
   disabled: false,
 });
 
-// Reads and submitted writes belong to one owner/connection lifetime.
 export function useConnectorService<T>(
   load: (explicit: boolean, current: () => boolean) => Promise<T>,
 ) {
@@ -89,7 +87,6 @@ export function useConnectorService<T>(
       counter.value++;
       window.clearInterval(timer);
     };
-    // Refresh captures this exact connection lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lifetime.token]);
   async function run<R>(

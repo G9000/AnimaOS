@@ -6,7 +6,7 @@ export const ChatExportScope = createContext<{
   sessionId: string;
 } | null>(null);
 
-/** Only this known relative endpoint can become an authenticated download. */
+// Why: only this known relative endpoint may become an authenticated download.
 export function chatExportTarget(
   url: string | undefined,
 ): { agentId: string; sessionId: string } | null {

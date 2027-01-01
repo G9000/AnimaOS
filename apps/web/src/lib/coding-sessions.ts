@@ -1,7 +1,3 @@
-// Tool results from app sessions (a terminal app the agent drives) and ACP
-// sessions (an external agent driven over the Agent Client Protocol). The daemon
-// returns them as JSON; anything that does not read as one falls back to the
-// plain result.
 
 export type AppSessionStatus = 'running' | 'exited' | 'stopped';
 
@@ -33,7 +29,6 @@ export interface AcpStep {
   title: string;
   toolKind: string;
   status: AcpStepStatus;
-  /** The owner's answer when the external agent asked first. */
   decision: 'allowed' | 'denied' | 'cancelled' | null;
 }
 
@@ -47,9 +42,7 @@ export interface AcpSessionView {
   stopReason: string | null;
   plan: AcpPlanEntry[];
   steps: AcpStep[];
-  /** What the external agent said last. */
   message: string;
-  /** A permission it asked for that has no answer yet. */
   waitingOn: { title: string; toolKind: string } | null;
 }
 
@@ -108,7 +101,7 @@ function parseApp(json: Json): AppSessionView | null {
   const rows = Array.isArray(screen?.rows)
     ? screen.rows.filter((row): row is string => typeof row === 'string')
     : [];
-  // Trailing blank rows are the unused part of the terminal.
+  // Why: blank rows at the end are unused terminal space.
   while (rows.length > 0 && rows[rows.length - 1].trim() === '') rows.pop();
   return {
     kind: 'app_session',
@@ -141,7 +134,6 @@ function parseAcp(json: Json): AcpSessionView | null {
         messageOpen = true;
         continue;
       case 'agent_thought':
-        // A thought between message chunks does not end the message.
         continue;
       case 'plan':
         plan = (Array.isArray(event.entries) ? event.entries : [])
@@ -212,9 +204,7 @@ function parseAcp(json: Json): AcpSessionView | null {
   };
 }
 
-/** A external agent's later snapshot on top of an earlier one: each read only
- *  carries what happened since the last, so plan, steps and the last message
- *  carry over until something newer replaces them. */
+// Why: each read carries only what is new, so older parts stay until replaced.
 export function mergeAcpSnapshots(
   earlier: AcpSessionView,
   later: AcpSessionView,
@@ -236,8 +226,6 @@ export function mergeAcpSnapshots(
   };
 }
 
-/** An app or ACP session snapshot from a tool result, or null when the
- *  result is something else, cut short or malformed. */
 export function parseCodingSession(
   result: string | null,
 ): CodingSessionView | null {
@@ -256,12 +244,10 @@ export function parseCodingSession(
   return null;
 }
 
-/** "~/code/uploader" for a path under a home folder. */
 export function shortPath(path: string): string {
   return path.replace(/^(?:\/Users|\/home)\/[^/]+(?=\/|$)/, '~');
 }
 
-/** "2:14" or "1:02:14". */
 export function formatClock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const hours = Math.floor(total / 3600);

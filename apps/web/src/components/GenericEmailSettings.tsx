@@ -14,7 +14,6 @@ const endpoint = (port: number): EmailEndpoint => ({
   username: '',
 });
 
-/** Passwords stay only in this form's lifetime and the submitted request. */
 export function GenericEmailSettings({
   agentId,
   online,

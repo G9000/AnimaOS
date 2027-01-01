@@ -1,4 +1,3 @@
-/** References without trusted metadata are visible text, never fake links. */
 export function AttachmentReferences({ ids }: { ids: readonly string[] }) {
   if (!ids.length) return null;
   return (

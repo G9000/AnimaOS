@@ -87,7 +87,7 @@ The environment handed to the daemon (`hosts/anima/src/server_env.rs`; values al
 | `ANIMA_LOCAL_ADMIN_TOKEN_FILE`                        | the path of `admin-token` (a path, not the token, because the environment of a process is readable by other processes of the same user) |
 | `ANIMA_SUPERVISOR_URL`, `ANIMA_SUPERVISOR_TOKEN_FILE` | the control API address and the path of `control-token`                                                                                 |
 
-Because `ANIMA_SUPERVISOR_URL` is set, the daemon accepts only the configured origins for owner actions, not the dev origins on ports 4200 and 4201.
+Because `ANIMA_SUPERVISOR_URL` is set, the daemon accepts only the configured origins for owner actions, not the dev origins on port 4200.
 
 ## Stop vs Quit
 

@@ -3,7 +3,8 @@ import { useResetOnChange } from '../hooks/useResetOnChange';
 import { daemon } from '../lib/daemon-api';
 import { ChatExportScope } from './sessions/ChatExportDownload';
 
-/** Only the known relative endpoint can use the authenticated owner transport. */
+// Why: only this known relative endpoint may
+// use the owner's authenticated transport.
 export function workspaceFileTarget(url: string | undefined): string | null {
   const match =
     url && /^\/api\/workspace\/file\/download\?path=([^&#]+)$/.exec(url);

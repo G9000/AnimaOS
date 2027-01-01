@@ -1,8 +1,6 @@
 import type { Skill, SessionCompactInput } from '@animaos/sdk';
 import { parseChatModelCommand } from './chat-model-command';
 
-/** Composer slash commands (spec §15.3). `/<skill>` comes from the owner's
- *  skills (M5). */
 export type SlashCommandName =
   | 'new'
   | 'clear'
@@ -26,27 +24,17 @@ export type SlashCommandName =
   | 'help';
 
 export interface SlashCommand {
-  /** A built-in command's name, or a skill's slug. */
   name: string;
   description: string;
-  /** Set when the command needs text after its name, e.g. `a title`. */
   needs?: string;
-  /** How the menu shows that text, e.g. `<title>`. */
   placeholder?: string;
-  /** Set on `/<skill-slug>`: the message is sent with this skill. */
   skill?: string;
-  /** A built-in instruction handled by the daemon as an ordinary task. */
   turn?: boolean;
-  /** Optional arguments validated by the command itself. */
   acceptsArgument?: boolean;
-  /** Another name for this command; the menu lists it only when its
-   *  main name does not match. */
   aliasOf?: string;
 }
 
-/** A skill's description in the menu, at most this many characters. */
 export const MAX_SKILL_COMMAND_DESCRIPTION = 80;
-/** A `/skill` message in a Telegram session (the daemon refuses it too). */
 export const SKILL_NOT_IN_TELEGRAM_CHAT =
   'Skills can’t be used in a Telegram chat.';
 
@@ -102,7 +90,6 @@ export const SLASH_COMMANDS: readonly (SlashCommand & {
   { name: 'help', description: 'Show every command' },
 ];
 
-/** The menu's sections, in order; skills come last. */
 export const SLASH_COMMAND_GROUPS = [
   'Chat',
   'Model',
@@ -135,14 +122,11 @@ const GROUP_OF: Record<SlashCommandName, SlashCommandGroup> = {
   help: 'Help',
 };
 
-/** Which menu section a command sits in. */
 export function slashCommandGroup(command: SlashCommand): SlashCommandGroup {
   if (command.skill) return 'Skills';
   return GROUP_OF[command.name as SlashCommandName] ?? 'Skills';
 }
 
-/** `/<slug>` for each enabled, active skill that does not shadow a
- *  built-in command (spec §15.3). */
 export function skillSlashCommands(
   skills: readonly Skill[],
   builtins: readonly SlashCommand[] = SLASH_COMMANDS,
@@ -163,12 +147,9 @@ export function skillSlashCommands(
 
 export interface ParsedSlashCommand {
   command: SlashCommand;
-  /** The text after the command's name, trimmed. */
   argument: string;
 }
 
-/** The command `text` starts with, or null to send it as a message: text
- *  that matches no command is an ordinary message (spec §15.3). */
 export function parseSlashCommand(
   text: string,
   commands: readonly SlashCommand[] = SLASH_COMMANDS,
@@ -179,7 +160,6 @@ export function parseSlashCommand(
   return command ? { command, argument: (match[2] ?? '').trim() } : null;
 }
 
-/** The commands matching the first word while only it is typed. */
 export function slashSuggestions(
   draft: string,
   commands: readonly SlashCommand[] = SLASH_COMMANDS,
@@ -190,20 +170,15 @@ export function slashSuggestions(
   const names = new Set(found.map((item) => item.name));
   const order = (item: SlashCommand) =>
     SLASH_COMMAND_GROUPS.indexOf(slashCommandGroup(item));
-  // In menu order, so the arrow keys walk the sections top to bottom.
   return found
     .filter((item) => !item.aliasOf || !names.has(item.aliasOf))
     .sort((a, b) => order(a) - order(b));
 }
 
-/** What each command does in the open session; a missing handler means the
- *  command is not available there. */
 export type SlashCommandHandlers = Partial<
   Record<SlashCommandName, (argument: string) => void>
 >;
 
-/** Runs a built-in command: null when it ran, otherwise why it could not.
- *  A skill is sent as a message by the caller, never run here. */
 export function runSlashCommand(
   parsed: ParsedSlashCommand,
   handlers: SlashCommandHandlers,
@@ -215,8 +190,7 @@ export function runSlashCommand(
   if (!handler) return `/${command.name} is not available here.`;
   if (command.needs && !argument)
     return `Add ${command.needs} after /${command.name}.`;
-  // An argument-less command with text after it (S3b-D): refused, not
-  // silently ignored, so the extra text is never discarded.
+  // Why: extra text is refused, not silently dropped.
   if (!command.needs && !command.acceptsArgument && argument)
     return `/${command.name} takes no text.`;
   if (command.name === 'compact') {
@@ -234,7 +208,6 @@ export function runSlashCommand(
   return null;
 }
 
-/** Keep parsing local so invalid commands remain visible in the composer. */
 export function parseCompactOptions(argument: string): SessionCompactInput {
   const text = argument.trim();
   if (!text) return {};

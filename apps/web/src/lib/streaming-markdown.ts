@@ -13,7 +13,7 @@ const prose = unified()
   .use(remarkMath, { singleDollarTextMath: false })
   .freeze();
 
-// Only change delimiters in prose. Code samples and link targets stay literal.
+// Why: code samples and link targets must stay as written.
 export function normalizeMath(text: string): string {
   if (!/\\[([]|\$(?:[ \t]*\d|[A-Z_])/.test(text)) return text;
   const ranges: { start: number; end: number }[] = [];
@@ -28,7 +28,7 @@ export function normalizeMath(text: string): string {
     const start = position?.start.offset;
     const end = position?.end.offset;
     if (start == null || end == null) return;
-    // Markdown emphasis can split TeX operators, as in \(a*b*c\).
+    // Why: Markdown emphasis can split a formula such as a*b*c.
     const last = ranges.at(-1);
     if (last && /^[*_~]*$/.test(text.slice(last.end, start))) last.end = end;
     else ranges.push({ start, end });
@@ -43,7 +43,6 @@ export function normalizeMath(text: string): string {
       .replace(/(?<![\\$])\$(?!\$)/g, (marker, offset: number) => {
         const at = start + offset;
         if (at <= pairedUntil) return marker;
-        // A formula can span several text nodes, including a URL inside TeX.
         const after = text.slice(at + 1);
         const pair = /^[^$\r\n]+(?<!\s)\$(?![\w$])/.exec(after);
         if (pair) {
@@ -73,7 +72,7 @@ export function splitStream(
   source: string,
   previous?: MarkdownStream,
 ): MarkdownStream {
-  // Definitions can change links and footnotes anywhere in the document.
+  // Why: a definition can change links anywhere in the document.
   if (source.includes(']:') || source.includes('[^')) {
     return { source, blocks: [{ start: 0, text: source }] };
   }
@@ -93,7 +92,7 @@ export function splitStream(
       const offset = children[i].position?.start.offset;
       const end = children[i - 1].position?.end.offset;
       if (offset == null || end == null) continue;
-      // A partial line like "2" can still become part of the preceding list.
+      // Why: a partial line such as "2" can still join the list above.
       if (!tail.includes('\n', offset)) break;
       if (!/\n[ \t]*\r?\n/.test(tail.slice(end, offset))) continue;
       const next = base + tail.lastIndexOf('\n', offset - 1) + 1;

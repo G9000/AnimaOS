@@ -13,7 +13,6 @@ interface Props {
 
 interface Snapshot {
   search: string;
-  /** "External memory: <id> — ready"; absent for the default `none`. */
   externalMemory: string | null;
   enabled: boolean;
   provider: string;
@@ -27,8 +26,8 @@ interface Snapshot {
 
 type Boundary = ReturnType<typeof useRenderScope>;
 
-// The SDK readiness method has no abort signal. An unmounted panel cannot free
-// its read: only the actual settlement admits another check on this page.
+// Why: the read has no abort signal, so
+// only its own end may allow another check.
 let pendingRead: Promise<MemoryReadiness> | null = null;
 const ownerListeners = new Set<() => void>();
 
@@ -66,8 +65,7 @@ function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-// Only short configuration identifiers are displayable. In particular, paths,
-// URLs, controls, and the diagnostic storageFile never enter rendered state.
+// Why: paths, URLs and control characters must never reach the screen.
 function name(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -89,8 +87,7 @@ function modelName(value: unknown): value is string {
 
 const FALLBACK_GENERIC = 'the search model could not load';
 
-// The daemon leaves paths and URLs out of the reason; anything that still
-// looks like one, or carries controls, shows the generic reason instead.
+// Why: a reason that looks like a path or URL is replaced with a generic one.
 function fallbackReason(
   value: unknown,
   generic: string = FALLBACK_GENERIC,
@@ -107,7 +104,6 @@ function fallbackReason(
     : generic;
 }
 
-// The search model loads in the background after boot; `null` is malformed.
 function searchStatus(embeddings: Record<string, unknown>): string | null {
   switch (embeddings.status) {
     case 'downloading':
@@ -129,8 +125,6 @@ function searchStatus(embeddings: Record<string, unknown>): string | null {
   }
 }
 
-// The external memory provider beside the local store. `none` shows nothing;
-// a malformed entry shows nothing rather than failing the whole status.
 function externalMemoryStatus(value: unknown): string | null {
   const provider = record(value);
   if (!provider || !name(provider.id) || provider.id === 'none') return null;
@@ -225,7 +219,7 @@ export function MemorySearchStatus({ agentId, online, epoch }: Props) {
         try {
           snapshot = projectReadiness(value);
         } catch {
-          // The response is diagnostic data; keep failures generic.
+          // Why: the response is diagnostic data, so failures stay generic.
         }
         settle(snapshot);
       },

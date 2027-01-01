@@ -33,7 +33,6 @@ import { statusFixture } from './test/system';
 import { deferred, snapshot } from './test/view-harness';
 import { ViewHarness } from './ViewHarness';
 
-/** Setup itself has its own tests; here it only hands over an agent. */
 const setup = vi.hoisted(() => ({
   finish: null as null | ((snapshot: unknown) => void),
 }));
@@ -52,7 +51,6 @@ let runs: Run[];
 let session: Session;
 let welcome: ReturnType<typeof vi.spyOn<typeof daemon, 'welcomeAgent'>>;
 
-/** What setup's own create answers: the owner's permission choice is saved. */
 function created(id = 'agent-main', name = 'Nova'): DaemonSnapshot {
   const made = snapshot(id, name, Date.now());
   made.state.config.permissionMode = 'balanced';
@@ -195,7 +193,6 @@ async function finishSetup(agent: DaemonSnapshot = created()) {
   act(() => setup.finish!(agent));
 }
 
-/** The same address and saved choices in a new page. */
 async function reload() {
   cleanup();
   render(<ViewHarness />);
@@ -222,7 +219,6 @@ it('asks a new agent once, shows it working, then the greeting with offers', asy
   const events = scriptedAgentEvents();
   window.history.replaceState(null, '', '/#/models');
   await finishSetup();
-  // Nothing of the empty chat flashes before the greeting is known.
   nothingOffered();
   await waitFor(() => expect(window.location.hash).toBe('#/s/chat%3Amain'));
   await screen.findByRole('region', { name: 'Nova is replying' });
@@ -262,8 +258,8 @@ it('greets when a poll lists the new agent before setup hands it over', async ()
 });
 
 it('does not greet an agent brought back with a saved workspace', async () => {
-  // The daemon rebuilds it from anima.yaml: no messages and a new creation
-  // time, but no permission choice.
+  // Why: the daemon rebuilds agents from anima.yaml
+  // with a new creation time but no permission choice.
   await finishSetup(snapshot('agent-main', 'Nova', Date.now()));
   await ordinaryChat();
   expect(welcome).not.toHaveBeenCalled();
@@ -366,7 +362,6 @@ it('asks again after a reload that cut the request off', async () => {
   welcome.mockReturnValueOnce(request.promise);
   await finishSetup();
   await waitFor(() => expect(welcome).toHaveBeenCalledTimes(1));
-  // A page being left sees its requests fail.
   await act(async () =>
     request.reject(new DaemonConnectionError('', new TypeError('aborted'))),
   );
@@ -407,7 +402,6 @@ it('keeps a dismissed offer away and ends the offers with the third message', as
       screen.queryByRole('list', { name: 'Optional next steps' }),
     ).toBeNull(),
   );
-  // It is over for good, even if the chat gets short again.
   messages = [greeting()];
   await reload();
   await screen.findByText(HELLO);

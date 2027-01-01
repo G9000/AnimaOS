@@ -29,7 +29,6 @@ const PROJECT_SOURCE_LABELS = {
   cursor: 'Cursor rules',
 };
 
-/** Where the personality comes from, in plain words. */
 const IDENTITY_LABELS: Record<AgentFilesPreview['identitySource'], string> = {
   legacy: 'Saved in settings (no SOUL.md file)',
   workspace_soul: 'SOUL.md in the workspace',
@@ -57,12 +56,6 @@ const STATE_LABELS: Record<AgentFileManifestEntry['state'], string> = {
 const used = (entry: AgentFileManifestEntry) =>
   entry.state === 'loaded' || entry.state === 'truncated';
 
-/**
- * Project rule files (AGENTS.md, CLAUDE.md, Cursor rules) the agent reads
- * from its workspace, as a current preview. They are edited in the folder;
- * new runs read the current files, while an active run keeps its accepted
- * snapshot, including after compaction.
- */
 export function AgentFilesPanel({
   agentId,
   loadPreview = daemon.agentFilesPreview,
@@ -160,7 +153,6 @@ function PreviewDetails({ preview }: { preview: AgentFilesPreview }) {
       </SettingsCard>
     );
   }
-  // Files it looked for but did not find stay in the technical details.
   const found = preview.entries.filter((entry) => entry.state !== 'missing');
   return (
     <>

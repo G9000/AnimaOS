@@ -6,8 +6,6 @@ const HELPER_STATUS: Record<ToolStep['status'], string> = {
   error: 'Failed',
 };
 
-/** A helper or delegated run started by a tool call (spec §15.2): its live
- *  status and a way into its session. */
 export function HelperCard({
   step,
   target,

@@ -3,7 +3,6 @@ import { MarkdownMessage } from '../MarkdownMessage';
 import type { SessionSummary } from '@animaos/sdk';
 import { CheckIcon, ChevronIcon, SparkIcon } from '../icons';
 
-/** The persisted compaction result, available even outside the loaded page. */
 export function KeptSummary({
   summary,
   onShowOriginals,
@@ -57,9 +56,6 @@ export function KeptSummary({
   );
 }
 
-/** Where the companion's view of the session begins (spec §5.3). Manual
- *  Compact disables and shows progress while its request is in flight
- *  (S3b-C). */
 export function TrimmedDivider({
   onCompact,
   compacting = false,
@@ -69,9 +65,7 @@ export function TrimmedDivider({
 }) {
   return (
     <div className="context-trimmed">
-      {/* The separator role belongs on a decorative element, never one
-       *  wrapping the interactive Compact button (ARIA forbids focusable
-       *  descendants of role="separator"). */}
+      {/* Why: ARIA forbids focusable children inside a separator. */}
       <span className="context-trimmed-rule" role="separator" />
       <span className="context-trimmed-text">
         Older messages are outside anima’s working memory · they stay here in
@@ -91,8 +85,6 @@ export function TrimmedDivider({
   );
 }
 
-/** A helper session's user turn, credited to the agent that wrote it
- *  (the delegating companion, or the peer that sent it). */
 export function DelegatedTurn({ from, text }: { from: string; text: string }) {
   return (
     <div className="delegated-turn">

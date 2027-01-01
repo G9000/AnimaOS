@@ -22,42 +22,32 @@ import {
 } from '../lib/usage';
 
 export interface UsageOptions {
-  /** False while the daemon is offline: nothing is read. */
   enabled: boolean;
   days: UsageRangeDays;
   agentId: string | null;
-  /** Include usage from every agent instead of filtering to `agentId`. */
   allAgents?: boolean;
-  /** `LiveState.epoch`: bumped by every snapshot and resync. */
   epoch: number;
-  /** The clock; tests fix it. */
   now?: () => Date;
 }
 
 export interface UsageView {
   range: UsageRange;
-  /** Every day of the range, ascending. */
   days: UsageGroup[];
   models: UsageGroup[];
   sources: UsageGroup[];
   sessions: UsageGroup[];
   totals: UsageTotals | null;
-  /** The range's last day. */
   today: UsageTotals | null;
   truncated: boolean;
   loaded: boolean;
   error: string | null;
-  /** The HTTP status of the failed read, when the daemon refused it. */
   errorStatus: number | null;
   refresh: () => void;
-  /** Reads the range's CSV and downloads it; true when it did. */
   exportCsv: () => Promise<boolean>;
 }
 
 const GROUPS: readonly UsageGroupBy[] = ['day', 'model', 'source', 'session'];
 
-/** A list that did not change keeps its array, so a harness that goes quiet
- *  does not render again (the empty reload included). */
 function keepSame<T>(previous: T, next: T): T {
   return JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
 }
@@ -68,7 +58,6 @@ function rangeFor(days: number, now: () => Date): UsageRange {
 
 const NO_GROUPS: UsageGroup[] = [];
 
-/** The Usage page's data (spec §15.4): four summaries over the range. */
 export function useUsage({
   enabled,
   days,
@@ -97,7 +86,6 @@ export function useUsage({
     setPreviousScope(scope);
     setExportError(null);
   }
-  // The newest read wins; a late answer to an older one is dropped.
   const sequence = useRef(0);
   const unmounted = useRef(false);
   const daysRef = useLatest(days);
@@ -165,7 +153,6 @@ export function useUsage({
 
   useEffect(() => {
     if (!enabled || (!agentId && !allAgents)) return;
-    // State changes only after all awaited daemon responses have settled.
     // eslint-disable-next-line react/set-state-in-effect
     void load();
   }, [enabled, agentId, allAgents, days, epoch, load]);
@@ -178,8 +165,7 @@ export function useUsage({
   const exportCsv = useCallback(async () => {
     const owner = agentRef.current;
     if (!owner && !allAgents) return false;
-    // The range as of the click, from the current selection and clock: the
-    // last read may be older than either.
+    // Why: the last read may be older than the current selection or date.
     const { from, to } = usageRange(daysRef.current, clock.current());
     setExportError(null);
     try {
@@ -191,7 +177,6 @@ export function useUsage({
       downloadText(usageCsvFilename({ from, to }), text, 'text/csv');
       return true;
     } catch (error) {
-      // The daemon's own words for a refused range; anything else is generic.
       if (!unmounted.current)
         setExportError(
           error instanceof DaemonHttpError && error.status === 400

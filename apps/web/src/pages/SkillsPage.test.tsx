@@ -56,7 +56,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** One skill's row, once the list has loaded. */
 const skillRow = (name: string) => waitFor(() => row(name));
 
 describe('SkillsPage', () => {
@@ -112,7 +111,6 @@ describe('SkillsPage', () => {
     expect(
       within(card).getByText(/wrote this after looking back at a task/),
     ).toBeVisible();
-    // Its record's ids say nothing to the owner.
     expect(card).not.toHaveTextContent(/review-1|run-source/);
     await user.click(
       within(card).getByRole('button', { name: 'See the task' }),
@@ -134,7 +132,6 @@ describe('SkillsPage', () => {
     const notes = await skillRow('Notes');
     expect(within(notes).getByText('/notes')).toBeVisible();
     expect(row('Plan')).toHaveTextContent('Its file changed');
-    // The switch sits on the skill's row, beside its name.
     await user.click(screen.getByRole('switch', { name: 'Notes' }));
     await waitFor(() => expect(daemon.listSkills).toHaveBeenCalledTimes(2));
     expect(toggle).toHaveBeenCalledWith('notes', false);
@@ -690,7 +687,6 @@ describe('SkillsPage', () => {
 
   it('opens the editor when the detail shows the file at the approved hash', async () => {
     const user = userEvent.setup();
-    // The list is stale: the detail's own skill record has the new hash.
     vi.mocked(daemon.skill).mockResolvedValue({
       skill: skillFixture('notes', { approvedHash: 'b'.repeat(64) }),
       file: {

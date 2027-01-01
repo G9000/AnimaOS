@@ -7,8 +7,8 @@ import {
 } from 'react';
 import { readAppearancePreferences } from '../../lib/appearance-preferences';
 
-/** Web Animations and the delayed unmount run outside CSS. Check the
- * current choice on each action, just like the motion rules in the shell. */
+// Why: Web Animations ignore the CSS motion
+// setting, so check it on each action.
 export function reduceArtifactMotion() {
   return readAppearancePreferences().reduceMotion ||
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
@@ -49,7 +49,6 @@ export function useArtifactFullscreenMotion(
         setFullscreen(next);
         return;
       }
-      // Measure the current animated bounds too, so a quick reversal stays continuous.
       const from = slot.getBoundingClientRect();
       const container = layout.getBoundingClientRect();
       if (
@@ -77,7 +76,6 @@ export function useArtifactFullscreenMotion(
             width: container.width - chatWidth,
             height: container.height,
           };
-      // Remain a fixed, isolated overlay until the return animation has finished.
       setFullscreen(true);
       setMotion({ kind: 'resize', from, to, fullscreen: next });
     },
@@ -105,7 +103,6 @@ export function useArtifactFullscreenMotion(
         onComplete();
         return;
       }
-      // Freeze any in-flight expansion at its visible bounds before fading it out.
       const opacity = getComputedStyle(slot).opacity || '1';
       setFullscreen(true);
       setMotion({ kind: 'close', from, opacity, onComplete });
@@ -154,7 +151,6 @@ export function useArtifactFullscreenMotion(
     void animation.finished.then(complete, complete);
     return () => {
       cancelled = true;
-      // Remove filled geometry only after React has committed the final layout.
       animation.cancel();
     };
   }, [motion]);

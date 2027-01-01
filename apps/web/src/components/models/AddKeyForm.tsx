@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { daemon } from '../../lib/daemon-api';
 import { primaryBtnCls } from '../ui-bits';
 
-/** Shown when the daemon has no key file, so added keys are not saved. */
 export const KEYS_NOT_PERSISTED_NOTE =
   'Keys added here last until the daemon restarts. Set ANIMAOS_RS_PROVIDER_KEYS_FILE to keep them.';
 
@@ -16,11 +15,7 @@ function errorText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
 
-/**
- * A password-style field that hands an API key to the daemon. The key is held
- * only while it is typed: it is never logged or shown again, and it is cleared
- * once the daemon has taken it.
- */
+// Why: the key is held only while typed and is never logged or shown again.
 export function AddKeyForm({
   providers,
   buttonLabel,
@@ -29,12 +24,10 @@ export function AddKeyForm({
   warnIfNotPersisted = false,
   onAdded,
 }: {
-  /** Where the key can go; a picker shows when there is more than one. */
   providers: readonly KeyProvider[];
   buttonLabel: string;
   variant?: 'settings' | 'onboarding';
   disabled?: boolean;
-  /** Ask the daemon and say so when keys for the chosen provider won't be saved. */
   warnIfNotPersisted?: boolean;
   onAdded?: (provider: string) => void | Promise<void>;
 }) {
@@ -58,14 +51,12 @@ export function AddKeyForm({
             ),
           );
       })
-      // Without the answer there is nothing to warn about.
       .catch(() => undefined);
     return () => {
       live = false;
     };
   }, [warnIfNotPersisted]);
 
-  // The chosen provider can vanish once it holds a key; fall back to the first.
   const fallbackProvider = providers[0]?.id ?? '';
   if (
     !providers.some((provider) => provider.id === chosen) &&

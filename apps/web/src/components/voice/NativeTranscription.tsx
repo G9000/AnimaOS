@@ -12,7 +12,6 @@ import { PhosphorIcon } from '../PhosphorIcon';
 export interface NativeVoiceScope {
   agentId: string;
   sessionId?: string;
-  /** Reuses the same session as the selected READY upload, including new chats. */
   ensureSession(): Promise<string>;
 }
 type Boundary = ReturnType<typeof useRenderScope>;
@@ -36,7 +35,6 @@ const UNAVAILABLE = {
     'Transcription is unavailable. Try again after the daemon service is available.',
 } as const;
 
-/** Selected-file transcription stays ephemeral until the separate Use action. */
 export function NativeTranscription({
   scope,
   conversationKey,
@@ -93,7 +91,7 @@ export function NativeTranscription({
     const previous = operation.current;
     if (!previous) return;
     operation.current = null;
-    // Dispatch before aborting the POST; the DELETE must not inherit its signal.
+    // Why: cancel must be sent before the abort and must not share its signal.
     try {
       void daemon.voice
         .cancel(previous.agentId, previous.sessionId, previous.operationId)

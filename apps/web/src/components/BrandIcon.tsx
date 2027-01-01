@@ -22,8 +22,6 @@ const BRANDS = {
 
 export type Brand = keyof typeof BRANDS;
 
-/** A service's own mark, from `assets/brands`. Decorative: the name beside
- *  it is what a screen reader hears. */
 export function BrandIcon({
   brand,
   size = 22,

@@ -3,7 +3,7 @@ import type { TrackerPayload } from '@animaos/sdk';
 const inputClass =
   'w-full min-w-28 rounded border border-line bg-panel px-2 py-1 text-sm disabled:opacity-60';
 
-/** Native controls render saved data; result content never runs as code. */
+// Why: result content is data and must never run as code.
 export function TrackerResult({
   payload,
   onChange,

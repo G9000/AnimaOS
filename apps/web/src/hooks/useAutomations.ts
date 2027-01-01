@@ -12,13 +12,9 @@ import { daemon } from '../lib/daemon-api';
 import { useResetOnChange } from './useResetOnChange';
 
 export interface AutomationsOptions {
-  /** The companion whose automations these are; null reads nothing. */
   agentId: string | null;
-  /** `LiveState.automationsVersion`: bumped by every `automation.updated`. */
   version: number;
-  /** `LiveState.epoch`: bumped by every snapshot and resync. */
   epoch: number;
-  /** False while the daemon is offline: nothing is read. */
   enabled: boolean;
 }
 
@@ -26,24 +22,16 @@ export interface AutomationsView {
   automations: Automation[];
   loaded: boolean;
   error: string | null;
-  /** The HTTP status of the failed action, when the daemon refused it. */
   errorStatus: number | null;
   refresh: () => void;
-  /** Each answers true when the daemon took it, after the list was read
-   *  again. */
   create: (input: AutomationInput) => Promise<boolean>;
   createHeartbeat: (timeZone: string) => Promise<boolean>;
   update: (automation: Automation, patch: AutomationPatch) => Promise<boolean>;
   setEnabled: (automation: Automation, enabled: boolean) => Promise<boolean>;
   remove: (automation: Automation) => Promise<boolean>;
-  /** Deletes like `remove`, but a refusal rejects with the daemon's error
-   *  instead of landing in `error`: the notice card's Undo shows it. */
   undo: (automation: Automation) => Promise<boolean>;
   runNow: (automation: Automation) => Promise<boolean>;
-  /** Marks a one-time reminder done. Like `undo`, a refusal rejects with the
-   *  daemon's error so the reminder card shows it. */
   complete: (automation: Automation) => Promise<boolean>;
-  /** Snoozes a fired one-time reminder; refusals reject as `complete`'s. */
   snooze: (automation: Automation, minutes: number) => Promise<boolean>;
   resend?: (
     automation: Automation,
@@ -57,7 +45,6 @@ function message(error: unknown): string {
     : COMPANION_UNREACHABLE;
 }
 
-/** The companion's automations (spec §15.4, §15.5 `useAutomations`). */
 export function useAutomations({
   agentId,
   version,
@@ -71,7 +58,6 @@ export function useAutomations({
   const [actionStatus, setActionStatus] = useState<number | null>(null);
   const reading = useRef<AbortController | null>(null);
 
-  // One agent's list and problems are never shown as another's.
   useResetOnChange([agentId], () => {
     setAutomations([]);
     setLoaded(false);
@@ -90,8 +76,7 @@ export function useAutomations({
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
-      // An empty reload keeps the empty list it had, so a harness that goes
-      // online with no automations renders nothing more (the M5 I4 lesson).
+      // Why: keep the same empty list so nothing renders again.
       setAutomations((previous) =>
         previous.length === 0 && next.length === 0 ? previous : next,
       );
@@ -106,7 +91,6 @@ export function useAutomations({
 
   useEffect(() => {
     if (!enabled || !agentId) return;
-    // State changes only after the awaited daemon response, including failures.
     // eslint-disable-next-line react/set-state-in-effect
     void load();
   }, [enabled, agentId, version, epoch, load]);

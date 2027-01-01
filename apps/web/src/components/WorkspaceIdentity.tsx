@@ -19,7 +19,6 @@ const ORBS = [
   ['Blue orb', APPEARANCE_ACCENT_HEX.lavender],
 ] as const;
 
-/** The workspace's name and picture, as they head the list of agents. */
 export function WorkspaceIdentity({
   workspace,
   uploadPicture,

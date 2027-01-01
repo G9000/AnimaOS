@@ -135,7 +135,6 @@ it('turns start at login on in place and says so', async () => {
   expect(action).toHaveTextContent('On');
   expect(action).toHaveFocus();
   expect(onClose).toHaveBeenCalledWith('autostart');
-  // It keeps saying so when the owner comes back to the chat.
   await setActive(false);
   await setActive(true);
   expect(action).toBeVisible();

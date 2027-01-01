@@ -40,7 +40,6 @@ describe('MemoryCopy', () => {
     const user = userEvent.setup();
     render(<MemoryCopy agentId="agent-1" />);
 
-    // This agent, as something to read, unless the owner says otherwise.
     expect(screen.getByRole('radio', { name: 'This agent' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Easy to read' })).toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Save file' }));

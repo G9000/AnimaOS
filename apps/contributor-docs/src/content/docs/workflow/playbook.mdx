@@ -13,7 +13,6 @@ The normal loop (`bun dev`, through `tools/workspace-dev`) starts:
 
 - the Rust daemon (`anima-daemon`), the only host
 - the web console
-- the playground
 - the public docs app
 - the contributor docs app
 
@@ -78,7 +77,6 @@ The normal loop (`bun dev`, through `tools/workspace-dev`) starts:
 | ---------------- | ----------------------- | ------------------------------- |
 | Rust daemon      | `http://127.0.0.1:8080` | HTTP API, SSE, `/docs` (Scalar) |
 | Web console      | `http://127.0.0.1:4200` | Main browser UI                 |
-| Playground       | `http://127.0.0.1:4201` | Interactive runtime playground  |
 | Public docs      | `http://127.0.0.1:4321` | User-facing docs                |
 | Contributor docs | `http://127.0.0.1:4322` | This site                       |
 
@@ -111,14 +109,13 @@ For changes confined to the Rust daemon.
 bun run --filter rust-daemon dev
 ```
 
-### Web-only and playground-only loops
+### Web-only loop
 
 ```bash
 bun run --filter @animaos/web dev
-bun run --filter @animaos/playground dev
 ```
 
-Both proxy to the daemon at `UI_BACKEND_ORIGIN` (default from the launcher: `http://127.0.0.1:8080`), so start a daemon too.
+It proxies to the daemon at `UI_BACKEND_ORIGIN` (default from the launcher: `http://127.0.0.1:8080`), so start a daemon too.
 
 ### Docs-only loop
 

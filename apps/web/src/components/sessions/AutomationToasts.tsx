@@ -28,19 +28,14 @@ import {
 export interface AutomationToastsProps {
   toasts: readonly AutomationToast[];
   automations: readonly Automation[];
-  /** The automation list was read: a reminder that is no longer due leaves. */
   loaded: boolean;
   online: boolean;
   onDismiss: (id: string) => void;
-  /** "Main chat", "Show" and "Open": goes to what the toast announced. */
   onOpen: (toast: AutomationToast) => void;
   onDone: (automation: Automation) => Promise<boolean>;
   onSnooze: (automation: Automation, minutes: number) => Promise<boolean>;
 }
 
-/** The stack top-right under the bar, where the Needs-you panel opens:
- *  newest on top, three at most. A reminder stays until the owner acts; a
- *  report or note leaves after a few seconds. */
 export function AutomationToasts({
   toasts,
   automations,
@@ -208,7 +203,6 @@ function QuietToast({
   const [paused, setPaused] = useState(false);
   const text = toastText(toast);
   const leaves = autoDismisses(toast);
-  // Hovering or focusing a toast holds it; letting go starts the wait over.
   useEffect(() => {
     if (!leaves || paused) return;
     const timer = window.setTimeout(

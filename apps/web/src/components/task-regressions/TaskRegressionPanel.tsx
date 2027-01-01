@@ -223,7 +223,8 @@ function TaskRegressionForm({
     const signature = JSON.stringify(input);
     if (startAttempt.current?.signature !== signature)
       startAttempt.current = { signature, requestKey: crypto.randomUUID() };
-    // Keep this key on an uncertain transport failure so a manual retry joins it.
+    // Why: keep this key after an uncertain
+    // failure so a retry joins the same request.
     receiveReport(
       await daemon.taskRegressions.compare({
         ...input,

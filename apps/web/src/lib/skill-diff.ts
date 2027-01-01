@@ -1,15 +1,10 @@
-/** One line of a draft's diff against the skill it would replace. */
 export interface DiffLine {
   kind: 'same' | 'added' | 'removed';
   text: string;
 }
 
-/** The table a diff may fill (lines before × lines after); larger texts
- *  are shown side by side instead. */
 export const MAX_DIFF_CELLS = 4_000_000;
 
-/** A line diff by longest common subsequence, removals before additions;
- *  null when the texts are too large to compare. */
 export function lineDiff(before: string, after: string): DiffLine[] | null {
   const a = before.split('\n');
   const b = after.split('\n');

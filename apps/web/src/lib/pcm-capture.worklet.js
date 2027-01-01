@@ -1,4 +1,4 @@
-// This asset runs directly in AudioWorkletGlobalScope. Keep it self-contained.
+// Why: this runs inside AudioWorkletGlobalScope, so it cannot import anything.
 const SAMPLE_RATE = 16_000;
 const MAX_FRAMES = SAMPLE_RATE * 120;
 const WAV_HEADER_BYTES = 44;
@@ -81,14 +81,15 @@ class AnimaPcmCaptureProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs) {
-    // A connected output keeps the graph alive but never monitors the input.
+    // Why: an output keeps the graph running
+    // but must never play the microphone.
     for (const output of outputs) {
       for (const channel of output) channel.fill(0);
     }
     if (this.terminal) return true;
 
     const input = inputs[0];
-    // AudioWorklet supplies an empty channel array while the input is inactive.
+    // Why: the worklet gives an empty list while the input is inactive.
     if (Array.isArray(input) && input.length === 0) return true;
     if (!input || input.length !== 1 || !(input[0] instanceof Float32Array)) {
       this.error('invalid_audio');
@@ -111,7 +112,6 @@ class AnimaPcmCaptureProcessor extends AudioWorkletProcessor {
       const clamped = Math.max(-1, Math.min(1, sample));
       if (this.meter) {
         this.energy += clamped * clamped;
-        // Only a scalar level crosses the port before the finished WAV.
         const windowFrames = SAMPLE_RATE / 10;
         if ((this.frames + i + 1) % windowFrames === 0) {
           this.port.postMessage({

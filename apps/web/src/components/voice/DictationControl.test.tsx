@@ -128,7 +128,6 @@ it('hands the words being heard to the input, with no status panel and nothing o
     }),
   );
   expect(onInterim).toHaveBeenLastCalledWith('what should I');
-  // No status panel and no blur: the words are in the input.
   expect(getPresenceSnapshotForTest()).toEqual({ speaking: false });
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   view.unmount();

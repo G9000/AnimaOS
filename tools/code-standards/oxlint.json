@@ -1,0 +1,10 @@
+{
+  "plugins": [],
+  "jsPlugins": ["./oxlint-plugin.mjs"],
+  "categories": { "correctness": "off" },
+  "rules": {
+    "anima/no-use-effect": "error",
+    "anima/no-comments": "error"
+  },
+  "ignorePatterns": ["dist", "node_modules", "coverage", "*.d.ts"]
+}

@@ -34,8 +34,6 @@ const waits = (draft: MailDraft) =>
 const many = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** One line per Settings page on how it stands, read only while the list of
- *  pages shows. A read that fails leaves its line out. */
 export function useSettingsNow({
   agent,
   agents,
@@ -48,9 +46,7 @@ export function useSettingsNow({
   agents: readonly AgentDetail[];
   enabled: boolean;
   epoch: number;
-  /** Automations switched on; null until they are read. */
   automationsOn: number | null;
-  /** Chat apps connected, and those that need the owner. */
   channels: { connected: number; trouble: number };
 }): Partial<Record<SettingsPageId, ReactNode>> {
   const agentId = agent?.id ?? '';
@@ -95,7 +91,6 @@ export function useSettingsNow({
       const [gmail, outlook, email, calendar] = statuses.map(
         ({ connector }) => connector?.status,
       );
-      // Gmail and its calendar are one Google account.
       const services = [[gmail, calendar], [outlook], [email]];
       const has = (status: string) =>
         services.filter((states) => states.some((state) => state === status))
@@ -137,7 +132,6 @@ export function useSettingsNow({
           ? `Remembers ${many(remembered, 'thing')}`
           : 'Nothing remembered yet'
         : undefined,
-    // A helper follows its companion's rules and has no mode of its own.
     permissions:
       agent.workspaceRole === 'helper'
         ? undefined

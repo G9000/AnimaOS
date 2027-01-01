@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusTooOldError } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 
-/** One bounded status probe per connection/snapshot; never polls Health. */
 export function useDaemonCompatibility({
   enabled,
   epoch,
@@ -24,7 +23,6 @@ export function useDaemonCompatibility({
     }
   }, [enabled]);
   useEffect(() => {
-    // State changes only after the awaited daemon response, including failures.
     // eslint-disable-next-line react/set-state-in-effect
     void check();
     return () => {

@@ -54,6 +54,10 @@ interface ContinuousCapture {
 }
 
 const RATE = 16_000;
+const RIFF = 0x52494646;
+const WAVE = 0x57415645;
+const FMT = 0x666d7420;
+const DATA = 0x64617461;
 const MAX_FRAMES = 1_920_000;
 const ALLOCATION_BYTES = 3_840_044;
 const WALL_LIMIT_MS = 120_000;
@@ -86,8 +90,8 @@ type Owner = {
   stopTimeout: ReturnType<typeof setTimeout> | null;
 };
 
-// A cancelled permission prompt is still a live acquisition. This lease is never
-// released by a timeout, controller disposal, or a dropped promise reference.
+// Why: a cancelled permission prompt is still
+// live, so this is never released by a timeout.
 let retainedOwner: Owner | null = null;
 
 export function isMicrophoneCaptureSupported(): boolean {
@@ -142,10 +146,10 @@ function candidateFromMessage(value: unknown): Candidate | null {
 
   const view = new DataView(buffer);
   if (
-    view.getUint32(0, false) !== 0x52494646 || // RIFF
+    view.getUint32(0, false) !== RIFF ||
     view.getUint32(4, true) !== usedBytes - 8 ||
-    view.getUint32(8, false) !== 0x57415645 || // WAVE
-    view.getUint32(12, false) !== 0x666d7420 || // fmt
+    view.getUint32(8, false) !== WAVE ||
+    view.getUint32(12, false) !== FMT ||
     view.getUint32(16, true) !== 16 ||
     view.getUint16(20, true) !== 1 ||
     view.getUint16(22, true) !== 1 ||
@@ -153,13 +157,13 @@ function candidateFromMessage(value: unknown): Candidate | null {
     view.getUint32(28, true) !== RATE * 2 ||
     view.getUint16(32, true) !== 2 ||
     view.getUint16(34, true) !== 16 ||
-    view.getUint32(36, false) !== 0x64617461 || // data
+    view.getUint32(36, false) !== DATA ||
     view.getUint32(40, true) !== frames * 2
   )
     return null;
 
-  // The view does not copy. File snapshots just the checked prefix, avoiding a
-  // second full-size ArrayBuffer allocation; the terminal buffer is not retained.
+  // Why: a File copies only the checked part
+  // and avoids a second full-size buffer.
   const file = new File(
     [new Uint8Array(buffer, 0, usedBytes)],
     'recording.wav',
@@ -194,11 +198,10 @@ export function createMicrophoneCapture(
 
   function publish(next: CaptureState) {
     state = next;
-    // Observers cannot interrupt resource retirement by throwing.
+    // Why: an observer that throws must not interrupt cleanup.
     try {
       observer?.(next);
     } catch {
-      /* No application/audio details are logged. */
     }
   }
 
@@ -248,8 +251,7 @@ export function createMicrophoneCapture(
     }
   }
 
-  // Both handlers attach in the same call that obtains each browser promise.
-  // Pending resume/module work remains counted even after context.close resolves.
+  // Why: work still pending counts even after the audio context closes.
   function observe<T>(
     owner: Owner,
     promise: Promise<T>,
@@ -346,7 +348,6 @@ export function createMicrophoneCapture(
     retire(owner, null);
     if (!disposed && owned === owner && !owner.uncertain)
       publish({ status: 'error', reason });
-    // Synchronous constructor failures can retire without a pending operation.
     else if (!disposed && owned === null && retainedOwner === null)
       publish({ status: 'error', reason });
   }
@@ -383,8 +384,7 @@ export function createMicrophoneCapture(
         return;
       }
       owner.terminal = true;
-      // Set retiring before notifying a reentrant observer. Its cancellation
-      // must be able to discard this candidate, including during pending close.
+      // Why: an observer may call back in, so this must be set first.
       owner.retiring = true;
       owner.outcome = candidate;
       publish({ status: 'stopping' });
@@ -440,8 +440,8 @@ export function createMicrophoneCapture(
         if (live(owner)) fail(owner, 'invalid_audio');
       };
       source.connect(node);
-      // The worklet writes only zeros to its single output. This connection
-      // drives processing without routing input audio to the speakers.
+      // Why: processing needs an output, and
+      // the worklet writes only silence to it.
       node.connect(context.destination);
       if (continuous) {
         continuous.connected(node.port);
@@ -546,7 +546,8 @@ export function createMicrophoneCapture(
           try {
             tracks = stream.getTracks();
           } catch {
-            // Acquired stream ownership cannot be proved retired if enumeration fails.
+            // Why: if listing tracks fails, the
+            // microphone cannot be proved released.
             owner.uncertain = true;
             fail(owner, 'capture_failed');
             cleanup(owner);

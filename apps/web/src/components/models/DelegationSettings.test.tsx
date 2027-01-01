@@ -273,7 +273,6 @@ describe('DelegationSettings draft', () => {
       }),
     );
     expect(save).toHaveBeenCalledOnce();
-    // It says "Saving…" until the save has settled.
     expect(
       await screen.findByRole('button', { name: 'Save helper settings' }),
     ).toBeDisabled();

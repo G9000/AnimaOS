@@ -10,7 +10,6 @@ export const SAVING_LABEL = 'Saving…';
 export const SAVE_FAILED = 'Couldn’t save that. Try again.';
 export const SAVE_SHORTENED_NOTE = 'Saved the first 8,000 characters';
 export const SAVED_FROM_CHAT_TAG = 'saved-from-chat';
-/** Spec §10: a message the owner chose to keep matters more than most. */
 export const SAVED_IMPORTANCE = 0.75;
 
 export type SaveOutcome =
@@ -28,9 +27,7 @@ export interface SavedState {
 
 const FAILED: SaveOutcome = { kind: 'failed', message: SAVE_FAILED };
 
-/** The message text as the memory's content: trimmed, and cut to the length
- *  the memory can still be edited at (counted in characters, as the daemon
- *  counts them, so a pair of surrogates is never split). */
+// Why: the daemon counts characters, so a surrogate pair must not be split.
 function contentOf(message: ChatMessage): {
   content: string;
   shortened: boolean;
@@ -49,14 +46,7 @@ function contentOf(message: ChatMessage): {
   };
 }
 
-/**
- * Saves a chat message as a Fact (spec §10). The Fact carries no session,
- * because a session-scoped Fact never reaches a run's context. One save per
- * message: a saved message answers 'saved' again without calling the daemon,
- * and a save in flight is shared. Both functions keep their identity while the
- * target does, so the transcript's bubbles do not render again when one is
- * saved.
- */
+// Why: a fact tied to a session never reaches other runs.
 export function useSaveToMemory(target: SaveToMemoryTarget | null): {
   save: (message: ChatMessage) => Promise<SaveOutcome>;
   savedState: (messageId: string) => SavedState | null;

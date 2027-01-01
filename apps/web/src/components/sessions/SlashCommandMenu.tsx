@@ -7,8 +7,6 @@ import {
 import type { ComposerAction } from '../ComposerAdd';
 import { PhosphorIcon } from '../PhosphorIcon';
 
-/** The composer's command list (spec §15.3), in sections; the input keeps
- *  focus and moves through it with the arrow keys. */
 export function SlashCommandMenu({
   id,
   actions = [],
@@ -18,10 +16,8 @@ export function SlashCommandMenu({
   onAction,
 }: {
   id: string;
-  /** The + menu's actions, listed above the commands. */
   actions?: readonly ComposerAction[];
   commands: readonly SlashCommand[];
-  /** The selected command's name, or `+` and an action's id. */
   activeName: string | null;
   onPick: (command: SlashCommand) => void;
   onAction?: (action: ComposerAction) => void;
@@ -29,7 +25,7 @@ export function SlashCommandMenu({
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (!activeName) return;
-    // jsdom has no scrollIntoView.
+    // Why: jsdom has no scrollIntoView.
     list.current
       ?.querySelector<HTMLElement>('[aria-selected="true"]')
       ?.scrollIntoView?.({ block: 'nearest' });
@@ -88,7 +84,7 @@ export function SlashCommandMenu({
                   aria-selected={command.name === activeName}
                   className="slash-menu-option"
                   onMouseDown={(event) => {
-                    // Keep focus in the input.
+                    // Why: keep focus in the message box.
                     event.preventDefault();
                     onPick(command);
                   }}

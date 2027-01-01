@@ -13,11 +13,8 @@ import {
   type AutomationDestination,
 } from './automation-destinations';
 
-/** What a card in the chat reads and does: the companion's automations and
- *  the owner's two answers to a due reminder. */
 export interface AutomationCardActions {
   automations: readonly Automation[];
-  /** The list was read at least once: before that no state is known. */
   loaded: boolean;
   online: boolean;
   onEditAutomation?: (automation: Automation) => void;
@@ -25,29 +22,16 @@ export interface AutomationCardActions {
     automation: Automation,
     input: AutomationResend,
   ) => Promise<boolean>;
-  /** Resolve true when the daemon took it; reject with its message when it
-   *  refused. */
   onDone: (automation: Automation) => Promise<boolean>;
   onSnooze: (automation: Automation, minutes: number) => Promise<boolean>;
-  /** Opens a session, at one of its messages when given. */
   onOpenSession: (sessionId: string, messageId?: string) => void;
 }
 
-/** What a reminder card in the chat shows, derived from its automation:
- *  - `due`: it fired and waits for the owner (Done, Snooze, Later)
- *  - `snoozed`: re-armed, it pops up again at its next due time
- *  - `done`: the owner (or the companion) marked it done
- *  - `earlier`: it fired again since this card (a snooze ran out), so the
- *    newer card owns the actions
- *  - `gone`: the daemon removed it a day after it was done */
 export type ReminderState = 'due' | 'snoozed' | 'done' | 'earlier' | 'gone';
 
-/** A card more than this long before the automation's latest firing is an
- *  earlier one (the shortest snooze is a minute). */
+// Why: the shortest snooze is a minute, so a closer time is the same firing.
 const SUPERSEDED_AFTER_MS = 30_000;
 
-/** The automation's state for a reminder card. `automation` is undefined once
- *  the record no longer exists. */
 export function reminderState(
   automation: Automation | undefined,
   card: Pick<AutomationCardMeta, 'firedAtMs'>,
@@ -59,20 +43,15 @@ export function reminderState(
   if (!once || fired == null) return 'gone';
   if (fired - card.firedAtMs > SUPERSEDED_AFTER_MS) return 'earlier';
   if (!automation.enabled) return 'due';
-  // Enabled and already fired: snoozed. A due time that has already passed
-  // means it is about to pop up again, so it reads the same way.
   return 'snoozed';
 }
 
-/** The snooze choices (minutes): the first is the card's button, the rest
- *  sit behind "Later…". */
 export const SNOOZE_MINUTES = 15;
 export const LATER_CHOICES: readonly { minutes: number; label: string }[] = [
   { minutes: 60, label: '1 hour' },
   { minutes: 180, label: '3 hours' },
 ];
 
-/** One-time automations that fired and were not marked done need the owner. */
 export function reminderNeedsYou(automation: Automation): boolean {
   return (
     !automation.goalCheck &&
@@ -138,14 +117,9 @@ export function deliveryStatus(event?: AutomationDelivery): string {
 }
 
 export interface AutomationGroups {
-  /** Interrupted runs that need a look before they run again. */
   needsReview: Automation[];
-  /** One-time, on, not yet fired. */
   upcoming: Automation[];
-  /** Everything that is not a one-time automation. */
   repeating: Automation[];
-  /** One-time automations that fired (a due reminder, a snoozed one, a done
-   *  one) until the daemon removes them a day after they are done. */
   done: Automation[];
 }
 
@@ -156,8 +130,6 @@ export function isInterrupted(automation: Automation): boolean {
   );
 }
 
-/** Sorts the Automations page: Needs review first, then upcoming (soonest
- *  first), repeating (oldest first, as listed), and done (latest first). */
 export function groupAutomations(
   automations: readonly Automation[],
 ): AutomationGroups {
@@ -185,11 +157,6 @@ export function groupAutomations(
   return groups;
 }
 
-/**
- * The newest loaded main-chat message an automation left: for one run when
- * `runId` is known, else for the automation. Null when it is not among the
- * loaded messages (the main chat then opens without an anchor).
- */
 export function findAutomationMessage(
   messages: readonly (AutomationMessageLike & { id: string })[],
   target: { automationId: string; runId?: string | null },
