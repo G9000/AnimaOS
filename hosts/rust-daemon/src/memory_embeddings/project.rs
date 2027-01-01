@@ -100,7 +100,9 @@ pub(crate) fn offline_project_runtime(
             model_name: super::DEFAULT_FASTEMBED_MODEL.to_owned(),
             dimension: 384,
             prompt_style: super::FastEmbedPromptStyle::E5,
-            model: std::sync::Arc::new(std::sync::Mutex::new(model)),
+            model: super::IdleModel::new(model, super::MODEL_IDLE, || {
+                Err(std::io::Error::other("the test model was released"))
+            }),
         }),
     ))
 }

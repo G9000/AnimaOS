@@ -24,7 +24,9 @@ pub(crate) fn cached_multilingual(directory: &std::path::Path) -> MemoryEmbeddin
             model_name: DEFAULT_FASTEMBED_MODEL.into(),
             dimension: 384,
             prompt_style: FastEmbedPromptStyle::E5,
-            model: Arc::new(Mutex::new(model)),
+            model: IdleModel::new(model, MODEL_IDLE, || {
+                Err(io::Error::other("the test model was released"))
+            }),
         },
     ))
 }

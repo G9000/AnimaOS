@@ -2,6 +2,7 @@
 
 ## 2027-01-01
 
+- Explain when the local memory search model [leaves memory and loads again](../hosts/rust-daemon/README.md#environment-variables).
 - Explain how a chat [keeps the tools it found](companion/runtime-capabilities.md#deferred-tool-discovery) for later messages, how [the system prompt is ordered](../apps/contributor-docs/src/content/docs/architecture/rust-core/anima-core/agent-runtime.mdx#system-prompt) and how [each provider reuses earlier text](../apps/contributor-docs/src/content/docs/architecture/rust-core/model-adapters.mdx#prompt-reuse). Record that Claude cost estimates leave out the charge for saving text for reuse.
 
 ## 2026-12-30

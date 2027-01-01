@@ -3,8 +3,17 @@ mod engine;
 
 pub use engine::Engine as KokoroEngine;
 
-use ort::environment::Environment;
+use ort::{
+    environment::Environment,
+    ep::{ExecutionProviderDispatch, CPU},
+};
 use std::{io, sync::OnceLock};
+
+/// CPU inference that frees its working memory after each run. The default
+/// keeps as much as the largest run ever needed.
+pub fn onnx_cpu() -> ExecutionProviderDispatch {
+    CPU::default().with_arena_allocator(false).build()
+}
 
 /// ONNX Runtime allows one environment per process, even after the last
 /// session is dropped. Keep it alive for both FastEmbed and voice sessions.
