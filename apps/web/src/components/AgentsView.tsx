@@ -2,10 +2,7 @@ import { Button } from '@ui-sdk/react/button';
 import { Input } from '@ui-sdk/react/input';
 import { useRef, useState } from 'react';
 
-import {
-  AGENT_TALK_TOOL_ACCESS,
-  deriveAccessProfile,
-} from '../lib/agent-access';
+import { AGENT_TALK_TOOL_ACCESS, PERMISSION_MODES } from '../lib/agent-access';
 import type { AgentDetail } from '../lib/types';
 import { AgentAvatar } from './AgentAvatar';
 import { PhosphorIcon } from './PhosphorIcon';
@@ -101,9 +98,19 @@ export function AgentsView({
       ) : (
         <SettingsCard>
           {visibleAgents.map((agent) => {
-            const isActive = agent.id === activeAgentId;
-            const kind = communication(agent);
-            const access = deriveAccessProfile(agent.toolNames);
+            const isHelper = agent.workspaceRole === 'helper';
+            const isActive = !isHelper && agent.id === activeAgentId;
+            const kind = isHelper
+              ? {
+                  label: 'Helper · No direct chat',
+                  hint: 'Helpers work on tasks assigned by a companion.',
+                }
+              : communication(agent);
+            const access = isHelper
+              ? 'Inherited approval rules'
+              : (PERMISSION_MODES.find(
+                  ({ value }) => value === agent.permissionMode,
+                )?.label ?? 'Legacy settings');
             const messages = agent.messages.length;
             const tokens = agent.token_usage.total_tokens;
             return (
@@ -124,7 +131,7 @@ export function AgentsView({
                     {agent.provider}/{agent.model}
                   </p>
                 </div>
-                {onSelectAgent && (
+                {!isHelper && onSelectAgent && (
                   <Button
                     className="ui-button"
                     disabled={locked}
@@ -139,7 +146,7 @@ export function AgentsView({
                   <span>{agent.status}</span>
                   <span>
                     <PhosphorIcon name="secure" />
-                    {access.charAt(0).toUpperCase() + access.slice(1)} access
+                    {access}
                   </span>
                   <span>
                     {messages} {messages === 1 ? 'message' : 'messages'} ·{' '}

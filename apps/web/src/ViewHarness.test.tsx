@@ -4262,6 +4262,20 @@ it('checks the open side chat only in Permissions and opens the tool servers wit
           reason: 'Grant required.',
           repair: 'permissions',
         },
+        {
+          name: 'create_workflow',
+          origin: 'native',
+          installed: true,
+          configured: true,
+          verified: false,
+          stale: false,
+          permitted: false,
+          available: false,
+          approval: null,
+          check: 'Checked local grants.',
+          reason: 'Grant required.',
+          repair: 'permissions',
+        },
       ],
     },
   });
@@ -4278,20 +4292,39 @@ it('checks the open side chat only in Permissions and opens the tool servers wit
   expect(get).toHaveBeenCalledWith('agent-main', 'room-7', {
     signal: expect.any(AbortSignal),
   });
-  const files = screen.getByRole('switch', { name: 'Workspace files' });
+  const files = await screen.findByRole('switch', { name: 'Workspace files' });
   const before = files.getAttribute('aria-checked');
   row('Built-in tools').open = false;
   await user.click(
-    within(chatTools).getByRole('button', { name: /review tool access/i }),
+    within(chatTools).getByRole('button', {
+      name: /review tool access write_file/i,
+    }),
   );
   expect(files).toHaveFocus();
   expect(row('Built-in tools').open).toBe(true);
   expect(files).toHaveAttribute('aria-checked', before);
+  const work = screen.getByRole('switch', { name: 'Connected work' });
+  const grants = work.getAttribute('aria-checked');
+  row('Specific permissions').open = false;
+  await user.click(
+    within(chatTools).getByRole('button', {
+      name: /review tool access create_workflow/i,
+    }),
+  );
+  const workflows = screen.getByRole('checkbox', {
+    name: 'Allow workflows in chat',
+  });
+  expect(row('Specific permissions').open).toBe(true);
+  expect(workflows).toHaveFocus();
+  expect(workflows).toHaveAccessibleDescription(/create and list workflows/i);
+  expect(work).toHaveAttribute('aria-checked', grants);
   await user.click(review);
   expect(window.location.hash).toBe('#/connections/servers');
-  await screen.findByRole('article', {
-    name: 'External server Synthetic external tools',
-  });
+  await screen.findByRole(
+    'article',
+    { name: 'External server Synthetic external tools' },
+    { timeout: 5_000 },
+  );
   expect(connect).not.toHaveBeenCalled();
   expect(discover).not.toHaveBeenCalled();
   expect(grant).not.toHaveBeenCalled();
@@ -4389,7 +4422,10 @@ it('M45 unmounted removal keeps Settings fenced until an explicit canonical bund
     deferred<Awaited<ReturnType<typeof communityBundlesOwnerApi.remove>>>();
   vi.spyOn(daemon, 'health').mockResolvedValue({ status: 'ok' });
   vi.spyOn(daemon, 'listAgents').mockResolvedValue({ agents: [initial] });
-  vi.spyOn(daemon, 'getAgent').mockResolvedValue({ agent: canonical });
+  vi.spyOn(daemon, 'getAgent').mockImplementation(async () => {
+    vi.mocked(daemon.listAgents).mockResolvedValue({ agents: [canonical] });
+    return { agent: canonical };
+  });
   vi.spyOn(daemon, 'updateAgent').mockResolvedValue({ agent: canonical });
   vi.mocked(communityBundlesOwnerApi.list).mockResolvedValue([bundle]);
   vi.spyOn(communityBundlesOwnerApi, 'get').mockResolvedValue(bundle);
@@ -4454,6 +4490,7 @@ it('M45 unmounted removal keeps Settings fenced until an explicit canonical bund
       screen.queryByText(/After the current request finishes, refresh status/),
     ).not.toBeInTheDocument(),
   );
+  expect(daemon.getAgent).toHaveBeenCalledWith('agent-main');
   await openSettings(user);
   await openPermissions(user);
   await user.click(

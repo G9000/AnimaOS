@@ -42,7 +42,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 410, "complete registered operation count");
+    assert_eq!(actual.len(), 415, "complete registered operation count");
     let owner_flow_additions = [
         (
             "POST",
@@ -589,12 +589,21 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
     let speech_additions = [
         (
             "POST",
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}",
+        ),
+        (
+            "PUT",
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}",
+        ),
+        (
+            "POST",
             "/api/agents/{agent_id}/sessions/{session_id}/voice/talk",
         ),
         (
             "POST",
             "/api/agents/{agent_id}/sessions/{session_id}/voice/talk/warm",
         ),
+        ("GET", "/api/voice/live/models"),
         ("GET", "/api/voice/kokoro"),
         ("POST", "/api/voice/kokoro"),
         ("POST", "/api/voice/kokoro/preview"),
@@ -650,11 +659,16 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
             "side-task model operation must be registered"
         );
     }
-    let look_additions = [("GET", "/api/settings/look"), ("PUT", "/api/settings/look")];
+    let look_additions = [
+        ("GET", "/api/settings/look"),
+        ("PUT", "/api/settings/look"),
+        ("GET", "/api/settings/second-opinion"),
+        ("PUT", "/api/settings/second-opinion"),
+    ];
     for (method, path) in look_additions {
         assert!(
             actual.contains(&(method.to_string(), path.to_string())),
-            "owner look operation must be registered"
+            "owner look and second-opinion operations must be registered"
         );
     }
     let provider_key_additions = [

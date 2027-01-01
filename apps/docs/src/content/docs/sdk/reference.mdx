@@ -148,10 +148,10 @@ Exports: `DEFAULT_APPROVAL_POLICY`, `POLICY_CLASSES`, `MAX_APPROVAL_NOTE_CHARS` 
 
 **Owner.** See [Jobs & Automations](/sdk/automations/).
 
-| Client        | Methods                                                                                 |
-| ------------- | --------------------------------------------------------------------------------------- |
+| Client        | Methods                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `automations` | `list`, `create`, `createHeartbeat`, `update`, `remove`, `runNow`, `complete`, `snooze`, `resend`, `history`, `preview`, `emitEvent` |
-| `goals`       | `list`, `create`, `setStatus`, `jobs`                                                   |
+| `goals`       | `list`, `create`, `setStatus`, `jobs`                                                                                                |
 
 Exports: `MAX_AUTOMATIONS_PER_AGENT` (20), `MAX_AUTOMATION_HISTORY` (50), `MAX_AUTOMATION_NAME_CHARS` (80), `AUTOMATION_PREVIEW_RUNS` (3).
 
@@ -205,19 +205,20 @@ See [Connectors](/sdk/connectors/). Owner routes.
 
 ## Voice, speech, browser scopes, ChatGPT
 
-| Client          | Methods                                                                                                                                 | Notes                                                                           |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `voice`         | `whisperStatus`, `installWhisper`, `checkLocal`, `previewCapabilities`, `previewLocal`, `cancelPreview`                                         | [Local Whisper setup and preview](/sdk/workspace/#voice-and-speech)              |
-| `voice`         | `capabilities`, `dictate`, `transcribe`, `cancel`                                                                                       | Owner-requested dictation and WAV attachment transcription                       |
-| `speech`        | `mingStatus`, `installMing`, `previewMing`, `cancelMingPreview`, `generateMing`                                                         | [Local Ming 3.0](/sdk/workspace/#voice-and-speech)                              |
-| `speech`        | `kokoroStatus`, `installKokoro`, `previewKokoro`, `cancelKokoroPreview`, `generateKokoro`                                               | [Local Kokoro](/sdk/workspace/#voice-and-speech)                                |
-| `speech`        | `warmMing`, `talk`                                                                                                                      | [Stream the opening of a saved reply](/sdk/workspace/#talk)                     |
-| `speech`        | `capabilities`, `generate`                                                                                                              | Opt-in OpenAI speech output (`ANIMAOS_TTS_ENABLED`)                             |
-| `speech`        | `cancel`                                                                                                                                | Cancel a saved reply on any engine. `speechTextIsValid(text)` checks input.     |
-| `browserScopes` | `get(agentId, runId)`, `list(agentId)`, `policies(agentId)`, `save(agentId, runId, input)`, `stop(agentId, runId, { expectedVersion })` | Owner transport for scoped browser work; never grants a tool or starts a worker |
-| `providerCatalog` | `list`, `refresh` | Local discovery and explicit provider metadata checks |
-| `chatModels` | `get`, `update` | Chat model preferences and recent provider limits |
-| `chatgpt`       | `status`, `login`, `cancel`, `disconnect`, `models`, `refreshModels`                                                                    | Daemon-owned ChatGPT subscription state; credentials never leave the daemon     |
+| Client            | Methods                                                                                                                                 | Notes                                                                           |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `voice`           | `whisperStatus`, `installWhisper`, `checkLocal`, `previewCapabilities`, `previewLocal`, `cancelPreview`                                 | [Local Whisper setup and preview](/sdk/workspace/#voice-and-speech)             |
+| `voice`           | `capabilities`, `dictate`, `transcribe`, `cancel`                                                                                       | Owner-requested dictation and WAV attachment transcription                      |
+| `speech`          | `mingStatus`, `installMing`, `previewMing`, `cancelMingPreview`, `generateMing`                                                         | [Local Ming 3.0](/sdk/workspace/#voice-and-speech)                              |
+| `speech`          | `kokoroStatus`, `installKokoro`, `previewKokoro`, `cancelKokoroPreview`, `generateKokoro`                                               | [Local Kokoro](/sdk/workspace/#voice-and-speech)                                |
+| `speech`          | `warmMing`, `talk`                                                                                                                      | [Stream the opening of a saved reply](/sdk/workspace/#talk)                     |
+| `speech`          | `liveModels`, `openLive`, `liveInput`                                                                                                   | [MiniCPM Live voice and screen sharing](/sdk/workspace/#minicpm-live)           |
+| `speech`          | `capabilities`, `generate`                                                                                                              | Opt-in OpenAI speech output (`ANIMAOS_TTS_ENABLED`)                             |
+| `speech`          | `cancel`                                                                                                                                | Cancel speech or a Live session. `speechTextIsValid(text)` checks input.        |
+| `browserScopes`   | `get(agentId, runId)`, `list(agentId)`, `policies(agentId)`, `save(agentId, runId, input)`, `stop(agentId, runId, { expectedVersion })` | Owner transport for scoped browser work; never grants a tool or starts a worker |
+| `providerCatalog` | `list`, `refresh`                                                                                                                       | Local discovery and explicit provider metadata checks                           |
+| `chatModels`      | `get`, `update`                                                                                                                         | Chat model preferences and recent provider limits                               |
+| `chatgpt`         | `status`, `login`, `cancel`, `disconnect`, `models`, `refreshModels`                                                                    | Daemon-owned ChatGPT subscription state; credentials never leave the daemon     |
 
 ## Core Types
 
@@ -280,7 +281,7 @@ See [Connectors](/sdk/connectors/). Owner routes.
 | `isTerminalRunStatus(status)`  | `boolean`                                 | `completed`, `failed`, `cancelled` or `interrupted` |
 | `speechTextIsValid(text)`      | `boolean`                                 | Whether text fits speech-output limits              |
 
-The daemon-health helpers `DAEMON_CONNECTION_LOST_MESSAGE`, `DAEMON_HEALTHY_MESSAGE`, `DAEMON_HEALTH_UNAVAILABLE_MESSAGE`, `DAEMON_RECOVERED_MESSAGE`, `describeDaemonWarningTransition` and `formatDaemonUnreachableWarning` produce the wording the CLI and TUI show when the daemon drops and returns.
+The daemon-health helpers `DAEMON_CONNECTION_LOST_MESSAGE`, `DAEMON_HEALTHY_MESSAGE`, `DAEMON_HEALTH_UNAVAILABLE_MESSAGE`, `DAEMON_RECOVERED_MESSAGE`, `describeDaemonWarningTransition` and `formatDaemonUnreachableWarning` produce the wording the CLI shows when the daemon drops and returns.
 
 <Aside type="note">
   Use [agent permissions](/sdk/approvals/#agent-permissions) for access modes.

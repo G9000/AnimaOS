@@ -14,12 +14,21 @@ export const PERSONAL_TABS = [
       'language',
       'push-to-talk',
       'dictation',
+      'live-voice',
     ],
   },
   {
     id: 'look',
     label: 'Look',
-    parts: ['theme', 'accent', 'text-size', 'spacing', 'workspace', 'replies', 'chat'],
+    parts: [
+      'theme',
+      'accent',
+      'text-size',
+      'spacing',
+      'workspace',
+      'replies',
+      'chat',
+    ],
   },
   { id: 'notifications', label: 'Notifications', parts: ['connected-apps'] },
 ] as const;
@@ -131,7 +140,8 @@ export const SETTINGS_SHORTCUTS: readonly {
   {
     title: 'Rich replies',
     description: 'Math, diagrams and code in chat',
-    keywords: 'chat rendering markdown math formulas equations LaTeX Mermaid diagrams code wrap line numbers',
+    keywords:
+      'chat rendering markdown math formulas equations LaTeX Mermaid diagrams code wrap line numbers',
     page: 'you',
     section: 'replies',
   },
@@ -219,7 +229,11 @@ type SearchEntry = readonly [section: string, title: string, keywords?: string];
 // Keep the global command list short. Search inside Settings also finds individual rows.
 const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
   you: [
-    ['profile', 'Edit profile', 'agent name picture avatar icon orb style'],
+    [
+      'profile',
+      'Edit profile',
+      'agent name picture avatar icon character mascot body eyes orb style',
+    ],
     ['owner', 'Your name', 'what it calls you'],
     ['purpose', 'What it is for', 'helper purpose bio'],
     ['tone', 'Personality', 'tone quiet balanced driven custom'],
@@ -244,11 +258,20 @@ const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
       'More voice options',
       'speech dictation transcription local spelling dictionary',
     ],
+    [
+      'live-voice',
+      'MiniCPM Live',
+      'voice talk GPU acceleration local conversation hands-free share screen window tab vision',
+    ],
     ['theme', 'Theme', 'appearance light dark system'],
     ['accent', 'Accent', 'color colour pink lavender sage amber'],
     ['text-size', 'Text size', 'font large'],
     ['spacing', 'Spacing', 'compact comfortable'],
-    ['chat', 'More about the chat', 'motion orb work steps tools timing advanced input plan model'],
+    [
+      'chat',
+      'More about the chat',
+      'motion character orb work steps tools timing advanced input plan model',
+    ],
     ['connected-apps', 'Connected apps', 'away from this computer'],
   ],
   memory: [
@@ -289,6 +312,7 @@ const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
     ['primary', 'Main model', 'provider OpenAI'],
     ['fallbacks', 'Fallback models'],
     ['side-model', 'Side-task model', 'side tasks'],
+    ['second-opinion', 'Second opinion', 'check review answer'],
     ['api-keys', 'API keys', 'credentials'],
     ['helpers', 'Helpers', 'delegation limits'],
     ['routes', 'Routes'],

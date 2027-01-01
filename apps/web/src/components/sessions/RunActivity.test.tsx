@@ -634,6 +634,33 @@ describe('RunOutcomeCard', () => {
     expect(screen.getAllByText('Saved 12 bytes')).toHaveLength(3);
   });
 
+  it('shows the requested command target even when the handler failed', () => {
+    render(
+      <RunOutcomeCard
+        run={{
+          ...runFixture('run_target', { status: 'failed' }),
+          actionReceipts: [
+            {
+              toolCallId: 'call_target',
+              name: 'execution_run',
+              status: 'failed',
+              startedAtMs: 1,
+              finishedAtMs: 2,
+              durationMs: 1,
+              argumentsPreview: '{"targetId":"build-1","command":"pwd"}',
+              argumentsTruncated: false,
+              resultPreview: null,
+              resultTruncated: false,
+              durability: 'persistent',
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText('Command · Target “build-1”')).toBeVisible();
+    expect(screen.getByText('Reported failure')).toBeVisible();
+  });
+
   it('distinguishes handler outcomes, shows partial previews, and labels memory receipts', () => {
     const base = {
       toolCallId: 'call_1',

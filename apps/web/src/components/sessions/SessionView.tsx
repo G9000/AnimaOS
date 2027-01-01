@@ -64,6 +64,7 @@ import { BrowserTaskControls } from './BrowserTaskControls';
 import { useOutcomeChecks } from './useOutcomeChecks';
 import type { NativeVoiceScope } from '../voice/NativeTranscription';
 import { NativeSpeech } from '../voice/NativeSpeech';
+import { CallTitle } from '../voice/CallTime';
 import { SessionSkillDrafts } from '../learning/SessionSkillDrafts';
 import { ChatOptions } from './ChatOptions';
 import { PhosphorIcon } from '../PhosphorIcon';
@@ -209,9 +210,14 @@ export interface SessionViewProps {
   onAtBottomChange?: (atBottom: boolean) => void;
   /** Activity outside a historical window that refreshes its context estimate. */
   contextRefreshKey?: number | string;
-  /** Offers a second opinion on this chat's replies; `refreshKey` reads
+  /** Second opinions on this chat's replies: `offers` puts the button on
+   *  those the agent marked as worth checking; `refreshKey` reads
    *  its reviews again (one started with /review). */
-  secondOpinions?: { api: SecondOpinionApi; refreshKey?: unknown };
+  secondOpinions?: {
+    api: SecondOpinionApi;
+    refreshKey?: unknown;
+    offers?: boolean;
+  };
   controls?: Pick<
     ConversationControlProps,
     'onRevise' | 'onQueuePatch' | 'onCancel' | 'onOpenSource' | 'revising'
@@ -724,6 +730,10 @@ export function SessionView({
   const finishedRuns = runs.filter((item) =>
     isTerminalRunStatus(item.run.status),
   ).length;
+  const contextModel = JSON.stringify([
+    composer.model?.provider ?? agent.provider,
+    composer.model?.current ?? agent.model,
+  ]);
   const sessionDetails = useSessionDetails(
     session
       ? {
@@ -733,8 +743,7 @@ export function SessionView({
         }
       : null,
     JSON.stringify([
-      composer.model?.provider ?? agent.provider,
-      composer.model?.current ?? agent.model,
+      contextModel,
       finishedRuns,
       messages.length,
       session?.summary?.createdAtMs,
@@ -742,6 +751,7 @@ export function SessionView({
       contextRefreshKey,
     ]),
     !composer.offline && !missing,
+    contextModel,
   );
   const secondOpinions = useSecondOpinions(
     session ? secondOpinionOptions?.api : undefined,
@@ -749,6 +759,7 @@ export function SessionView({
     session?.id ?? '',
     session?.clearGeneration ?? 0,
     secondOpinionOptions?.refreshKey,
+    secondOpinionOptions?.offers,
   );
   const transcriptActions = useMemo<TranscriptActions>(
     () => ({
@@ -1312,6 +1323,7 @@ export function SessionView({
     <ChatExportScope.Provider value={exportScope}>
       <ComposerApprovalId.Provider value={boxApproval?.id ?? null}>
         <DecidedApprovals.Provider value={decided}>
+          {talk && <CallTitle talk={talk} />}
           <ProjectKnowledgeChatScope
             agentId={session?.agentId ?? agent.id}
             projectId={session?.projectId ?? null}

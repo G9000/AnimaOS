@@ -20,7 +20,72 @@
 }
 
 .talk-panel .talk-disclosure {
-  flex-basis: 280px;
+  flex: 1 1 280px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.talk-automatic,
+.talk-offer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.talk-automatic {
+  cursor: pointer;
+}
+
+.talk-automatic [data-slot='checkbox'] {
+  display: inline-grid;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: var(--ph-radius);
+}
+
+.talk-automatic [data-slot='checkbox']:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 3px;
+}
+
+.talk-automatic [data-slot='checkbox-indicator']:not([hidden]) {
+  display: flex;
+  filter: var(--ph-action-icon);
+}
+
+.talk-disclosure small,
+.talk-progress {
+  color: var(--color-ink-2);
+  font-size: 12px;
+}
+
+.talk-offer,
+.talk-caption,
+.talk-progress {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.talk-offer {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--ph-line);
+  padding-top: 8px;
+}
+
+.talk-offer > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.talk-caption,
+.talk-offer > div > div {
+  max-height: 5.8em;
+  overflow-y: auto;
+  white-space: pre-wrap;
 }
 
 .talk-disclosure strong {
@@ -41,11 +106,10 @@
   font-weight: 560;
 }
 
-.talk-state > svg {
+.talk-state > .halo-orb {
   flex: none;
-  width: 26px;
-  height: 26px;
-  color: var(--appearance-orb-accent);
+  width: 32px;
+  height: 32px;
 }
 
 .talk-state .voice-level {
@@ -55,18 +119,129 @@
   max-width: 112px;
 }
 
-.talk-state[data-muted] > svg {
-  color: var(--color-ink-2);
-}
-
 .talk-panel .studio-tool-button {
   min-height: 36px;
   white-space: nowrap;
 }
 
+.talk-panel .talk-share {
+  min-height: 42px;
+  padding-inline: 12px;
+  border: 1px solid var(--ph-line);
+  color: var(--ph-ink);
+  background: var(--ph-raised);
+}
+
+.talk-panel .talk-share:hover:not(:disabled) {
+  border-color: var(--ph-focus);
+}
+
+.talk-share:disabled {
+  opacity: 0.58;
+}
+
+.talk-sharing {
+  order: 1;
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border-top: 1px solid var(--ph-line);
+  padding-top: 8px;
+  min-width: 0;
+}
+
+.talk-sharing [role='status'] {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.talk-sharing small {
+  display: block;
+  color: var(--color-ink-2);
+}
+
+.talk-preview video {
+  display: block;
+  width: 96px;
+  height: 60px;
+  border-radius: 6px;
+  background: var(--ph-line);
+  object-fit: contain;
+}
+
 .talk-panel :is(.talk-end, .talk-start) {
   background: var(--ph-ink);
   color: var(--ph-raised);
+}
+
+.talk-actions {
+  display: contents;
+}
+
+.talk-panel[data-live] {
+  container: live-panel / inline-size;
+  background: var(--ph-panel);
+  gap: 8px;
+}
+
+.talk-panel[data-live] .talk-state {
+  flex: 1 1 120px;
+}
+
+.talk-panel[data-live] .talk-state .voice-level {
+  flex-basis: 0;
+  min-width: 0;
+}
+
+.talk-panel[data-live] .live-timer {
+  flex: none;
+}
+
+.talk-panel[data-live] .talk-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.talk-panel[data-live] .studio-tool-button {
+  width: auto;
+  height: auto;
+  min-height: var(--ph-touch);
+  gap: 7px;
+  padding-inline: 10px;
+}
+
+.talk-panel[data-live] .talk-end {
+  background: color-mix(in srgb, var(--ph-error) 10%, transparent);
+  color: var(--ph-error);
+}
+
+@container live-panel (max-width: 665px) {
+  .talk-panel[data-live] .talk-actions {
+    width: 100%;
+  }
+
+  .talk-panel[data-live] .talk-actions .studio-tool-button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 4px;
+    white-space: normal;
+    text-wrap: balance;
+    line-height: 1.25;
+  }
+}
+
+@container live-panel (max-width: 380px) {
+  .talk-panel[data-live] .talk-expand {
+    width: var(--ph-touch);
+  }
+
+  .talk-expand span,
+  .talk-actions .ph-icon,
+  .talk-state .voice-level {
+    display: none;
+  }
 }
 
 .voice-download-track {
@@ -258,7 +433,8 @@
 }
 
 .composer-transcription > *,
-:is(.composer-transcription, .studio-native-speech) :is(select, .studio-tool-button) {
+:is(.composer-transcription, .studio-native-speech)
+  :is(select, .studio-tool-button) {
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;

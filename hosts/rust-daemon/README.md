@@ -226,6 +226,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET`    | `/api/ready`                                                                                 |
 | `GET`    | `/api/search`                                                                                |
 | `GET`    | `/api/settings/look`                                                                         |
+| `GET`    | `/api/settings/second-opinion`                                                               |
 | `GET`    | `/api/settings/side-model`                                                                   |
 | `GET`    | `/api/skill-drafts`                                                                          |
 | `GET`    | `/api/skill-ledger`                                                                          |
@@ -244,6 +245,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET`    | `/api/usage/summary`                                                                         |
 | `GET`    | `/api/voice/kokoro`                                                                          |
 | `GET`    | `/api/voice/ming`                                                                            |
+| `GET`    | `/api/voice/live/models`                                                                     |
 | `GET`    | `/api/voice/local/capabilities`                                                              |
 | `GET`    | `/api/voice/whisper`                                                                         |
 | `GET`    | `/api/workspace`                                                                             |
@@ -347,7 +349,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/agents/{agent_id}/schedules`                                                           |
 | `POST`   | `/api/agents/{agent_id}/schedules/import`                                                    |
 | `POST`   | `/api/agents/{agent_id}/schedules/{schedule_id}/done`                                        |
-| `POST`   | `/api/agents/{agent_id}/schedules/{schedule_id}/resend` |
+| `POST`   | `/api/agents/{agent_id}/schedules/{schedule_id}/resend`                                      |
 | `POST`   | `/api/agents/{agent_id}/schedules/{schedule_id}/run`                                         |
 | `POST`   | `/api/agents/{agent_id}/schedules/{schedule_id}/snooze`                                      |
 | `POST`   | `/api/agents/{agent_id}/sessions`                                                            |
@@ -359,6 +361,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/side-question`                                 |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/dictation/{operation_id}`                |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/kokoro`                                  |
+| `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}`                     |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/ming`                                    |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/speech`                                  |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/talk`                                    |
@@ -416,10 +419,12 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `PUT`    | `/api/agents/{agent_id}/connectors/{connector_id}/credential`                                |
 | `PUT`    | `/api/agents/{agent_id}/mcp-connections/{connection_id}/credential`                          |
 | `PUT`    | `/api/agents/{agent_id}/runs/{run_id}/browser-scope`                                         |
+| `PUT`    | `/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}`                     |
 | `PUT`    | `/api/agents/{agent_id}/tasks`                                                               |
 | `PUT`    | `/api/connectors/oauth-apps/{provider}`                                                      |
 | `PUT`    | `/api/provider-keys/{provider}/strategy`                                                     |
 | `PUT`    | `/api/settings/look`                                                                         |
+| `PUT`    | `/api/settings/second-opinion`                                                               |
 | `PUT`    | `/api/settings/side-model`                                                                   |
 | `PUT`    | `/api/skills/{slug}`                                                                         |
 | `PUT`    | `/api/system/autostart`                                                                      |
@@ -760,20 +765,20 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 The [skill feedback routes](../../docs/companion/learning.md#usage-and-outcome-evidence) keep owner corrections separate from host checks of run output. Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory now contains 410 operations, including local Whisper dictation and Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions, selected connected project sources and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
+The registered OpenAPI inventory now contains 415 operations, including second-opinion settings, Live conversations with MiniCPM, local Whisper dictation and Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions, selected connected project sources and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 Project Sources also supports explicit read-only folder grants outside the workspace. The project knowledge endpoints add grants, report index coverage, refresh selected folders, search local document passages and open citations after rechecking access and current source bytes. Shared project chats retrieve relevant quoted passages within their existing context budget. The SQLite keyword index is a private, derived cache; folder grants remain in durable project records. Removal and membership changes revoke access, and stale citations refuse changed files. PDF text-layer extraction remains available. On Windows, refresh can recognize up to two PDF pages without retained text per pass, preserving OCR provenance or page-only references. Citation page previews recheck current access and source bytes. Spreadsheet recalculation is not included.
 
 ### Agents
 
-| Method   | Path                                     | Description                                                                                                                                                                                                                                                                                                                                      |
-| -------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET`    | `/api/agents`                            | List all registered agent snapshots; `messages` and `messageCount` cover only the hot tail (see Sessions). `?view=summary` returns them without `messages`.                                                                                                                                                                                      |
-| `POST`   | `/api/agents`                            | Create an agent. Body: `AgentConfig` JSON. Returns `201` with the created snapshot.                                                                                                                                                                                                                                                              |
-| `GET`    | `/api/agents/{agent_id}`                 | Get one agent snapshot; `messages` and `messageCount` cover only the hot tail (see Sessions).                                                                                                                                                                                                                                                    |
+| Method   | Path                                     | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/agents`                            | List all registered agent snapshots; `messages` and `messageCount` cover only the hot tail (see Sessions). `?view=summary` returns them without `messages`.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `POST`   | `/api/agents`                            | Create an agent. Body: `AgentConfig` JSON. Returns `201` with the created snapshot.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `GET`    | `/api/agents/{agent_id}`                 | Get one agent snapshot; `messages` and `messageCount` cover only the hot tail (see Sessions).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `DELETE` | `/api/agents/{agent_id}`                 | Permanently erase the agent, its helpers, private memories, local conversations and agent-owned work. Shared facts, workspace files, usage totals, exports already downloaded, backups and remote copies remain. A 503 can mean cleanup is pending. Check the archive and retry the same DELETE to resume. `409` while one of its runs is running. Its messages still waiting to start are cancelled (`run.cancelled`, `agent_deleted`, `The companion was deleted before this message ran`), and while the deletion runs a new message to it is refused with `409` (`This companion is being deleted`). |
-| `POST`   | `/api/agents/{agent_id}/run`             | Run the agent with `{"text":"..."}`. Blocks until completion and returns the updated snapshot plus task result.                                                                                                                                                                                                                                  |
-| `GET`    | `/api/agents/{agent_id}/memories/recent` | Get recent memories for the agent. Optional `?limit=N`.                                                                                                                                                                                                                                                                                          |
+| `POST`   | `/api/agents/{agent_id}/run`             | Run the agent with `{"text":"..."}`. Blocks until completion and returns the updated snapshot plus task result.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `GET`    | `/api/agents/{agent_id}/memories/recent` | Get recent memories for the agent. Optional `?limit=N`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ### Sessions
 
@@ -869,6 +874,29 @@ saved assistant message against its UTF-8 SHA-256 digest and streams an
 opening, optional PCM frames and a terminal result as server-sent events.
 The shared speech cancellation route stops playback generation independently
 of the agent run. See [Talk and local worker isolation](../../docs/companion/speech-output.md#streaming-talk).
+
+`GET /api/voice/live/models` lists the voice models offered by a launcher on
+`127.0.0.1:19354`. Without a launcher the list is empty and Live uses the model
+its server has loaded. An optional `model` in the Live request switches to a
+listed, installed model first. The daemon refuses the call if that model is
+missing, busy or cannot load. It never starts a different one. Models with
+`tasks: false` can talk and see but cannot propose tasks or call controls.
+
+For [Live conversations](../../docs/companion/voice.md#keep-talking-while-a-task-runs),
+`POST /voice/live/{operation_id}` opens a server-sent event stream after
+microphone consent. `PUT` on the same path accepts one second of 16 kHz mono
+PCM16-LE audio or the outcome of a proposed task or call control. MiniCPM
+can propose `endCall` or `stopSharing` with a local key and audio unit.
+The console checks for recent speech before acting. Neither action starts
+a chat run. A sign-off waits for farewell playback and can be interrupted.
+The voice-only default rejects images. After the owner selects a display, a separate operation with
+`{"consent":true,"screen":true}` requires one base64 `jpeg` per audio block
+(up to 256 KiB decoded and 896 × 672 pixels). MiniCPM processes the frames
+on the daemon host. The web console requires review of proposed task text
+in this mode and sends only accepted text through the chat queue. The daemon
+checks the saved reply against the request and session before returning a
+short excerpt to MiniCPM. Cancel the voice stream with
+`DELETE /voice/speech/{operation_id}`. Sent tasks continue in chat.
 
 OpenAI speech remains off by default. Enable `ANIMAOS_TTS_ENABLED=true` with
 an OpenAI Platform API key for explicit, separately billed generation using
@@ -1033,6 +1061,15 @@ Both routes require local-owner authorization and answer `Cache-Control: no-stor
 | `GET`  | `/api/settings/side-model` | `{ provider, model }`, or `null` when none is set.                                                                                                                                                                                                                                           |
 | `PUT`  | `/api/settings/side-model` | Body `{ provider, model }` or `null` (clear), answered with the saved value. `provider` is trimmed, lowercased and must be one the daemon can route to; `model` is trimmed, non-empty, at most 200 characters. `400` for an invalid body; `503` when it cannot be saved (the old one stays). |
 
+### Second opinions
+
+Both routes require local-owner authorization and answer `Cache-Control: no-store` (errors included). Second opinions start off. While `enabled` is on, an agent in a direct owner web/API chat holds `offer_second_opinion`, which it calls before a reply worth checking. The console then shows a button under that reply. Offering one starts no model call. A spoken turn does not get the tool. `reviewer` is the workspace default and a chat's own `reviewer` in `model-preferences` wins over it. The chat routes and `/review` work whether or not the setting is on.
+
+| Method | Path                           | Description                                                                                                                                                                                                                                                                                                                                                                       |
+| ------ | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/settings/second-opinion` | `{ enabled, reviewer }`; `false` and `{ "kind": "same_model" }` until first saved.                                                                                                                                                                                                                                                                                                |
+| `PUT`  | `/api/settings/second-opinion` | Body `{ enabled, reviewer? }`, answered with the saved value. `reviewer` is `{ "kind": "same_model" }`, `{ "kind": "model", "provider", "model" }` or `{ "kind": "agent", "agentId" }`. `400` for a provider the daemon cannot route to, an invalid model, or an enabled agent reviewer that is not one of the owner's agents. `503` when it cannot be saved (the old one stays). |
+
 ### Console look
 
 Both routes require local-owner authorization and answer `Cache-Control: no-store` (errors included). The look is how the owner's web console appears: `theme` (`dark`, `light`, `system`), `accent` (`pink`, `lavender`, `amber`, `sage`, `coral`, `paper`, or `custom` for the owner's own `customAccent`, a `#rrggbb` colour kept while a preset is chosen), `textSize` (`small`, `default`, `large`), `density` (`comfortable`, `compact`), and the switches `reduceMotion`, `advancedInput` and `showWork`. It is saved in the control plane. The companion's `change_look` tool changes the same record from a direct owner web/API chat (`view: simple | advanced` sets `showWork` and `advancedInput` together; `accent` also takes any `#rrggbb`, which becomes the custom accent; no arguments reads it), and its result carries `{ look, previous, changed }` so the console can offer Undo.
@@ -1058,12 +1095,12 @@ All five routes require local-owner authorization and answer `Cache-Control: no-
 
 Open **Settings → Model and skills → Main model** to see the saved model, provider status and today's recorded usage. Select a provider and choose **Refresh models** to request its model list. **Test reply** sends a separate prompt that may use plan allowance or incur charges. A key or sign-in alone does not verify that a model can reply.
 
-| Method | Path | Behavior |
-| --- | --- | --- |
-| `GET` | `/api/providers/catalog` | Returns `{ providers }` with each provider's state, models, suggestions, timestamps and recently observed limits. Discovers local servers and reads existing hosted metadata. |
-| `POST` | `/api/providers/{provider}/catalog/refresh` | Accepts `{}` for a local or API-key provider. Requests model metadata once from the configured origin, without redirects or generation. ChatGPT uses its own account-scoped `/api/providers/chatgpt/models/refresh`. |
-| `GET` | `/api/providers/local` | Checks both local servers for setup. Each entry has `id`, `label`, `running` and `models`. A server that rejects authorization also reports `needsKey: true`. |
-| `POST` | `/api/providers/{provider}/test` | Accepts `{ model }` (1 to 200 characters). Returns `{ ok: true, latencyMs }` or `{ ok: false, latencyMs, reason, message }`. Reasons include `auth`, `unreachable`, `model`, `quota`, `timeout` and `other`. Supports ChatGPT and the deterministic test provider. |
+| Method | Path                                        | Behavior                                                                                                                                                                                                                                                           |
+| ------ | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`  | `/api/providers/catalog`                    | Returns `{ providers }` with each provider's state, models, suggestions, timestamps and recently observed limits. Discovers local servers and reads existing hosted metadata.                                                                                      |
+| `POST` | `/api/providers/{provider}/catalog/refresh` | Accepts `{}` for a local or API-key provider. Requests model metadata once from the configured origin, without redirects or generation. ChatGPT uses its own account-scoped `/api/providers/chatgpt/models/refresh`.                                               |
+| `GET`  | `/api/providers/local`                      | Checks both local servers for setup. Each entry has `id`, `label`, `running` and `models`. A server that rejects authorization also reports `needsKey: true`.                                                                                                      |
+| `POST` | `/api/providers/{provider}/test`            | Accepts `{ model }` (1 to 200 characters). Returns `{ ok: true, latencyMs }` or `{ ok: false, latencyMs, reason, message }`. Reasons include `auth`, `unreachable`, `model`, `quota`, `timeout` and `other`. Supports ChatGPT and the deterministic test provider. |
 
 These routes require local-owner authorization and return `Cache-Control: no-store`. The public provider directory's `configured` flag describes configuration only. A catalog row distinguishes a missing credential, a saved credential, resting keys, a ready or empty list, an expired list, and connection errors. Suggestions are unverified. The response flags partial lists with `truncated` if the server indicates another page or more than 512 chat models are available. Local discovery takes up to 1.5 seconds per server in parallel. Local results are cached for 30 seconds and API-key metadata for five minutes. The first ready key is used without advancing rotation or recording a use. An account or discovery-key change invalidates its previous list.
 
@@ -1103,10 +1140,10 @@ A supervisor that is down or too slow answers `502` `{ "error": "The Anima super
 
 An allowed Origin alone doesn't let a browser read or mutate private `/api/*` routes: any local process, an agent's shell included, can send that header. Only the owner can open a session. The tray's Open Console and `anima` open the console at `/?anima-login=<code>`, where the code is a one-time launch code signed with the admin token and valid for 15 seconds. The console removes the code from the address and trades it here.
 
-| Method | Path                  | Description                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST` | `/api/system/session` | Body `{ code }`, from an allowed Origin. `200` `{ token }` plus an `HttpOnly`, `SameSite=Strict` cookie `anima_console_<port>` on `Path=/api`. `403` for a missing or foreign Origin, a forwarded request, no admin token, or an invalid code; `403` `{ code: "launch_code_expired" }` for an expired one. `409` `{ code: "launch_code_spent" }` when the code was already used: someone else may have opened a session, and the console warns the owner. |
-| `DELETE` | `/api/system/session` | Requires owner credentials. Returns `204` and expires this browser’s console cookie. The web client also clears its local header token and signs out its other tabs. |
+| Method   | Path                  | Description                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/system/session` | Body `{ code }`, from an allowed Origin. `200` `{ token }` plus an `HttpOnly`, `SameSite=Strict` cookie `anima_console_<port>` on `Path=/api`. `403` for a missing or foreign Origin, a forwarded request, no admin token, or an invalid code; `403` `{ code: "launch_code_expired" }` for an expired one. `409` `{ code: "launch_code_spent" }` when the code was already used: someone else may have opened a session, and the console warns the owner. |
+| `DELETE` | `/api/system/session` | Requires owner credentials. Returns `204` and expires this browser’s console cookie. The web client also clears its local header token and signs out its other tabs.                                                                                                                                                                                                                                                                                      |
 
 All private API requests from the console carry the cookie and the matching `x-anima-console-session` token. An approved origin without a valid session gets `403` with `console_session_required`. Both session types survive daemon restarts. A new admin token ends every session.
 
@@ -1239,12 +1276,12 @@ Local hashed-term fixtures measure specific cases only.
 | `GET`  | `/api/memories/recent`            | Recent memories. Optional `?agentId=`, `?agentName=`, `?scope=`, `?roomId=`, `?worldId=`, `?sessionId=`, `?limit=`.                                                                                                                                                                                                                                                          |
 | `POST` | `/api/memories/entities`          | Create or update a memory entity. Required fields: `kind` (`agent`, `user`, `system`, `external`), `id`, `name`. Optional fields: `aliases`, `summary`.                                                                                                                                                                                                                      |
 | `GET`  | `/api/memories/entities`          | List memory entities. Optional `?entityId=`, `?kind=`, `?name=`, `?alias=`, `?limit=`.                                                                                                                                                                                                                                                                                       |
-| `POST` | `/api/memories/evaluations`       | Preview a candidate with optional `minContentChars` and `minImportance`. Returns `store`, `merge` or `ignore`.                                                                                                                                                                                                                                                                             |
-| `POST` | `/api/memories/evaluated`         | Store new evidence or promote a repeated record when its importance increases. Returns the evaluation and the changed memory, if any.                                                                                                                                                                          |
+| `POST` | `/api/memories/evaluations`       | Preview a candidate with optional `minContentChars` and `minImportance`. Returns `store`, `merge` or `ignore`.                                                                                                                                                                                                                                                               |
+| `POST` | `/api/memories/evaluated`         | Store new evidence or promote a repeated record when its importance increases. Returns the evaluation and the changed memory, if any.                                                                                                                                                                                                                                        |
 | `GET`  | `/api/memories/recall`            | Hybrid recall. Required `?q=`. Optional memory filters plus `?entityId=`, `?recallAgentId=`, `?limit=`, `?lexicalLimit=`, `?recentLimit=`, `?relationshipLimit=`. Returns score breakdowns for lexical, vector, relationship, recency, and importance signals.                                                                                                               |
 | `GET`  | `/api/memories/readiness`         | Memory readiness report. Runs the baseline memory eval harness and returns embedding provider, model, vector count, persistence status, total checks, passed checks, and failure messages.                                                                                                                                                                                   |
 | `GET`  | `/api/memories/{memory_id}/trace` | Return an evidence trace for one memory, including the memory, relationships that cite it, and involved entities.                                                                                                                                                                                                                                                            |
-| `POST` | `/api/memories/retention`         | Apply `maxAgeMillis`, `minImportance`, `maxMemories` or `decayHalfLifeMillis`. Optional `protectImportantFacts` (default `false`) extends fact age limits and half-lives 2× at importance 0.8 and 4× at 0.9. Core entries stay protected. Returns importance adjustments and removed memory and relationship IDs.                                                                          |
+| `POST` | `/api/memories/retention`         | Apply `maxAgeMillis`, `minImportance`, `maxMemories` or `decayHalfLifeMillis`. Optional `protectImportantFacts` (default `false`) extends fact age limits and half-lives 2× at importance 0.8 and 4× at 0.9. Core entries stay protected. Returns importance adjustments and removed memory and relationship IDs.                                                            |
 | `POST` | `/api/memories/relationships`     | Create or update a directed memory relationship edge. Required fields: `sourceAgentId`, `sourceAgentName`, `targetAgentId`, `targetAgentName`, `relationshipType`. Optional fields: `sourceKind`, `targetKind` (`agent`, `user`, `system`, `external`; default `agent`), `summary`, `strength`, `confidence`, `evidenceMemoryIds`, `tags`, `roomId`, `worldId`, `sessionId`. |
 | `GET`  | `/api/memories/relationships`     | List relationship edges. Optional `?entityId=`, `?agentId=`, `?sourceKind=`, `?sourceAgentId=`, `?targetKind=`, `?targetAgentId=`, `?relationshipType=`, `?roomId=`, `?worldId=`, `?sessionId=`, `?minStrength=`, `?minConfidence=`, `?limit=`.                                                                                                                              |
 
@@ -1908,7 +1945,7 @@ worker gate and drains them before closing startup-owned stores; an expired
 shutdown deadline leaves accepted work for restart review. Embedded bridges do
 not close injected shared execution or memory stores.
 
-For fixture-only acceptance, first build the isolated validation binaries, then
+For fixture-only acceptance, first build the daemon in the validation target, then
 prepare a fresh directory:
 
 `bun tools/workspace-dev/scripts/isolated-engine.ts prepare --root C:/anima-fixtures/example --source-control-plane C:/path/to/existing/data/control-plane.json --source-profile C:/path/to/existing`
@@ -1919,19 +1956,16 @@ the selected provider/model, creates a fresh UUID conversation agent with an
 authored fixture persona and empty histories/jobs/connectors, and exclusively
 creates and flushes fresh owner, seal-key and local administrator-token files.
 It refuses an existing root and never copies existing instructions, memories,
-vault entries or saves. Keep that directory for restart acceptance.
+or vault entries. Keep that directory for restart acceptance.
 
-Use the same script with `daemon --root <absolute-root>`,
-`village --root <absolute-root>`, or `status --root <absolute-root>`.
-An optional `--binary <absolute-path>` selects a prebuilt executable; defaults
-use `target/cargo/combined-validation/debug/anima-daemon` and
-`target/cargo/combined-village/debug/anima-village-game` (with `.exe` on Windows).
+Use the same script with `daemon --root <absolute-root>`. The default executable
+is `target/cargo/validation/debug/anima-daemon` (with `.exe` on Windows). Use
+`--binary <absolute-path>` to select a different prebuilt daemon.
 The launcher clears inherited application paths, supplies fixture-owned storage,
-a fresh working directory, fresh administrator authentication and isolated ports
-29341/29342/29343, and disables embedding-model downloads. The status command
-uses the game's read-only credential lookup and makes no provider request.
-Daemon provider requests can refresh the selected shared credential vault;
-fixture startup and status checks do not certify live provider behavior.
+a fresh working directory and fresh administrator authentication, and disables
+embedding-model downloads. The default fixture port is 29341.
+Provider requests can refresh the selected shared credential vault. Starting
+the fixture alone does not verify live provider behavior.
 
 The fixture launcher currently targets the existing ChatGPT connection. Other API
 providers require their existing standard credential environment variables; stored

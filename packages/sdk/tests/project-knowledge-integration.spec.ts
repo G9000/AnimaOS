@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import {
   lstat,
   mkdtemp,
@@ -12,60 +12,29 @@ import {
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { basename, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createDaemonClient } from '../src/index.js';
 import {
   DAEMON_TEST_OWNER_TOKEN,
   daemonTestEnvironment,
+  testDaemonBinary,
 } from './daemon-environment.js';
 import {
   createPrivateTestHome,
-  preparePrivateTestHome,
   type PrivateTestHome,
 } from './private-test-home.js';
 
-const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const target = resolve(
-  repository,
-  process.env.CARGO_TARGET_DIR ?? 'target/cargo/validation',
-);
-const binary = join(
-  target,
-  'debug',
-  process.platform === 'win32' ? 'anima-daemon.exe' : 'anima-daemon',
-);
 const sourcePrefix = 'anima-knowledge-process-';
 
 describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
   'project knowledge in a real daemon process',
   { concurrent: false },
   () => {
+    let binary: string;
     beforeAll(async () => {
-      await preparePrivateTestHome();
-      // Build time is separate from the bounded process acceptance case.
-      await promisify(execFile)(
-        'cargo',
-        [
-          'build',
-          '--manifest-path',
-          join(repository, 'Cargo.toml'),
-          '-p',
-          'anima-daemon',
-          '--target-dir',
-          target,
-        ],
-        {
-          cwd: repository,
-          windowsHide: true,
-          timeout: 300_000,
-          maxBuffer: 8 * 1024 * 1024,
-        },
-      );
-      expect((await stat(binary)).isFile()).toBe(true);
-    }, 360_000);
+      binary = await testDaemonBinary();
+    });
 
     it('persists a shared folder grant and verified citations across restart, then rejects same-length stale bytes', async () => {
       let privateHome: PrivateTestHome | undefined;

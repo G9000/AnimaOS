@@ -132,6 +132,20 @@ describe('needsYouItems', () => {
 });
 
 describe('approvalHeadline', () => {
+  it('distinguishes named execution targets in the approval queue', () => {
+    const item = approval({
+      tool: 'execution_run',
+      arguments: JSON.stringify({ command: 'pwd', targetId: 'build-host' }),
+    });
+    expect(approvalHeadline(item)).toEqual({
+      title: 'Run on target “build-host”',
+      detail: 'pwd',
+    });
+    expect(
+      approvalHeadline({ ...item, argumentsTruncated: true }).title,
+    ).toMatch(/target unavailable/i);
+  });
+
   it('says what a call does with its main argument', () => {
     expect(approvalHeadline(approval())).toEqual({
       title: 'Runs commands · bash',
@@ -251,6 +265,21 @@ describe('doneActions', () => {
     resultPreview: null,
     resultTruncated: false,
     durability: 'persistent' as const,
+  });
+
+  it('names the requested target on a receipt only with complete evidence', () => {
+    const command = receipt('execution_run', {
+      command: 'pwd',
+      targetId: 'build-1',
+    });
+    const [action] = doneActions([run([command])]);
+    expect(action).toMatchObject({
+      title: 'Command · Target “build-1”',
+      detail: 'pwd',
+    });
+    expect(
+      doneActions([run([{ ...command, argumentsTruncated: true }])])[0].title,
+    ).toBe('Command · Target unavailable');
   });
 
   it('lists effects in plain words, newest first, and leaves out reads and unfinished calls', () => {

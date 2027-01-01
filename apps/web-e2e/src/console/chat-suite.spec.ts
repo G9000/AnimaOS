@@ -18,7 +18,9 @@ function ownerState() {
   state.sessions = [chat];
   state.messages[chat.id] = [
     { id: 'prompt-1', role: 'user', text: 'Help me prepare for the meeting.', attachments: [], metadata: {}, createdAtMs: 1 },
-    { id: 'answer-1', role: 'assistant', text: 'Bring the agenda and a notebook.', attachments: [], metadata: {}, createdAtMs: 2 },
+    // The agent marked this answer as worth checking before it wrote it.
+    { id: 'offer-1', role: 'assistant', text: '', attachments: [], metadata: { runId: 'run-answer', stepId: 'step-1', toolCalls: [{ id: 'offer', name: 'offer_second_opinion', args: {} }] }, createdAtMs: 2 },
+    { id: 'answer-1', role: 'assistant', text: 'Bring the agenda and a notebook.', attachments: [], metadata: { runId: 'run-answer', stepId: 'step-2' }, createdAtMs: 2 },
   ];
   const result: ChatResult = {
     id: 'result-planning', revision: 1, agentId: AGENT, sessionId: chat.id, clearGeneration: 0,
@@ -84,7 +86,18 @@ for (const [name, viewport] of [
     await expect(page.getByText('read_file', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Close settings' }).click();
 
-    const opinion = page.getByRole('button', { name: 'Second opinion' });
+    // Off until the owner turns it on, and then only on the marked answer.
+    const opinion = page.getByRole('button', { name: 'Second opinion', includeHidden: true });
+    await expect(opinion).toHaveCount(0);
+    await page.goto('/#/models/second-opinion');
+    const offer = page.getByRole('switch', { name: 'Offer it when it matters' });
+    await expect(offer).not.toBeChecked();
+    await expect(page.getByLabel('Who gives it')).toHaveValue('same_model');
+    await offer.click();
+    await expect(offer).toBeChecked();
+    await screenshot(page, `second-opinion-${name}`);
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    await expect(opinion).toHaveCount(1);
     if (name === 'mobile') {
       const reply = page.locator('.chat-turn.is-agent');
       const actions = reply.getByRole('button', { name: 'Message actions' });

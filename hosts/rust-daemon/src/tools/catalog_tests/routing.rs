@@ -111,6 +111,16 @@ async fn revoked_local_read_cannot_expand_to_a_web_search_or_write() {
 }
 
 #[tokio::test]
+async fn web_tools_are_offered_without_discovery_only_when_permitted() {
+    let (_state, _, _, catalog) = owner(&["web_search", "web_fetch"], "Is it raining?").await;
+    let visible = catalog.visible_tool_names();
+    assert!(visible.contains("web_search") && visible.contains("web_fetch"));
+    let (_state, _, _, catalog) = owner(&["read_file"], "Is it raining?").await;
+    let visible = catalog.visible_tool_names();
+    assert!(!visible.contains("web_search") && !visible.contains("web_fetch"));
+}
+
+#[tokio::test]
 async fn explicit_local_boundary_applies_to_discovery_and_execution() {
     for request in [
         "Keep this local",
@@ -123,6 +133,7 @@ async fn explicit_local_boundary_applies_to_discovery_and_execution() {
             let reply = lookup(&catalog, &agent, &run, name).await;
             assert_eq!(reply["tools"], json!([]));
             assert!(catalog.check_call(&agent, &run, &call(name)).await.is_err());
+            assert!(!catalog.visible_tool_names().contains(name));
         }
         assert!(catalog
             .check_call(&agent, &run, &call("read_file"))
@@ -133,6 +144,9 @@ async fn explicit_local_boundary_applies_to_discovery_and_execution() {
 
 #[tokio::test]
 async fn filenames_and_topics_do_not_choose_a_method_or_a_provider() {
+    let names = ["read_file", "write_file", "web_search", "connected_search"];
+    let (_state, _, _, plain) = owner(&names, "Read my local workspace file notes.txt.").await;
+    let plain = plain.visible_tool_names();
     for path in [
         "gmail.md",
         "outlook.txt",
@@ -140,13 +154,11 @@ async fn filenames_and_topics_do_not_choose_a_method_or_a_provider() {
         "Gmail export.pdf",
         "inventory.xlsx",
     ] {
-        let (_state, agent, run, catalog) = owner(
-            &["read_file", "write_file", "web_search", "connected_search"],
-            &format!("Read my local workspace file {path}."),
-        )
-        .await;
+        let (_state, agent, run, catalog) =
+            owner(&names, &format!("Read my local workspace file {path}.")).await;
         let visible = catalog.visible_tool_names();
-        for name in ["read_file", "web_search", "connected_search"] {
+        assert_eq!(visible, plain, "{path} changed the offered tools");
+        for name in ["read_file", "connected_search"] {
             assert!(!visible.contains(name), "{path} preloaded {name}");
         }
         let reply = lookup(&catalog, &agent, &run, "read_file").await;

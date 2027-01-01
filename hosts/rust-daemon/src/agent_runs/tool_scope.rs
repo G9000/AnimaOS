@@ -53,6 +53,8 @@ pub(crate) struct Scope {
     pub owner_main: bool,
     pub mcp_available: bool,
     pub automatic_mcp: bool,
+    /// The owner lets agents offer a second opinion on this turn.
+    pub second_opinion: bool,
 }
 
 pub(crate) fn discovery_configured(config: &AgentConfig) -> bool {
@@ -183,6 +185,7 @@ pub(crate) fn select(
                 | "compact_chat"
                 | "export_chat"
                 | "change_look"
+                | crate::second_opinion::OFFER_TOOL
                 | "set_agent_talk"
                 | "manage_mcp"
                 | crate::tools::account_action::NAME
@@ -230,6 +233,13 @@ pub(crate) fn select(
         }
         if scope.mcp_available {
             tools.push(registry.descriptor("manage_mcp").unwrap());
+        }
+        if scope.second_opinion {
+            tools.push(
+                registry
+                    .descriptor(crate::second_opinion::OFFER_TOOL)
+                    .unwrap(),
+            );
         }
     }
     if scope.owner_main {
@@ -290,6 +300,7 @@ impl super::AgentRunCoordinator {
             mcp_available: self.mcp.is_some(),
             automatic_mcp: crate::mcp::McpToolAccess::for_agent(&state, agent_id)
                 == crate::mcp::McpToolAccess::Automatic,
+            second_opinion: state.second_opinion().enabled,
             ..Scope::default()
         };
         let ready = self

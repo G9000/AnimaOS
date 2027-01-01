@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ownerApiKeyHeaders } from '../lib/owner-api-key';
-import { consoleSessionToken, consoleSessionHeaders } from '../lib/console-session';
+import {
+  consoleSessionToken,
+  consoleSessionHeaders,
+} from '../lib/console-session';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -51,6 +54,34 @@ async function boundedImage(
   }
 }
 
+/** Reads one image from this console's daemon, signed in and size-limited. */
+export async function fetchDaemonImage(
+  source: string,
+  signal: AbortSignal,
+): Promise<Blob> {
+  const url = new URL(source, window.location.href);
+  if (
+    url.origin !== window.location.origin ||
+    !url.pathname.startsWith('/api/') ||
+    url.username ||
+    url.password
+  )
+    throw new Error('Daemon image must use this origin');
+  const response = await fetch(source, {
+    headers: {
+      accept: 'image/png,image/jpeg,image/webp',
+      ...ownerApiKeyHeaders(),
+      ...consoleSessionHeaders(),
+    },
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    referrerPolicy: 'origin',
+    signal,
+  });
+  return boundedImage(response, signal);
+}
+
 /** Authenticated images use bounded blobs; the owner key never enters a URL. */
 export function useDaemonImage(source: string | null): {
   src: string | null;
@@ -58,7 +89,10 @@ export function useDaemonImage(source: string | null): {
 } {
   const ownerKey = ownerApiKeyHeaders()['x-api-key'];
   const sessionToken = consoleSessionToken();
-  const scope = useMemo(() => ({ source, ownerKey, sessionToken }), [source, ownerKey, sessionToken]);
+  const scope = useMemo(
+    () => ({ source, ownerKey, sessionToken }),
+    [source, ownerKey, sessionToken],
+  );
   const [loaded, setLoaded] = useState<{
     scope: object;
     src: string | null;
@@ -71,27 +105,7 @@ export function useDaemonImage(source: string | null): {
     const controller = new AbortController();
     const load = async () => {
       try {
-        const url = new URL(source, window.location.href);
-        if (
-          url.origin !== window.location.origin ||
-          !url.pathname.startsWith('/api/') ||
-          url.username ||
-          url.password
-        )
-          throw new Error('Daemon image must use this origin');
-        const response = await fetch(source, {
-          headers: {
-            accept: 'image/png,image/jpeg,image/webp',
-            ...ownerApiKeyHeaders(),
-            ...consoleSessionHeaders(),
-          },
-          credentials: 'same-origin',
-          cache: 'no-store',
-          redirect: 'error',
-          referrerPolicy: 'origin',
-          signal: controller.signal,
-        });
-        const blob = await boundedImage(response, controller.signal);
+        const blob = await fetchDaemonImage(source, controller.signal);
         if (!live) return;
         objectUrl = URL.createObjectURL(blob);
         setLoaded({ scope, src: objectUrl, failed: false });

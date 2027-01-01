@@ -17,6 +17,22 @@ const request = (tool: string, args: unknown, extra = {}) =>
   });
 
 describe('requestWords', () => {
+  it('names the selected target without guessing from a partial request', () => {
+    const args = { command: 'pwd', targetId: 'ci-box' };
+    expect(
+      requestWords(request('execution_run', args, { class: 'exec' })).question,
+    ).toBe('Run this command on target “ci-box”?');
+    for (const extra of [
+      { argumentsTruncated: true },
+      { arguments: '{"targetId":"local","targetId":"ci-box"}' },
+      { arguments: '{"targetId":"bad\\u202eid"}' },
+    ]) {
+      expect(
+        requestWords(request('execution_run', args, extra)).question,
+      ).toMatch(/target unavailable/i);
+    }
+  });
+
   it('names the answers after what they do', () => {
     expect(requestWords(approvalFixture('apr_1'))).toMatchObject({
       question: 'Run this command?',

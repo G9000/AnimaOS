@@ -72,6 +72,10 @@ current browser. A newer version can still appear. The tray and Settings
 remain available. Active tasks finish before Anima restarts. You can cancel
 while it waits. Reload the console when you're ready to pick up the new UI.
 
+To check on Anima from a terminal, run `anima doctor`. It shows its health,
+what it used, what it can use and what it is doing. Use `anima doctor --plain`
+in scripts.
+
 To control updates from the installed program, run `anima check-update`,
 `anima status`, then `anima update` when the version you want is ready.
 Use `anima config set updates.check false` for manual checks only. On Windows

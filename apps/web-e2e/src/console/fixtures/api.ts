@@ -143,6 +143,7 @@ const settingsReads: Record<string, unknown> = {
     downloadBytes: 1_801_691_983,
     downloadedBytes: 0,
   },
+  '/api/voice/live/models': { active: null, models: [] },
   '/api/memories/recent': { memories: [] },
   '/api/memories/facts': { facts: [], total: 0 },
   '/api/memories/entities': { entities: [] },
@@ -198,6 +199,7 @@ export async function installConsoleFixture(
 ) {
   const models = new Map<string, ChatModelPreferencesView>();
   const reviews = new Map<string, ChatReview[]>();
+  let secondOpinion: unknown = { enabled: false, reviewer: { kind: 'same_model' } };
   const results = options.chatSuite?.results ?? [];
   const modelView = (id: string): ChatModelPreferencesView => {
     let view = models.get(id);
@@ -957,6 +959,10 @@ export async function installConsoleFixture(
       }
     }
     if (get && path === '/api/health') return json(route, { status: 'ok' });
+    if (path === '/api/settings/second-opinion' && (get || method === 'PUT')) {
+      if (!get) secondOpinion = body;
+      return json(route, secondOpinion);
+    }
     if (path === '/api/settings/look' && (get || method === 'PUT'))
       return json(route, get ? null : body);
     if (get && path === `/api/agents/${AGENT}/connectors/discord`) {

@@ -1,19 +1,97 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import type { Approval } from '@animaos/sdk';
 import { openConsole, send, about } from './fixtures/journeys';
 
+async function pendingRequest(
+  page: Page,
+  request: Pick<
+    Approval,
+    | 'tool'
+    | 'class'
+    | 'arguments'
+    | 'argumentsTruncated'
+    | 'suggestedMatcher'
+    | 'matcherKinds'
+  >,
+) {
+  const fixture = await openConsole(page);
+  const run = await send(page, fixture);
+  const approval: Approval = {
+    id: 'approval_1',
+    agentId: run.agentId,
+    sessionId: run.sessionId,
+    runId: run.id,
+    toolCallId: 'call_1',
+    ...request,
+    createdAtMs: Date.now(),
+    expiresAtMs: Date.now() + 1800000,
+    status: 'pending',
+    revision: 1,
+    resolution: null,
+  };
+  fixture.requestApproval(approval);
+  await fixture.emit({
+    type: 'tool.started',
+    ...about(run),
+    stepId: `${run.id}:1`,
+    toolCallId: approval.toolCallId,
+    name: approval.tool,
+    argumentsPreview: approval.arguments,
+    argumentsTruncated: approval.argumentsTruncated,
+  });
+  await fixture.emit({ type: 'run.awaiting_approval', ...about(run), run });
+  await fixture.emit({ type: 'approval.requested', ...about(run), approval });
+  return { fixture, run, approval };
+}
+
+for (const truncated of [false, true])
+  test(`a command with a ${truncated ? 'truncated' : 'complete'} destination request`, async ({
+    page,
+  }) => {
+    const { fixture } = await pendingRequest(page, {
+      tool: 'execution_run',
+      class: 'exec',
+      arguments: '{"targetId":"build-1","command":"pwd"}',
+      argumentsTruncated: truncated,
+      suggestedMatcher: { kind: 'any', value: '' },
+      matcherKinds: ['any'],
+    });
+    const card = page.getByRole('region', {
+      name: 'Approval needed: execution_run',
+    });
+    await expect(
+      card.getByText(
+        truncated
+          ? 'Command target unavailable'
+          : 'Run this command on target “build-1”?',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const allow = card.getByRole('button', { name: 'Run it', exact: true });
+    if (truncated) {
+      await expect(allow).toBeDisabled();
+      await expect(
+        card.getByRole('button', { name: 'Ask less often' }),
+      ).toHaveCount(0);
+      await card.getByRole('button', { name: 'Don’t run it' }).click();
+    } else {
+      await allow.click();
+    }
+    await expect
+      .poll(() =>
+        fixture.calls
+          .filter((call) => call.path.endsWith('/decision'))
+          .map((call) => call.body),
+      )
+      .toEqual([{ decision: truncated ? 'deny' : 'allow_once', revision: 1 }]);
+    fixture.assertClean();
+  });
+
 for (const decision of ['Run it', 'Don’t run it', 'Start plan'])
   test(`pending approval: ${decision} settles once`, async ({ page }) => {
-    const fixture = await openConsole(page),
-      run = await send(page, fixture);
     const plan = decision === 'Start plan';
     const refused = decision === 'Don’t run it';
-    const approval: Approval = {
-      id: 'approval_1',
-      agentId: run.agentId,
-      sessionId: run.sessionId,
-      runId: run.id,
-      toolCallId: 'call_1',
+    const { fixture, run, approval } = await pendingRequest(page, {
       tool: plan ? 'propose_plan' : 'bash',
       class: plan ? 'write' : 'exec',
       arguments: plan
@@ -24,24 +102,7 @@ for (const decision of ['Run it', 'Don’t run it', 'Start plan'])
         ? { kind: 'any', value: '' }
         : { kind: 'command_prefix', value: 'git status' },
       matcherKinds: plan ? ['any'] : ['command_prefix', 'any'],
-      createdAtMs: Date.now(),
-      expiresAtMs: Date.now() + 1800000,
-      status: 'pending',
-      revision: 1,
-      resolution: null,
-    };
-    fixture.requestApproval(approval);
-    await fixture.emit({
-      type: 'tool.started',
-      ...about(run),
-      stepId: `${run.id}:1`,
-      toolCallId: 'call_1',
-      name: approval.tool,
-      argumentsPreview: approval.arguments,
-      argumentsTruncated: false,
     });
-    await fixture.emit({ type: 'run.awaiting_approval', ...about(run), run });
-    await fixture.emit({ type: 'approval.requested', ...about(run), approval });
     const card = page.getByRole('region', {
       name: plan ? 'Plan: Review notes' : 'Approval needed: bash',
     });

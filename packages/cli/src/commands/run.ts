@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { createCliDaemonClient, type CliDaemonClient } from '../client.js';
 import type { SwarmConfig } from '@animaos/sdk';
 import {
@@ -17,7 +17,6 @@ export interface RunOptions {
   name: string;
   strategy?: 'supervisor' | 'dynamic' | 'round-robin';
   apiKey?: string;
-  tui: boolean;
 }
 
 type ResolvedRunOptions = RunOptions & { model: string };
@@ -27,12 +26,6 @@ export async function executeRunCommand(
   opts: RunOptions,
   client: CliDaemonClient = createCliDaemonClient(),
 ): Promise<void> {
-  if (opts.tui) {
-    console.log(
-      'TUI mode is not available for daemon-backed runs yet. Falling back to plain text.\n',
-    );
-  }
-
   try {
     requireDaemonCredentials(opts.apiKey);
     const model = await resolveCommandModel(
@@ -156,5 +149,7 @@ export const runCommand = new Command('run')
     '--api-key <key>',
     'Unsupported for daemon runs. Connect the provider in Settings.',
   )
-  .option('--no-tui', 'Disable TUI, use plain text output')
+  .addOption(
+    new Option('--no-tui', 'No effect; older scripts still pass it').hideHelp(),
+  )
   .action((task: string, opts: RunOptions) => executeRunCommand(task, opts));

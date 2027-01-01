@@ -2010,6 +2010,8 @@ pub(crate) struct DaemonState {
     /// How the owner's console looks, kept here so chat can change it.
     /// Boxed: this state is moved by value, and debug-build stacks are tight.
     pub(crate) owner_look: Option<Box<crate::owner_look::OwnerLook>>,
+    /// The owner's second-opinion choices; boxed for the same reason.
+    pub(crate) second_opinion: Option<Box<crate::second_opinion::SecondOpinionSettings>>,
     pub(crate) history: crate::history::SharedHistory,
     /// Session creations per agent per minute (spec §14); not persisted.
     pub(crate) session_limiter: crate::sessions::SessionCreateLimiter,
@@ -2842,6 +2844,7 @@ impl DaemonState {
             test_evaluators: Vec::new(),
             side_model: None,
             owner_look: None,
+            second_opinion: None,
             history: crate::history::HistoryService::ephemeral(),
             session_limiter: crate::sessions::SessionCreateLimiter::default(),
             side_posts: Vec::new(),
@@ -3212,6 +3215,7 @@ impl DaemonState {
             .map(|zone| zone.name().to_string());
         snapshot.side_model = self.side_model.clone();
         snapshot.owner_look = self.owner_look.clone();
+        snapshot.second_opinion = self.second_opinion.clone();
         let learning = self.learning.snapshot();
         snapshot.learning_reviews = learning.reviews;
         snapshot.learning_policies = learning.policies;
@@ -3253,6 +3257,21 @@ impl DaemonState {
         look: Option<crate::owner_look::OwnerLook>,
     ) -> Option<crate::owner_look::OwnerLook> {
         std::mem::replace(&mut self.owner_look, look.map(Box::new)).map(|look| *look)
+    }
+
+    /// The owner's second-opinion choices, or the defaults until first saved.
+    pub(crate) fn second_opinion(&self) -> crate::second_opinion::SecondOpinionSettings {
+        self.second_opinion.as_deref().cloned().unwrap_or_default()
+    }
+
+    /// Sets the second-opinion choices and returns the previous ones (for a
+    /// rollback after a failed save).
+    pub(crate) fn set_second_opinion(
+        &mut self,
+        settings: Option<crate::second_opinion::SecondOpinionSettings>,
+    ) -> Option<crate::second_opinion::SecondOpinionSettings> {
+        std::mem::replace(&mut self.second_opinion, settings.map(Box::new))
+            .map(|settings| *settings)
     }
 
     pub(crate) fn restore_control_plane_snapshot(
@@ -3615,6 +3634,7 @@ impl DaemonState {
         self.monthly_spend_limit_micros = snapshot.monthly_spend_limit_micros;
         self.side_model = snapshot.side_model.clone();
         self.owner_look = snapshot.owner_look.clone();
+        self.second_opinion = snapshot.second_opinion.clone();
         self.resume_removed_agent_records();
 
         if relabelled_messages > 0 || relabelled_runs > 0 || mapped_runs > 0 {

@@ -1,23 +1,73 @@
 import { useEffect, useRef } from 'react';
-import type { WorkspaceImportAccess } from '@animaos/sdk';
-import type { WorkspaceInspectFound } from '../../lib/daemon-api';
+import type { LocalProviderServer, WorkspaceImportAccess } from '@animaos/sdk';
+import type {
+  DaemonProvider,
+  WorkspaceInspectAgentPreview,
+  WorkspaceInspectFound,
+} from '../../lib/daemon-api';
 import { CLASS_LABELS } from '../../lib/approvals';
+import { isLocalProvider, providerName } from '../../lib/model-catalog';
 import { Choice } from './Choice';
 import { PhosphorIcon } from '../PhosphorIcon';
 import { Note } from './Note';
+import { useLocalServers } from './useModelChoice';
 
 export interface ResumeCardProps {
   preview: WorkspaceInspectFound;
+  providers: DaemonProvider[] | null;
   access: WorkspaceImportAccess;
   onAccessChange(access: WorkspaceImportAccess): void;
   providerLabel(id: string): string;
-  /** Shown while the saved model is connected here. */
   note: string;
+}
+
+function modelSetup(
+  agent: WorkspaceInspectAgentPreview,
+  provider: DaemonProvider | undefined,
+  servers: LocalProviderServer[] | null,
+) {
+  const label = providerName(agent.provider, provider?.label);
+  if (isLocalProvider(agent.provider)) {
+    const server = servers?.find((item) => item.id === agent.provider);
+    if (!server)
+      return {
+        repair: true,
+        text: `Check the ${label} server in Model and skills.`,
+      };
+    if (server.needsKey)
+      return {
+        repair: true,
+        text: `Check the ${label} server key in Model and skills.`,
+      };
+    if (!server.running)
+      return {
+        repair: true,
+        text: `Start ${label} or check its address in Model and skills.`,
+      };
+    if (!server.models.includes(agent.model))
+      return {
+        repair: true,
+        text: `${label} responded. Choose an available model in Model and skills.`,
+      };
+    return { repair: false, text: `${label} lists this model.` };
+  }
+  if (!provider)
+    return { repair: true, text: `Check ${label} in Model and skills.` };
+  if (agent.provider === 'chatgpt')
+    return provider.configured
+      ? { repair: false, text: 'Signed in to ChatGPT.' }
+      : { repair: true, text: 'Sign in to ChatGPT in Model and skills.' };
+  if (!provider.requiresKey)
+    return { repair: true, text: `Check ${label} in Model and skills.` };
+  return provider.configured
+    ? { repair: false, text: `${label} key configured.` }
+    : { repair: true, text: `Add your ${label} key in Model and skills.` };
 }
 
 /** The saved workspace found in the chosen folder. */
 export function ResumeCard({
   preview,
+  providers,
   providerLabel,
   note,
   access,
@@ -27,6 +77,18 @@ export function ResumeCard({
   useEffect(() => {
     heading.current?.focus();
   }, []);
+  const incoming = preview.agents.filter((agent) => !agent.alreadyLocal);
+  const local = useLocalServers(
+    incoming.some((agent) => isLocalProvider(agent.provider)),
+  );
+  const setup = incoming.map((agent) => ({
+    name: agent.name,
+    ...modelSetup(
+      agent,
+      providers?.find((item) => item.id === agent.provider),
+      local.servers,
+    ),
+  }));
   const facts: [string, string][] = preview.agents.map((agent) => [
     agent.name,
     `${providerLabel(agent.provider)} · ${agent.model}`,
@@ -50,6 +112,11 @@ export function ResumeCard({
           </div>
         ))}
       </dl>
+      {setup.map(({ name, repair, text }) => (
+        <Note key={name} tone={repair ? 'warning' : undefined}>
+          {name} · {text}
+        </Note>
+      ))}
       {preview.agents.map((agent) =>
         agent.alreadyLocal ? (
           <Note key={agent.name} icon="secure">
@@ -115,18 +182,21 @@ export function ResumeCard({
           )}
         </fieldset>
       )}
-      {preview.agents.every((agent) => agent.alreadyLocal) ? (
+      {setup.length === 0 ? (
         <Note icon="secure">
           All these agents are already on this device. Go back to open one or
           restore it from the archive.
         </Note>
-      ) : preview.providerAvailable ? (
-        <Note icon="secure">{note}</Note>
-      ) : (
-        <Note tone="warning">
-          The saved model isn’t connected on this computer. Your agents resume
-          offline until you add the key.
+      ) : setup.some((item) => item.repair) ? (
+        <Note>
+          You can resume offline and finish setup in Model and skills. No test
+          message was sent.
         </Note>
+      ) : (
+        <>
+          <Note icon="secure">{note}</Note>
+          <Note>No test message was sent.</Note>
+        </>
       )}
     </section>
   );

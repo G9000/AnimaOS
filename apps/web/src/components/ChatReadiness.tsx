@@ -380,20 +380,24 @@ function RepairAction({
       label: reviewGrants ? 'Review tool access' : 'Open Permissions',
       run: () => {
         if (reviewGrants) {
-          const group = Array.from(
-            document.querySelectorAll<HTMLInputElement>('[data-tool-grants]'),
-          ).find((input) =>
-            input.dataset.toolGrants?.split(' ').includes(tool.name),
-          );
-          if (group && !group.disabled) {
-            // It sits in a row of its own, which may be closed.
+          const findGrant = (attribute: string) =>
+            Array.from(
+              document.querySelectorAll<HTMLInputElement>(
+                `input[${attribute}]`,
+              ),
+            ).find((input) =>
+              input.getAttribute(attribute)?.split(' ').includes(tool.name),
+            );
+          const control =
+            findGrant('data-tool-grants') ?? findGrant('data-tool-group');
+          if (control && !control.matches(':disabled')) {
             for (
-              let row = group.closest('details');
+              let row = control.closest('details');
               row;
               row = row.parentElement?.closest('details') ?? null
             )
               row.open = true;
-            return group.focus();
+            return control.focus();
           }
         }
         navigate({ kind: 'page', page: 'permissions' });

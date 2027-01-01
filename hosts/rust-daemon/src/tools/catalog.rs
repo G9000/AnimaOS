@@ -23,15 +23,16 @@ const MAX_SCHEMA_BYTES: usize = 64 * 1024;
 const MAX_RESULT_BYTES: usize = 4096;
 /// An exact MCP remote name outranks any relevance score.
 const EXACT_REMOTE_NAME_SCORE: f64 = 1e8;
-/// Visible on every request without a search. `core_memory` is here because
-/// nobody announces a fact worth keeping: an agent that has to look the tool up
-/// first never saves one.
-const ESSENTIALS: &[&str] = &[
+/// Why: `core_memory` and web tools need no search. Nobody announces a fact worth
+/// keeping, and a question about today must not depend on finding a tool.
+pub(super) const ESSENTIALS: &[&str] = &[
     "clarify",
     "get_current_time",
     "todo_list",
     "memory_search",
     "core_memory",
+    "web_search",
+    "web_fetch",
 ];
 /// Owner chat controls, on every request that may use them without discovery.
 const CHAT_CONTROLS: &[&str] = &[
@@ -40,6 +41,7 @@ const CHAT_CONTROLS: &[&str] = &[
     "compact_chat",
     "export_chat",
     "change_look",
+    crate::second_opinion::OFFER_TOOL,
     "set_agent_talk",
     "manage_mcp",
     super::account_action::NAME,
@@ -221,6 +223,7 @@ impl RunToolCatalog {
                             | "compact_chat"
                             | "export_chat"
                             | "change_look"
+                            | crate::second_opinion::OFFER_TOOL
                             | "set_agent_talk"
                             | "manage_mcp"
                             | super::account_action::NAME

@@ -168,6 +168,56 @@ sample rate. The SDK checks the final byte count and rejects incomplete
 streams. On interruption, clear queued audio, abort the request and call
 `client.speech.cancel(agentId, sessionId, operationId)` for ongoing synthesis.
 
+### MiniCPM Live
+
+Live pairs a local MiniCPM-o server on the daemon host with an owner
+Web Chat. The web console adds **Live** after the owner enables it in
+**Settings → Voice**. Ask for microphone consent before opening a stream.
+
+```ts
+const operationId = crypto.randomUUID()
+const frames = client.speech.openLive(
+  agentId, sessionId, { operationId, consent: true }, { signal },
+)
+```
+
+If the host runs a model launcher, `client.speech.liveModels({ signal })`
+returns the `active` model and the `models` it offers. Pass an installed model's
+`id` as `model` in the `openLive` options to use it. The call fails rather than
+falling back to another model. A model with `tasks: false` can talk and see, but
+it never sends an `offer`, `stopSharing` or `endCall`. The list is empty when the
+host runs a single voice server.
+
+Consume `frames` with `for await`. After `ready`, use
+`client.speech.liveInput(agentId, sessionId, operationId, packet, { signal })`
+to send consecutive one-second blocks. Each packet contains `type: 'audio'`,
+an `index` starting at zero and `pcm` with 32,000 bytes of 16 kHz mono PCM16-LE.
+Play returned `audio` at 24 kHz and display `caption` text in its own direction.
+
+Only set `screen: true` after a person selects a display. Each audio packet
+then requires a base64 JPEG of at most 256 KiB and 896 × 672 pixels. To
+switch modes, close the operation and open another with a fresh ID. Review
+every proposed task while sharing.
+
+An `offer` proposes text for a separate chat run. Use its `key` as the run's
+idempotency key. Resolve the proposal with a packet containing
+`type: 'resolve'`, `key` and `outcome` (`completed`, `declined`, `busy` or
+`failed`). The daemon retrieves and checks the saved answer.
+
+Handle `stopSharing` and `endCall` locally after checking for recent speech.
+Decline unsolicited controls. When the speaker signs off, keep reading the
+stream and allow interruptions. If they choose to stay, resolve the pending
+key with `declined`. Otherwise resolve it with `completed` after playback.
+If MiniCPM waits for the result before speaking, the web console sends
+`completed` after 1.5 seconds of silence to prompt the goodbye. Resolve each
+key only once.
+
+The `listening` marker may precede speech. Wait for the spoken `boundary`
+and its matching audio unit to finish playing before closing the call.
+Release capture tracks, abort the stream and call
+`client.speech.cancel(agentId, sessionId, operationId)`.
+Already submitted chat tasks continue.
+
 ## Where Next
 
 - [Sessions & Runs](/sdk/sessions/) for sending files and messages.

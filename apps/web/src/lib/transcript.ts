@@ -1,4 +1,5 @@
 import type { SecondOpinions } from '../hooks/useSecondOpinions';
+import { OFFER_SECOND_OPINION } from './second-opinion';
 import {
   type ActionReceipt,
   automationMessageMeta,
@@ -82,7 +83,13 @@ export interface PendingBubble {
 }
 
 export type TranscriptItem =
-  | { kind: 'message'; key: string; message: ChatMessage }
+  | {
+      kind: 'message';
+      key: string;
+      message: ChatMessage;
+      /** Its agent offered a second opinion on this reply. */
+      worthChecking?: boolean;
+    }
   | {
       kind: 'automation';
       key: string;
@@ -152,7 +159,7 @@ export interface TranscriptActions {
   /** Whether a message was saved from this page, for a bubble that mounts
    *  again; `shortened` when only its first characters were kept. */
   savedToMemory?: (messageId: string) => SavedState | null;
-  /** Another model's review of a reply, asked for from the reply itself. */
+  /** A fresh review of a reply, asked for from the reply itself. */
   secondOpinions?: SecondOpinions;
 }
 
@@ -555,6 +562,8 @@ export function buildHistory(input: HistoryInput): TranscriptHistory {
   const lastOfRun = new Map<string, number>();
   const replyRuns = new Map<string, string>();
   const lastOfStep = new Map<string, number>();
+  // Runs whose agent offered a second opinion on the reply it then wrote.
+  const checkRuns = new Set<string>();
   const stoppedRuns = new Set<string>();
   // Ruling 3: an orphan tool card (its call is not in the same block)
   // takes its name from the matching assistant message's `toolCalls`,
@@ -670,13 +679,20 @@ export function buildHistory(input: HistoryInput): TranscriptHistory {
       }
     } else {
       const calls = message.role === 'Assistant' ? storedCalls(metadata) : [];
-      for (const call of calls) callNames.set(call.id, call.name);
+      for (const call of calls) {
+        callNames.set(call.id, call.name);
+        if (runId && call.name === OFFER_SECOND_OPINION) checkRuns.add(runId);
+      }
       if (calls.length === 0 || message.content.text.trim()) {
         block = null;
         blockRunId = null;
         const item = messageItem(message, delegatedBy);
-        if (runId && item.kind === 'message' && message.role === 'Assistant')
+        if (runId && item.kind === 'message' && message.role === 'Assistant') {
           replyRuns.set(message.id, runId);
+          // Only the reply itself, never what was said before a tool call.
+          if (calls.length === 0 && checkRuns.has(runId))
+            item.worthChecking = true;
+        }
         push(item, message.created_at_ms);
       }
       if (calls.length > 0) {

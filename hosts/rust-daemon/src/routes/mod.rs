@@ -71,6 +71,7 @@ mod provider_keys;
 mod run_recovery;
 mod runs;
 mod schedules;
+mod second_opinion;
 mod sessions;
 mod side_model;
 mod skill_evaluations;
@@ -334,6 +335,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         usage::get_monthly_spend_limit, usage::put_monthly_spend_limit,
         side_model::get_side_model, side_model::put_side_model,
         owner_look::get_look, owner_look::put_look,
+        second_opinion::get_second_opinion, second_opinion::put_second_opinion,
         provider_keys::list_keys, provider_keys::add_key, provider_keys::remove_key, provider_keys::set_strategy,
         provider_keys::wake_key,
         system::begin_drain, system::drain_status, system::cancel_drain, system::shutdown,
@@ -349,11 +351,13 @@ use crate::runtime_model::provider_summaries_with_pool;
         speech::ming_status, speech::install_ming, speech::preview_ming,
         speech::whisper_status, speech::install_whisper,
         speech::cancel_ming_preview, speech::generate_ming,
-        speech::talk, speech::warm_talk,
+        speech::talk, speech::warm_talk, speech::open_live, speech::live_input, speech::live_models,
     ),
     components(schemas(self::contracts::SpeechCapabilities, self::contracts::SpeechReason, self::contracts::SpeechRequest, self::contracts::VoiceCapabilities, self::contracts::VoiceReason, self::contracts::VoiceProvider, self::contracts::TranscriptionRequest, self::contracts::TranscriptionResponse, self::contracts::AgentSummariesEnvelope, self::contracts::AttachmentEnvelope, self::contracts::AttachmentResponse,
         self::contracts::VoicePackState, self::contracts::KokoroVoice, self::contracts::MingVoice, self::contracts::LocalVoice, self::contracts::VoicePackStatus,
         self::contracts::VoicePackInstallRequest, self::contracts::VoicePreviewRequest, self::contracts::LocalSpeechRequest,
+        self::contracts::LiveStart, self::contracts::LiveInput, self::contracts::LiveOutcome,
+        self::contracts::LiveModel, self::contracts::LiveModels,
         self::contracts::TalkRequest, self::contracts::TalkWarmRequest, self::contracts::TalkVoice, self::contracts::BrowserVoice,
         crate::provider_check::catalog::CatalogModel, crate::provider_check::catalog::CatalogState,
         crate::provider_check::catalog::ProviderCatalog, crate::provider_check::catalog::ModelCatalog, crate::runtime_model::UsageLimit,
@@ -1369,6 +1373,10 @@ fn router_with_services_with_policies_and_integrations(
             "/api/settings/look",
             get(owner_look::get_look).put(owner_look::put_look),
         )
+        .route(
+            "/api/settings/second-opinion",
+            get(second_opinion::get_second_opinion).put(second_opinion::put_second_opinion),
+        )
         .route("/api/provider-keys", get(provider_keys::list_keys))
         .route(
             "/api/provider-keys/{provider}",
@@ -1737,6 +1745,10 @@ fn router_with_services_with_policies_and_integrations(
 
     let ming_routes = Router::new()
         .route(
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}",
+            axum::routing::post(speech::open_live).put(speech::live_input),
+        )
+        .route(
             "/api/agents/{agent_id}/sessions/{session_id}/voice/talk",
             axum::routing::post(speech::talk),
         )
@@ -1799,6 +1811,7 @@ fn router_with_services_with_policies_and_integrations(
         .merge(voice_routes)
         .merge(speech_routes)
         .merge(ming_routes)
+        .route("/api/voice/live/models", get(speech::live_models))
         .route(
             "/api/voice/whisper",
             get(speech::whisper_status)
@@ -3206,10 +3219,11 @@ async fn inspect_workspace_entry(
     State(state): State<AppState>,
     Query(query): Query<WorkspaceInspectQuery>,
 ) -> AxumResponse {
-    match workspace::handle_inspect_workspace(&query.root_path, &state.daemon).await {
+    let preview = workspace::handle_inspect_workspace(&query.root_path, &state.daemon).await;
+    jobs::no_store(match preview {
         Ok(response) => json_response(StatusCode::OK, &response),
         Err(error) => error.into_response(),
-    }
+    })
 }
 
 #[utoipa::path(
@@ -3406,6 +3420,7 @@ mod tests {
     mod provider_checks;
     mod provider_keys;
     mod runs;
+    mod second_opinion;
     mod sessions;
     mod side_model;
     mod skills;

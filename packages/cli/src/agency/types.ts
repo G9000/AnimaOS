@@ -44,6 +44,4 @@ export interface AgencyConfig {
   maxParallelDelegations?: number;
   lead: AgentDefinition;
   members: AgentDefinition[];
-  /** The workspace file the agency was formed from. */
-  workspace: WorkspaceFile;
 }

@@ -56,6 +56,7 @@ mod routes;
 mod runs;
 mod runtime_model;
 mod schedules;
+pub(crate) mod second_opinion;
 mod sessions;
 mod side_model;
 mod skills;

@@ -1,6 +1,9 @@
 import { homedir } from 'node:os';
-import { fileURLToPath } from 'node:url';
-import { consoleLaunchUrl, openConsoleBrowser, prepareOwnerCredentials } from './owner-console.js';
+import {
+  consoleLaunchUrl,
+  openConsoleBrowser,
+  prepareOwnerCredentials,
+} from './owner-console.js';
 import {
   getHostDefinition,
   hostProcessEnv,
@@ -17,7 +20,7 @@ export interface WorkspaceDevPlan {
   processes: ManagedProcessDefinition[];
 }
 
-export type DevSurface = 'app' | 'docs' | 'game' | 'all';
+export type DevSurface = 'app' | 'docs' | 'all';
 
 export interface WorkspaceDevPlanOptions {
   surface?: DevSurface;
@@ -53,7 +56,13 @@ export function buildWorkspaceDevPlan(
     processes.push({
       name: host.projectName,
       command: 'bun',
-      args: ['run', '--filter', host.projectName, 'dev', ...(options.noBuild ? ['--no-build'] : [])],
+      args: [
+        'run',
+        '--filter',
+        host.projectName,
+        'dev',
+        ...(options.noBuild ? ['--no-build'] : []),
+      ],
       env: {
         ...hostProcessEnv(host, options.env, options.homeDir),
         ...options.ownerEnv,
@@ -61,7 +70,10 @@ export function buildWorkspaceDevPlan(
     });
   }
 
-  const browserEnv = { UI_BACKEND_ORIGIN: host.baseUrl, VITE_HOST_KEY: host.key };
+  const browserEnv = {
+    UI_BACKEND_ORIGIN: host.baseUrl,
+    VITE_HOST_KEY: host.key,
+  };
   if (surface === 'app' || surface === 'all') {
     processes.push({
       name: '@animaos/web',
@@ -79,14 +91,6 @@ export function buildWorkspaceDevPlan(
       });
     }
   }
-  if (surface === 'game' || surface === 'all') {
-    processes.push({
-      name: 'Village game',
-      command: 'bun',
-      args: ['run', 'dev'],
-      cwd: fileURLToPath(new URL('../../../poc/village/', import.meta.url)),
-    });
-  }
 
   return {
     host,
@@ -97,14 +101,22 @@ export function buildWorkspaceDevPlan(
 function parseSurface(argv: string[]): DevSurface {
   const flags = [
     ['--docs', 'docs'],
-    ['--game', 'game'],
     ['--all', 'all'],
   ] as const;
+  const known = new Set([
+    '--host',
+    '--console',
+    '--no-open',
+    '--no-build',
+    ...flags.map(([flag]) => flag),
+  ]);
+  const unknown = argv.find(
+    (arg) => arg.startsWith('--') && arg !== '--' && !known.has(arg),
+  );
+  if (unknown) throw new Error(`Unknown development option '${unknown}'.`);
   const selected = flags.filter(([flag]) => argv.includes(flag));
   if (selected.length > 1) {
-    throw new Error(
-      'Choose one development service: --docs, --game or --all.',
-    );
+    throw new Error('Choose one development service: --docs or --all.');
   }
   return selected[0]?.[1] ?? 'app';
 }
@@ -113,7 +125,7 @@ export async function run(argv: string[]): Promise<void> {
   const surface = parseSurface(argv);
   const hostName = parseHostArg(argv);
   const host = getHostDefinition(hostName);
-  if (surface === 'docs' || surface === 'game') {
+  if (surface === 'docs') {
     if (argv.includes('--console')) {
       throw new Error('--console requires the app development service.');
     }
@@ -160,11 +172,17 @@ export async function run(argv: string[]): Promise<void> {
         await openConsoleBrowser(consoleLaunchUrl(consoleOrigin, owner.token));
         return;
       } catch {
-        console.warn('Could not open your browser automatically. Use the owner console link below.');
+        console.warn(
+          'Could not open your browser automatically. Use the owner console link below.',
+        );
       }
     }
     // A failed opener may have consumed the first link's TTL; mint this only now.
-    console.log('Owner console link (expires in 15 seconds; refresh with ' + refreshCommand + '):');
+    console.log(
+      'Owner console link (expires in 15 seconds; refresh with ' +
+        refreshCommand +
+        '):',
+    );
     console.log(consoleLaunchUrl(consoleOrigin, owner.token));
   };
   if (consoleOnly) {
@@ -180,9 +198,11 @@ export async function run(argv: string[]): Promise<void> {
   });
   const stopAnnouncement = new AbortController();
   if (!reuseExistingHost) {
-    console.log(noBuild
-      ? 'Starting the daemon from the last build. New Rust changes will be skipped.'
-      : 'Starting the Rust daemon. Rebuilding after Rust changes can take several minutes.');
+    console.log(
+      noBuild
+        ? 'Starting the daemon from the last build. New Rust changes will be skipped.'
+        : 'Starting the Rust daemon. Rebuilding after Rust changes can take several minutes.',
+    );
   }
   const announcement = announceWhenReady(
     host.baseUrl,
@@ -217,7 +237,9 @@ async function announceWhenReady(
     const now = Date.now();
     if (!signal.aborted && now >= nextUpdate) {
       const service = daemonReady ? 'the console proxy' : 'the Rust daemon';
-      console.log(`Waiting for ${service} (${Math.floor((now - started) / 1000)}s elapsed)…`);
+      console.log(
+        `Waiting for ${service} (${Math.floor((now - started) / 1000)}s elapsed)…`,
+      );
       nextUpdate = now + 30_000;
     }
     await new Promise<void>((resolve) => {

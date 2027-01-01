@@ -179,6 +179,42 @@ export function ProfileVoice({ agentName }: { agentName: string }) {
           />
         </SettingsCard>
       </SettingsSection>
+      <SettingsSection title="Live conversation" note="This browser">
+        <SettingsCard>
+          <SettingsRow
+            as="label"
+            title="MiniCPM Live"
+            part="live-voice"
+            description="Add Live to chat for local conversation, with an optional camera or shared screen, while your agent works."
+            control={
+              <Switch
+                aria-label="MiniCPM Live"
+                data-agent-hidden
+                checked={voiceSettings.miniCpmLive}
+                onCheckedChange={(checked, details) => {
+                  if (details.source === 'agent') return details.cancel();
+                  saveVoiceSettings({ miniCpmLive: checked });
+                }}
+              >
+                <SwitchThumb />
+              </Switch>
+            }
+          />
+        </SettingsCard>
+        <p className="sk-note">
+          Requires a separate MiniCPM-o server on the computer running AnimaOS.
+          The full 5.5 model with full GPU acceleration used about 26 GiB of
+          video memory in testing. If your server offers more voice models, pick
+          one when you start Live.
+        </p>
+        {voiceSettings.miniCpmLive && (
+          <p className="sk-note">
+            {voiceSettings.dictationEngine === 'off'
+              ? 'Choose an input device under Microphone to use Live.'
+              : 'In chat, choose Live, then Start Live for voice, Camera to let Anima see, or Share screen to pick a window, tab or screen. You choose what to share each time.'}
+          </p>
+        )}
+      </SettingsSection>
       <SettingsSection title="Microphone" part="microphone">
         <SettingsCard>
           <VoiceInputSettings settings={voiceSettings} />

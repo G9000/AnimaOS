@@ -393,7 +393,7 @@ test('voice settings keep their controls and the sample within reach at every wi
   fixture.assertClean();
 });
 
-test('a mounted orb follows the owner and system motion choices without a reload', async ({
+test('a mounted character follows the owner and system motion choices without a reload', async ({
   page,
 }) => {
   await installConsoleFixture(page, undefined, { chatSuite: {} });
@@ -404,17 +404,17 @@ test('a mounted orb follows the owner and system motion choices without a reload
   await page.addInitScript(() => {
     // Count real frames on the visible agent only. A static canvas should
     // still redraw once after a colour or size change.
-    const draw = WebGLRenderingContext.prototype.drawArrays;
-    WebGLRenderingContext.prototype.drawArrays = function (mode, first, count) {
-      draw.call(this, mode, first, count);
-      if (
-        this.canvas instanceof HTMLCanvasElement &&
-        this.canvas.closest('.agent-switch-trigger')
-      ) {
+    // Characters share one drawing surface, then copy onto their own canvas.
+    const draw = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (
+      this: CanvasRenderingContext2D,
+      ...args: unknown[]
+    ) {
+      Reflect.apply(draw, this, args);
+      if (this.canvas.closest('.agent-switch-trigger'))
         this.canvas.dataset.frames = String(
           Number(this.canvas.dataset.frames ?? 0) + 1,
         );
-      }
     };
   });
   await page.goto('/#/you/chat');
@@ -432,7 +432,7 @@ test('a mounted orb follows the owner and system motion choices without a reload
       return frames !== element.getAttribute('data-frames');
     });
   await expect.poll(isMoving).toBe(true);
-  const reduce = page.getByRole('switch', { name: 'Keep the orb still' });
+  const reduce = page.getByRole('switch', { name: 'Keep characters still' });
   await reduce.click();
   await expect(reduce).toBeChecked();
   await expect.poll(isMoving).toBe(false);

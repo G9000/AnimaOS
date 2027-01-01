@@ -608,6 +608,7 @@ export function CompanionSetup({
         {preview ? (
           <ResumeCard
             preview={preview.workspace}
+            providers={providers}
             providerLabel={providerLabel}
             access={importAccess}
             onAccessChange={setImportAccess}
@@ -669,6 +670,7 @@ export function CompanionSetup({
         {preview ? (
           <ResumeCard
             preview={preview.workspace}
+            providers={providers}
             providerLabel={providerLabel}
             access={importAccess}
             onAccessChange={setImportAccess}

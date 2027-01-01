@@ -119,7 +119,6 @@ Daemon tests live in `hosts/rust-daemon/tests/` (HTTP-level: `agent_api`, `conne
 
 ```bash
 bun run --filter @animaos/sdk test
-bun run --filter @animaos/tui test
 bun run --filter @animaos/cli test
 bun run --filter @animaos/web test
 bun run --filter @animaos/sdk typecheck
@@ -130,19 +129,6 @@ bun run typecheck
 ```
 
 Tests use Vitest. Each project has a `vitest.config.mts`; `vitest.workspace.ts` collects them. Mock `fetch` for SDK and CLI tests; the SDK's `*.spec.ts` files next to each module are the model to follow. When you change a daemon route or response shape, update the matching SDK module and spec.
-
-The TUI exports `EventBus` and the `IEventBus` interface (`on`, `emit`, `clear`), so components and hooks take a mock:
-
-```typescript
-import { vi } from 'vitest';
-import type { IEventBus } from '@animaos/tui';
-
-const bus: IEventBus = {
-  on: vi.fn(() => () => {}),
-  emit: vi.fn().mockResolvedValue(undefined),
-  clear: vi.fn(),
-};
-```
 
 ## Browser Journeys
 

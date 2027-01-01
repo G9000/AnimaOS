@@ -5,7 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { COMPANION_UNREACHABLE } from '../lib/approvals';
 import { OwnerApiKeyGate } from '../components/OwnerApiKeyGate';
-import { clearOwnerApiKey, ownerApiKeyHeaders, setOwnerApiKey } from '../lib/owner-api-key';
+import {
+  clearOwnerApiKey,
+  ownerApiKeyHeaders,
+  setOwnerApiKey,
+} from '../lib/owner-api-key';
 import { daemon, systemApi } from '../lib/daemon-api';
 import { HEALTH_LOADING, HEALTH_TOO_OLD } from '../lib/status';
 import type { AgentDetail } from '../lib/types';
@@ -64,6 +68,17 @@ const line = (name: string) =>
 
 beforeEach(() => {
   log.mockClear();
+  vi.spyOn(daemon, 'capabilities').mockResolvedValue({
+    schemaVersion: 1,
+    tools: [],
+    persistence: {
+      controlPlane: 'local',
+      memory: 'local',
+      executionJournal: false,
+    },
+    extensions: [],
+    limitations: [],
+  });
   vi.spyOn(daemon, 'status').mockResolvedValue(statusFixture());
   vi.spyOn(systemApi, 'status').mockResolvedValue({
     supervised: false,
@@ -82,23 +97,34 @@ it('forgets only this console after a successful owner-authorized sign-out', asy
   localStorage.setItem('anima.consoleSession', 'browser-half');
   localStorage.setItem('other', 'keep');
   setOwnerApiKey('key');
-  const fetch = vi.fn().mockResolvedValueOnce(Response.json({}))
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
   vi.stubGlobal('fetch', fetch);
   render(<OwnerApiKeyGate>{page()}</OwnerApiKeyGate>);
-  const button = await screen.findByRole('button', { name: 'Forget this browser' });
+  const button = await screen.findByRole('button', {
+    name: 'Forget this browser',
+  });
   expect(button).toHaveAttribute('data-agent-confirm');
   button.focus();
   await user.keyboard('{Enter}');
   expect(await screen.findByText(/Could not sign out/)).toBeVisible();
   expect(localStorage.getItem('anima.consoleSession')).toBe('browser-half');
   expect(fetch.mock.calls[1][0]).toBe('/api/system/session');
-  expect(fetch.mock.calls[1][1]).toMatchObject({ method: 'DELETE', credentials: 'same-origin' });
-  expect(fetch.mock.calls[1][1].headers.get('x-anima-console-session')).toBe('browser-half');
+  expect(fetch.mock.calls[1][1]).toMatchObject({
+    method: 'DELETE',
+    credentials: 'same-origin',
+  });
+  expect(fetch.mock.calls[1][1].headers.get('x-anima-console-session')).toBe(
+    'browser-half',
+  );
   expect(fetch.mock.calls[1][1].headers.get('x-api-key')).toBe('key');
   await user.click(button);
-  expect(await screen.findByText(/this tab will connect automatically/i)).toBeVisible();
+  expect(
+    await screen.findByText(/this tab will connect automatically/i),
+  ).toBeVisible();
   expect(localStorage.getItem('anima.consoleSession')).toBeNull();
   expect(localStorage.getItem('other')).toBe('keep');
   expect(ownerApiKeyHeaders()).toEqual({});
@@ -220,11 +246,64 @@ it('copies a report without the log when the log cannot be read', async () => {
 
 it('says where commands run, and follows the log only once it is open', async () => {
   renderClosed(page());
-  expect(row('Nova lives on')).toHaveTextContent('This computer');
+  expect(row('Nova lives on')).toHaveTextContent('Anima host');
   expect(row('Commands run')).toHaveTextContent('C:/work/northwind');
   await screen.findByText('Everything works');
   expect(log).not.toHaveBeenCalled();
   toggleRow('Activity log');
   expect(await screen.findByText('Log lines')).toBeInTheDocument();
   expect(log).toHaveBeenLastCalledWith({ online: true });
+});
+
+it('separates the Anima host from configured command targets', async () => {
+  vi.mocked(daemon.capabilities).mockResolvedValue({
+    ...(await daemon.capabilities()),
+    runtime: {
+      instanceId: 'instance-test',
+      observedAtMs: 1,
+      daemonVersion: '0.1.0',
+      images: {
+        ledgerVersion: 1,
+        observationVersion: 1,
+        configuration: { state: 'unconfigured', reason: '' },
+      },
+      pdfPages: { version: 1 },
+      limits: '',
+    },
+    executionTargets: [
+      { id: 'work', label: 'Default', backend: 'local', maxTimeoutMs: 5000 },
+      { id: 'box', label: 'Build', backend: 'docker', maxTimeoutMs: 5000 },
+      { id: 'worker', label: 'Remote', backend: 'ssh', maxTimeoutMs: 5000 },
+    ],
+  });
+  render(page());
+  expect(await screen.findByText('instance-test')).toBeVisible();
+  const execution = row('Commands run');
+  expect(execution).toHaveTextContent('C:/work/northwind');
+  expect(execution).toHaveTextContent('work · Local');
+  expect(execution).toHaveTextContent('box · Docker');
+  expect(execution).toHaveTextContent('worker · SSH');
+  expect(execution).not.toHaveTextContent(/not available yet/);
+});
+
+it('does not present a partial list of command targets as confirmed', async () => {
+  vi.mocked(daemon.capabilities).mockResolvedValue({
+    ...(await daemon.capabilities()),
+    executionTargets: [
+      { id: 'work', label: 'Default', backend: 'local', maxTimeoutMs: 5000 },
+      {
+        id: 'future',
+        label: 'Unknown',
+        backend: 'new' as 'ssh',
+        maxTimeoutMs: 5000,
+      },
+    ],
+  });
+  render(page());
+  await screen.findByText('Everything works');
+  const execution = row('Commands run');
+  expect(execution).toHaveTextContent(
+    'Command targets could not be confirmed.',
+  );
+  expect(execution).not.toHaveTextContent('work · Local');
 });

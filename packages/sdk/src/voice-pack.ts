@@ -25,9 +25,10 @@ export async function readVoiceJson(
   path: string,
   init: RequestInit,
   invalid: string,
+  maxBytes = 4096,
 ): Promise<unknown> {
   const response = await client.requestBoundedBlob(path, init, {
-    maxBytes: 4096,
+    maxBytes,
     contentType: 'application/json',
   });
   try {

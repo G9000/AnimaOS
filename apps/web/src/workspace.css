@@ -17,6 +17,7 @@
 @import './friendly.css';
 @import './settings-pages.css';
 @import './components/voice/voice.css';
+@import './components/voice/live-call.css';
 @import './settings-view.css';
 
 /* One error notice: what went wrong, in the affected place, with the way

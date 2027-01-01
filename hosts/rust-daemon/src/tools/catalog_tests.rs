@@ -211,8 +211,8 @@ async fn tool_discovery_hydration_lru_is_per_run_and_never_revokes_execution() {
         "grep",
         "list_dir",
         "edit_file",
-        "web_search",
-        "web_fetch",
+        "todo_read",
+        "todo_write",
         "memory_search",
         "memory_add",
     ];

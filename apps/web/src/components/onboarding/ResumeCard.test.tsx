@@ -1,7 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import type { WorkspaceInspectFound } from '../../lib/daemon-api';
+import type {
+  DaemonProvider,
+  WorkspaceInspectFound,
+} from '../../lib/daemon-api';
 
 import { ResumeCard } from './ResumeCard';
 
@@ -25,10 +28,22 @@ const PREVIEW: WorkspaceInspectFound = {
 };
 const NOTE = 'I’ll use the saved setup.';
 
-function setup(overrides: Partial<WorkspaceInspectFound> = {}) {
+const moonshot: DaemonProvider = {
+  id: 'moonshot',
+  label: 'Moonshot',
+  configured: true,
+  requiresKey: true,
+  apiKeyEnvs: [],
+};
+
+function setup(
+  overrides: Partial<WorkspaceInspectFound> = {},
+  providers = [moonshot],
+) {
   render(
     <ResumeCard
       preview={{ ...PREVIEW, ...overrides }}
+      providers={providers}
       providerLabel={(id) => (id === 'moonshot' ? 'Moonshot' : id)}
       note={NOTE}
       access="ask"
@@ -66,9 +81,22 @@ describe('ResumeCard', () => {
   });
 
   it('warns instead of promising when the saved model is not connected', () => {
-    setup({ providerAvailable: false });
+    setup({ providerAvailable: false }, [{ ...moonshot, configured: false }]);
     expect(screen.getByText(/resume offline/)).toBeVisible();
+    expect(screen.getAllByText(/add your moonshot key/i)).toHaveLength(3);
     expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it('distinguishes a missing sign-in from a missing provider key', () => {
+    setup(
+      {
+        agents: [{ ...agent('Scout'), provider: 'chatgpt' }],
+        providerAvailable: false,
+      },
+      [{ ...moonshot, id: 'chatgpt', configured: false, requiresKey: false }],
+    );
+    expect(screen.getByText(/sign in to chatgpt/i)).toBeVisible();
+    expect(screen.queryByText(/key/i)).toBeNull();
   });
 
   it('omits the warning when the provider is available', () => {
