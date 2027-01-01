@@ -330,11 +330,6 @@ pub(super) async fn list_session_messages(
         Ok(query) => query,
         Err(error) => return rejected(error),
     };
-    // Opening a chat usually comes before a message, which searches memory.
-    let embeddings = { state.daemon.read().await.memory_embeddings_handle() };
-    if let Ok(embeddings) = embeddings.try_read() {
-        embeddings.wake_model();
-    }
     let query = match query {
         SessionMessageQuery::Page(query) => query,
         SessionMessageQuery::Anchor(query) => {

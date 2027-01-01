@@ -9,7 +9,9 @@ use anima_memory::{
     InMemoryVectorIndex, Memory, MemoryManager, MemoryTextEmbedder, MemoryVectorError,
     MemoryVectorIndex, RecentMemoryOptions, TextAnalyzer, VectorMemoryHit,
 };
-use fastembed::{EmbeddingModel, InitOptionsUserDefined, TextEmbedding, TextInitOptions};
+use fastembed::{
+    EmbeddingModel, InitOptionsUserDefined, ModelInfo, TextEmbedding, TextInitOptions,
+};
 use reqwest::blocking::Client as BlockingHttpClient;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -418,14 +420,6 @@ impl MemoryEmbeddingRuntime {
             embedder: self.embedder.clone(),
             model_key: self.vector_key(),
         })
-    }
-
-    /// Reopens a released local model before it is needed. Never waits.
-    pub(crate) fn wake_model(&self) {
-        if let (true, MemoryEmbeddingProvider::FastEmbed(embedder)) = (self.enabled, &self.embedder)
-        {
-            embedder.model.wake();
-        }
     }
 
     pub(crate) fn matches_current(&self, memory: &Memory) -> bool {
@@ -1279,7 +1273,7 @@ impl FastEmbedEmbeddingConfig {
     }
 
     /// The cache dir comes from [`model_cache_dir`]; `default_cache_dir` is
-    /// `models/` beside the memory store, when there is one.
+    /// `embeddings-cache/` beside the memory store, when there is one.
     fn from_env(dimension: Option<usize>, default_cache_dir: Option<PathBuf>) -> io::Result<Self> {
         let model_name = std::env::var("ANIMAOS_RS_MEMORY_EMBEDDING_MODEL")
             .ok()
@@ -1299,6 +1293,7 @@ impl FastEmbedEmbeddingConfig {
                 ));
             }
         }
+        let default_cache_dir = default_cache_dir.map(|dir| with_older_download(dir, model_info));
         let resolved_model_name = model_info.model_code.clone();
         let prompt_style = prompt_style_for_model(&model_info.model);
         Ok(Self {
@@ -1320,11 +1315,41 @@ impl FastEmbedEmbeddingConfig {
     }
 }
 
+/// Where a daemon started without the packaged app used to keep the model.
+const OLDER_MODEL_CACHE_DIR_NAME: &str = "models";
+
+/// The files fastembed reads besides the ones a model lists.
+const TOKENIZER_FILES: [&str; 4] = [
+    "tokenizer.json",
+    "config.json",
+    "special_tokens_map.json",
+    "tokenizer_config.json",
+];
+
+/// `dir`, or the older directory beside it when only that one has the whole
+/// model: a second copy would be another download of hundreds of megabytes.
+fn with_older_download(dir: PathBuf, model: &ModelInfo<EmbeddingModel>) -> PathBuf {
+    let complete = |cache: &Path| {
+        std::iter::once(model.model_file.as_str())
+            .chain(model.additional_files.iter().map(String::as_str))
+            .chain(TOKENIZER_FILES)
+            .all(|file| cached_model_file(cache, &model.model_code, file).is_some())
+    };
+    let older = dir.with_file_name(OLDER_MODEL_CACHE_DIR_NAME);
+    if !complete(&dir) && complete(&older) {
+        older
+    } else {
+        dir
+    }
+}
+
 fn cached_model_file(cache: &Path, model: &str, file: &str) -> Option<PathBuf> {
     let model = cache.join(format!("models--{}", model.replace('/', "--")));
     let revision = std::fs::read_to_string(model.join("refs").join("main")).ok()?;
     let path = model.join("snapshots").join(revision.trim()).join(file);
-    path.exists().then_some(path)
+    std::fs::metadata(&path)
+        .is_ok_and(|found| found.is_file() && found.len() > 0)
+        .then_some(path)
 }
 
 #[derive(Clone, Debug)]
@@ -1741,8 +1766,8 @@ impl UserCacheEnv {
 }
 
 /// Where the embedding model is cached: `explicit`
-/// (`ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR`), then `beside_store` (`models/`
-/// next to the memory store), then the per-user cache: macOS
+/// (`ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR`), then `beside_store`
+/// (`embeddings-cache/` next to the memory store), then the per-user cache: macOS
 /// `~/Library/Caches/animaos/models`, elsewhere `$XDG_CACHE_HOME/animaos/models`
 /// or `~/.cache/animaos/models`. Never the working directory; `None` (fastembed's
 /// own default) only when there is no home directory either.
@@ -2754,6 +2779,53 @@ mod tests {
         assert_eq!(find(), None);
         std::fs::write(&file, "weights").unwrap();
         assert!(find().is_some_and(|found| found.exists()));
+    }
+
+    /// Lays out a download the way the cache does, with `broken` left empty.
+    fn write_download(cache: &Path, broken: Option<&str>) {
+        let model = cache.join("models--intfloat--multilingual-e5-small");
+        std::fs::create_dir_all(model.join("refs")).unwrap();
+        std::fs::write(model.join("refs/main"), "abc").unwrap();
+        for file in TOKENIZER_FILES.into_iter().chain(["onnx/model.onnx"]) {
+            let path = model.join("snapshots/abc").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let content = if broken == Some(file) { "" } else { "content" };
+            std::fs::write(path, content).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_older_download_is_used_only_when_the_current_one_is_not_whole() {
+        let _env_lock = ENV_LOCK.lock().expect("env lock should not poison");
+        let guards = [
+            EnvGuard::unset("ANIMAOS_RS_MEMORY_EMBEDDING_MODEL"),
+            EnvGuard::unset("ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR"),
+            EnvGuard::unset("ANIMAOS_RS_MEMORY_EMBEDDINGS_SHOW_DOWNLOAD_PROGRESS"),
+        ];
+        let data = tempfile::tempdir().unwrap();
+        let current = data.path().join("embeddings-cache");
+        let older = data.path().join("models");
+        let chosen = || {
+            FastEmbedEmbeddingConfig::from_env(None, Some(current.clone()))
+                .unwrap()
+                .cache_dir
+                .unwrap()
+        };
+        assert_eq!(chosen(), current, "a fresh start");
+        write_download(&older, Some("tokenizer.json"));
+        assert_eq!(chosen(), current, "neither is whole");
+        write_download(&older, None);
+        assert_eq!(chosen(), older, "only the older one exists");
+        write_download(&current, Some("onnx/model.onnx"));
+        assert_eq!(chosen(), older, "the current one is not whole");
+        write_download(&current, None);
+        assert_eq!(chosen(), current, "both are whole");
+
+        std::fs::remove_dir_all(&current).unwrap();
+        let explicit = EnvGuard::set("ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR", "explicit-cache");
+        assert_eq!(chosen(), PathBuf::from("explicit-cache"));
+        drop(explicit);
+        drop(guards);
     }
 
     #[test]

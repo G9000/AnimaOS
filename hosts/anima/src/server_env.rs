@@ -46,10 +46,16 @@ pub fn server_env(
         "ANIMAOS_RS_MEMORY_EMBEDDINGS_SQLITE_FILE",
         data("embeddings.sqlite"),
     );
-    put(
-        "ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR",
-        data("embeddings-cache"),
-    );
+    // Why: the daemon keeps the model beside the memory file, which the owner can move.
+    if ["ANIMAOS_RS_MEMORY_FILE", "ANIMAOS_RS_MEMORY_SQLITE_FILE"]
+        .iter()
+        .any(|name| process_env.contains_key(*name))
+    {
+        put(
+            "ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR",
+            data("embeddings-cache"),
+        );
+    }
     if cfg!(windows) {
         put("ANIMAOS_RS_CHECKPOINT_ROOT", data("checkpoints"));
     }
@@ -101,7 +107,6 @@ mod tests {
                 "ANIMAOS_RS_MEMORY_EMBEDDINGS_SQLITE_FILE",
                 "embeddings.sqlite",
             ),
-            ("ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR", "embeddings-cache"),
         ] {
             assert!(std::path::Path::new(&env[variable])
                 .ends_with(std::path::Path::new("data").join(file)));
@@ -112,6 +117,7 @@ mod tests {
             env["ANIMA_ALLOWED_UI_ORIGINS"],
             "http://127.0.0.1:8787,http://localhost:8787"
         );
+        assert!(!env.contains_key("ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR"));
         assert!(!env.contains_key("ANIMAOS_WORKSPACE_ROOT"));
         assert!(!env.contains_key("ANIMA_LOCAL_ADMIN_TOKEN"));
         assert!(!env.contains_key("ANIMA_LOCAL_ADMIN_TOKEN_FILE"));
@@ -137,6 +143,19 @@ mod tests {
         let env = server_env(&Config::default(), &paths, &process);
         assert!(!env.contains_key("ANIMAOS_RS_MEMORY_SQLITE_FILE"));
         assert!(!env.contains_key("ANIMAOS_RS_MEMORY_FILE"));
+    }
+
+    #[test]
+    fn a_moved_memory_file_leaves_the_search_model_in_the_data_directory() {
+        let (_home, paths) = setup();
+        for name in ["ANIMAOS_RS_MEMORY_FILE", "ANIMAOS_RS_MEMORY_SQLITE_FILE"] {
+            let process = BTreeMap::from([(name.to_string(), "elsewhere".to_string())]);
+            let env = server_env(&Config::default(), &paths, &process);
+            assert_eq!(
+                std::path::Path::new(&env["ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR"]),
+                paths.data.join("embeddings-cache")
+            );
+        }
     }
 
     #[test]

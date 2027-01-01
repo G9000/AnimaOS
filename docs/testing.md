@@ -314,6 +314,8 @@ Real local multilingual embeddings through `fastembed` download and run an ONNX
 model in the Rust daemon process. The default model is
 `intfloat/multilingual-e5-small` with 384 dimensions; set
 `ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR` to control where model files are cached.
+The daemon unloads the model after five minutes without use and loads it again
+for the next search.
 
 Git Bash:
 

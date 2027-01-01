@@ -79,7 +79,7 @@ The environment handed to the daemon (`hosts/anima/src/server_env.rs`; values al
 | `ANIMAOS_RS_PROVIDER_KEYS_FILE`                       | `data/provider-keys.json`                                                                                                               |
 | `ANIMAOS_RS_MEMORY_SQLITE_FILE`                       | `data/memory.sqlite` (skipped if `ANIMAOS_RS_MEMORY_FILE` is set)                                                                       |
 | `ANIMAOS_RS_MEMORY_EMBEDDINGS_SQLITE_FILE`            | `data/embeddings.sqlite`                                                                                                                |
-| `ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR`              | `data/embeddings-cache`                                                                                                                 |
+| `ANIMAOS_RS_MEMORY_EMBEDDINGS_CACHE_DIR`              | `data/embeddings-cache` (only if a memory file variable is set; otherwise the daemon picks the same directory)                          |
 | `ANIMAOS_RS_CHECKPOINT_ROOT`                          | `data/checkpoints` (Windows only)                                                                                                       |
 | `ANIMA_ALLOWED_UI_ORIGINS`                            | `http://127.0.0.1:<port>,http://localhost:<port>`                                                                                       |
 | `ANIMA_PUBLIC_BASE_URL`                               | `http://127.0.0.1:<port>`                                                                                                               |

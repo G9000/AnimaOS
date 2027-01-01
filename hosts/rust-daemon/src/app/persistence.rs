@@ -803,7 +803,7 @@ async fn configure_memory_embeddings(
     Ok(())
 }
 
-/// The search model is cached in `models/` beside the memory store file
+/// The search model is cached in `embeddings-cache/` beside the memory store file
 /// (spec "Embeddings"); without a store file, fastembed picks its own cache.
 fn default_model_cache_dir(memory_store: &MemoryStoreConfig) -> Option<PathBuf> {
     memory_store
@@ -811,7 +811,7 @@ fn default_model_cache_dir(memory_store: &MemoryStoreConfig) -> Option<PathBuf> 
         .map(|path| path.with_file_name(MODEL_CACHE_DIR_NAME))
 }
 
-const MODEL_CACHE_DIR_NAME: &str = "models";
+const MODEL_CACHE_DIR_NAME: &str = "embeddings-cache";
 
 /// Starts loading the configured search model in the background. Boot never
 /// waits for it: recall runs on hashed vectors and BM25 meanwhile.
@@ -2507,16 +2507,16 @@ mod tests {
     }
 
     #[test]
-    fn the_model_cache_sits_in_models_beside_the_memory_store_file() {
+    fn the_model_cache_sits_beside_the_memory_store_file() {
         let sqlite = MemoryStoreConfig::Sqlite(PathBuf::from("/data/anima/memory.sqlite"));
         assert_eq!(
             default_model_cache_dir(&sqlite),
-            Some(PathBuf::from("/data/anima/models"))
+            Some(PathBuf::from("/data/anima/embeddings-cache"))
         );
         let json = MemoryStoreConfig::Json(PathBuf::from("memory.json"));
         assert_eq!(
             default_model_cache_dir(&json),
-            Some(PathBuf::from("models"))
+            Some(PathBuf::from("embeddings-cache"))
         );
     }
 
