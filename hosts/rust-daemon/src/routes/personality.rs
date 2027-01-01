@@ -1,5 +1,6 @@
 //! Owner editing of the source admitted by the runtime instruction loader.
 pub(crate) mod chat;
+pub(crate) mod growth;
 use super::jobs::{authorize, body, no_store};
 use super::{json_response, ApiError, AppState};
 use crate::agent_files::runtime::{capture_scope, config_revision, scope_is_current};

@@ -52,7 +52,7 @@ export const PERSONALITY_SECTIONS = [
 ] as const;
 
 export type PersonalitySectionId = (typeof PERSONALITY_SECTIONS)[number]['id'];
-type Heading = { start: number; body: number; level: number; title: string };
+export type Heading = { start: number; body: number; level: number; title: string };
 const normalize = (value: string) => value.trim().toLowerCase();
 const names = new Set(
   PERSONALITY_SECTIONS.flatMap((section) => [
@@ -62,7 +62,7 @@ const names = new Set(
 );
 
 /** Locate sections without reserializing unrelated Markdown or frontmatter. */
-function headings(document: string): Heading[] {
+export function headings(document: string): Heading[] {
   const result: Heading[] = [];
   let offset = 0;
   let fence: { char: string; length: number } | undefined;

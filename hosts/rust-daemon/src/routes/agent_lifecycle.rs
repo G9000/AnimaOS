@@ -429,6 +429,10 @@ async fn finish_reset(
     fresh.main_chat = true;
     guard.sessions.insert(fresh);
     let undo = guard.agent_lifecycle.personality_undo.remove(id);
+    let traits = guard
+        .personality_growth
+        .get_mut(id)
+        .map(|growth| std::mem::take(&mut growth.traits));
     record.stage = ResetStage::Complete;
     guard
         .agent_lifecycle
@@ -436,6 +440,9 @@ async fn finish_reset(
         .insert(id.into(), record.clone());
     if let Err(error) = guard.control_plane_persist_request().save().await {
         if !crate::control_plane_store::is_durability_uncertain(&error) {
+            if let (Some(growth), Some(traits)) = (guard.personality_growth.get_mut(id), traits) {
+                growth.traits = traits;
+            }
             if let Some(undo) = undo {
                 guard
                     .agent_lifecycle

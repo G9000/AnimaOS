@@ -581,6 +581,7 @@ pub(crate) async fn handle_bootstrap_workspace(
         } else {
             guard.start_free(&agent.state.id);
         }
+        guard.start_growing(&agent.state.id);
         snapshots.push(agent);
         // Every workspace gets its steward together with its first agent.
         match crate::steward::ensure_steward(&mut guard, provider.as_deref(), Some(&model)) {

@@ -128,6 +128,17 @@ describe('agent file preview client', () => {
       url: '/api/agents/a%2Fb/personality/undo',
       method: 'POST',
     });
+    await client.agentFiles.personalityGrowth('a/b');
+    await client.agentFiles.savePersonalityGrowth('a/b', { evolving: false });
+    await client.agentFiles.removePersonalityTrait('a/b', 't/1');
+    await client.agentFiles.clearPersonalityTraits('a/b');
+    const growth = '/api/agents/a%2Fb/personality/growth';
+    expect(calls.slice(3)).toMatchObject([
+      { url: growth },
+      { url: growth, method: 'PUT' },
+      { url: `${growth}/traits/t%2F1`, method: 'DELETE' },
+      { url: `${growth}/traits`, method: 'DELETE' },
+    ]);
     expect(calls[0]).toMatchObject({
       url: '/api/agents/a%2Fb/personality',
       signal,

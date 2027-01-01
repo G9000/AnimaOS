@@ -64,6 +64,7 @@ const WRITE_TOOLS: &[&str] = &[
     "change_look",
     "set_agent_talk",
     "change_personality",
+    "about_me",
     "compact_chat",
     "show_result",
     "write_file",

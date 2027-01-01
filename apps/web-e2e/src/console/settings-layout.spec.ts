@@ -810,3 +810,27 @@ test('the main model says which it is, and opens to its controls, on a phone', a
   await expect(provider).toBeInViewport({ ratio: 1 });
   expect((await provider.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
+
+test('Personality shows how the agent talks and what it picked up at every width', async ({
+  page,
+}) => {
+  await installConsoleFixture(page, undefined, { chatSuite: {} });
+  await page.goto('/#/you');
+  const row = await openRow(page, 'Personality');
+  await expect(
+    row.getByRole('radio', { name: 'In your own words' }),
+  ).toBeChecked();
+  await expect(row.getByLabel('Who should I be?')).toHaveValue(
+    'Synthetic browser personality.',
+  );
+  await row.getByRole('radio', { name: 'Playful' }).check();
+  await expect(row.getByText(/doing two jobs/)).toBeVisible();
+  await expect(row.getByText('Mondays need a soft start.')).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 1100 });
+    await expect(row.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(
+      await row.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+});

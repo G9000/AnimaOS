@@ -58,6 +58,9 @@ vi.mock('./personality/PersonalityEditor', () => ({
     />
   ),
 }));
+vi.mock('./personality/PersonalitySettings', () => ({
+  PersonalitySettings: () => null,
+}));
 // Its reads and runs are covered in TaskRegressionPanel.test.tsx.
 const comparison = vi.hoisted(() => vi.fn());
 vi.mock('./task-regressions/TaskRegressionPanel', () => ({

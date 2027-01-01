@@ -8,7 +8,7 @@ const NAME: &str = "change_personality";
 pub(super) fn safe_before_change(tool: &str) -> bool {
     matches!(
         tool,
-        NAME | "search_tools" | "describe_tool" | "get_current_time"
+        NAME | about_me::NAME | "search_tools" | "describe_tool" | "get_current_time"
     )
 }
 
@@ -40,6 +40,17 @@ pub(super) fn register(registry: &mut ToolRegistry) {
         parameters), execute);
 }
 
+pub(super) fn direct_owner_turn(
+    context: &ToolExecutionContext,
+    agent: &AgentState,
+    user: &Message,
+) -> bool {
+    context.standing_owner_turn
+        && !context.has_upstream_tool_origin()
+        && !crate::agent_runs::is_helper_config(&agent.config)
+        && user.agent_id == agent.id
+}
+
 fn execute(
     context: ToolExecutionContext,
     agent: AgentState,
@@ -47,11 +58,7 @@ fn execute(
     call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
-        if !context.standing_owner_turn
-            || context.has_upstream_tool_origin()
-            || crate::agent_runs::is_helper_config(&agent.config)
-            || user.agent_id != agent.id
-        {
+        if !direct_owner_turn(&context, &agent, &user) {
             return TaskResult::error("Personality changes require a direct owner chat turn", 0);
         }
         let Some(coordinator) = context.team else {
@@ -157,7 +164,6 @@ mod tests {
                 .map(|(key, value)| (key.to_string(), DataValue::String(value.to_string())))
                 .collect(),
         };
-        // Every tool enters through `execute_tool`, which records the use first.
         let used = |call: ToolCall| {
             context
                 .clone()
@@ -180,7 +186,6 @@ mod tests {
         let error = run(change.clone()).await.error.unwrap();
         assert!(error.contains("Read it again"), "{error}");
 
-        // The tool counts even when it fails: its error can quote outside text.
         used(call("read_file", &[("file_path", "page.html")])).await;
         for blocked in [change, call(NAME, &[("action", "undo")])] {
             let error = run(blocked).await.error.unwrap();

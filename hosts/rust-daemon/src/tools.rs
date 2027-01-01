@@ -1,3 +1,4 @@
+pub(crate) mod about_me;
 pub(crate) mod account_action;
 pub(crate) mod agent_team;
 pub(crate) mod automations;
@@ -1491,6 +1492,7 @@ impl ToolRegistry {
         chat_controls::register(&mut registry);
         agent_team::register(&mut registry);
         personality::register(&mut registry);
+        about_me::register(&mut registry);
         chat_results::register(&mut registry);
         desktop::register(&mut registry);
         images::register(&mut registry);

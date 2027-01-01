@@ -310,6 +310,10 @@ fn metadata(name: &str) -> (&'static str, Vec<&'static str>) {
             "chat",
             vec!["A direct owner chat. Reads, edits or restores this agent's own personality."],
         ),
+        "about_me" => (
+            "chat",
+            vec!["A direct owner chat with an agent that grows with its owner. Keeps small habits the owner can see and remove."],
+        ),
         "set_agent_talk" => (
             "team",
             vec!["A direct owner chat. Turns one agent's talk-with-agents grant on or off."],

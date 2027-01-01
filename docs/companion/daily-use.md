@@ -182,6 +182,25 @@ in the same reply, it asks you to repeat the request, so outside text cannot
 change it. Use Settings to edit a shared SOUL.md or M.O.T.H.E.R
 to change a personality supplied by a companion binding.
 
+### Choose how it talks and whether it grows
+
+Open Settings › You and Anima › Personality. Pick Helpful, Playful or Straight
+talker, or write your own. Copy a prompt gives you text to paste into ChatGPT or
+another assistant that knows you, and you paste its answer back. Try it shows a
+real reply before you save.
+
+New agents grow with you. In direct chats they can keep small things that came up
+between you, such as a running joke or an opinion. What I picked up lists each
+line, and you can remove one or clear them all. Choose Stay as I am to stop this.
+The lines are set aside, neither used nor added to, and return if you turn
+growth back on. It still learns facts and working habits. An agent asks before a
+bigger change to its character. With strict approvals, each line waits for your OK.
+
+Agents you already had stay as they are until you choose Grow with you. What an
+agent picks up is never used by other agents, schedules or shared channels, and
+it never changes what the agent may do. M.O.T.H.E.R companions take their
+personality from there, so they do not grow here.
+
 An accepted workspace or agent-profile SOUL replaces the complete configured
 personality, including these defaults. Without an accepted SOUL, a custom system
 personality replaces the built-in fallback. Existing saved personalities stay

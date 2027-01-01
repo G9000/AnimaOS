@@ -212,6 +212,7 @@ impl RunToolCatalog {
                             | "change_look"
                             | "set_agent_talk"
                             | "change_personality"
+                            | super::about_me::NAME
                             | "manage_mcp"
                             | super::account_action::NAME
                             | "manage_skill_runtime"
@@ -400,6 +401,8 @@ impl RunToolCatalog {
                     || self.delegated_parent.is_some()
                     || crate::agent_runs::chat_controls::validate_owner_chat(state, &self.run)
                         .is_err()
+                    || (name == super::about_me::NAME
+                        && state.growing(&self.run.agent_id).is_none())
                 {
                     return Err(REFUSED);
                 }
@@ -845,6 +848,7 @@ impl RunToolCatalog {
             "change_look",
             "set_agent_talk",
             "change_personality",
+            super::about_me::NAME,
             "manage_mcp",
             super::account_action::NAME,
         ] {

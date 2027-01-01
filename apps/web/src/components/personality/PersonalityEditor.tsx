@@ -245,8 +245,8 @@ export function PersonalityEditor({
     return (
       <SettingsMore
         className="personality-choice"
-        title="Personality"
-        part="tone"
+        title="How much it takes the lead"
+        part="lead"
         value={
           loading
             ? 'Loading…'

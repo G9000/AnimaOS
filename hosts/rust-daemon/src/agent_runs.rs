@@ -2422,6 +2422,11 @@ impl AgentRunCoordinator {
                 .sessions
                 .get(&agent_id, &session_id)
                 .is_some_and(|s| s.main_chat);
+        let growth = if owner_chat {
+            self.state.read().await.growing(&agent_id).cloned()
+        } else {
+            None
+        };
         let scope = tool_scope::Scope {
             can_delegate,
             helper_completion: is_helper_completion,
@@ -2435,6 +2440,7 @@ impl AgentRunCoordinator {
             automatic_mcp: self.mcp.as_ref().is_some_and(|manager| {
                 manager.tool_access(&agent_id) == crate::mcp::McpToolAccess::Automatic
             }),
+            grows: growth.is_some(),
         };
         let mut tools = tool_scope::select(&original_config, &ready_mcp, scope);
         let desktop_enabled = tools.iter().any(|tool| tool.name == "desktop_observe")
@@ -2552,6 +2558,9 @@ impl AgentRunCoordinator {
         if owner_chat && spoken {
             instructions.push_str("\n\n");
             instructions.push_str(guidance::TALK);
+        }
+        if let Some(growth) = &growth {
+            guidance::grow(&mut runtime, &mut instructions, growth);
         }
         runtime.set_host_guidance(instructions);
         guidance::computer_use(&mut runtime);
