@@ -348,18 +348,13 @@ describe('input controls', () => {
     expect(screen.queryByRole('button', { name: 'Use checks' })).toBeNull();
   });
 
-  it('limits source coverage to project chat and clears it for a dedicated browser task', () => {
+  it('clears selected checks for a dedicated browser task', () => {
     const composer = {
       ...composerWith(false),
-      draft: 'Summarize the project sources',
+      draft: 'Reply with "Approved"',
     };
-    const view = renderView({ session: sessionFixture('plain'), composer });
-    expect(screen.queryByRole('button', { name: 'Use checks' })).toBeNull();
-    const session = sessionFixture('project', {
-      projectId: 'reports',
-      projectBindingRevision: 1,
-    });
-    view.rerender({ session });
+    const session = sessionFixture('plain');
+    const view = renderView({ session, composer });
     fireEvent.click(screen.getByRole('button', { name: 'Use checks' }));
     view.rerender({
       session,

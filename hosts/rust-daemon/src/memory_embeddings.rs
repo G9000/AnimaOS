@@ -17,11 +17,6 @@ use sha2::{Digest, Sha256};
 use tokio::sync::RwLock as AsyncRwLock;
 use tracing::{info, warn};
 
-mod project;
-#[cfg(test)]
-pub(crate) use project::offline_project_runtime;
-pub(crate) use project::LocalProjectEmbedder;
-
 pub(crate) type SharedMemoryEmbeddings = Arc<AsyncRwLock<MemoryEmbeddingRuntime>>;
 
 /// Memories re-embedded per step of a model rebuild. The memory lock is never
@@ -1054,11 +1049,41 @@ impl MemoryTextEmbedder for LocalMemoryEmbedder {
 
 #[derive(Clone)]
 struct FastEmbedMemoryEmbedder {
-    project_session: String,
     model_name: String,
     dimension: usize,
     prompt_style: FastEmbedPromptStyle,
     model: Arc<Mutex<TextEmbedding>>,
+}
+
+/// Loads E5 files already on disk, so a test never reaches the downloading loader.
+#[cfg(test)]
+pub(crate) fn offline_e5_embedder(snapshot: &std::path::Path) -> io::Result<MemoryQueryEmbedder> {
+    use fastembed::{InitOptionsUserDefined, Pooling, TokenizerFiles, UserDefinedEmbeddingModel};
+    let files = TokenizerFiles {
+        tokenizer_file: std::fs::read(snapshot.join("tokenizer.json"))?,
+        config_file: std::fs::read(snapshot.join("config.json"))?,
+        special_tokens_map_file: std::fs::read(snapshot.join("special_tokens_map.json"))?,
+        tokenizer_config_file: std::fs::read(snapshot.join("tokenizer_config.json"))?,
+    };
+    let model =
+        UserDefinedEmbeddingModel::new(std::fs::read(snapshot.join("onnx/model.onnx"))?, files)
+            .with_pooling(Pooling::Mean);
+    let model = TextEmbedding::try_new_from_user_defined(
+        model,
+        InitOptionsUserDefined::new()
+            .with_environment(anima_model_adapters::onnx_environment()?)
+            .with_max_length(512),
+    )
+    .map_err(fastembed_error)?;
+    Ok(MemoryQueryEmbedder {
+        model_key: DEFAULT_FASTEMBED_MODEL.to_owned(),
+        embedder: MemoryEmbeddingProvider::FastEmbed(FastEmbedMemoryEmbedder {
+            model_name: DEFAULT_FASTEMBED_MODEL.to_owned(),
+            dimension: 384,
+            prompt_style: FastEmbedPromptStyle::E5,
+            model: Arc::new(Mutex::new(model)),
+        }),
+    })
 }
 
 impl std::fmt::Debug for FastEmbedMemoryEmbedder {
@@ -1100,7 +1125,6 @@ impl FastEmbedMemoryEmbedder {
         }
         let model = TextEmbedding::try_new(options).map_err(fastembed_error)?;
         Ok(Self {
-            project_session: uuid::Uuid::new_v4().to_string(),
             model_name: config.model_name,
             dimension: config.dimension,
             prompt_style: config.prompt_style,

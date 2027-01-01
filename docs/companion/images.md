@@ -22,7 +22,7 @@ The daemon saves dispatch intent before provider I/O. A lost response or an inte
 
 Provider-reported image usage is retained with the operation when available. Image cost remains unknown in this slice; the text-token pricing table is not used to invent an image charge. Existing aggregate chat-cost totals do not include a known image price.
 
-Stop, clear, deletion, ownership loss and changed conversation/project/workspace scope prevent a stale operation from publishing a new version. An interruption after remote generation but before acknowledged local publication can leave an unavailable output. Recovery does not regenerate it or claim a refund.
+Stop, clear, deletion, ownership loss and changed conversation/workspace scope prevent a stale operation from publishing a new version. An interruption after remote generation but before acknowledged local publication can leave an unavailable output. Recovery does not regenerate it or claim a refund.
 
 ## Bounds and access
 
@@ -42,4 +42,4 @@ The gallery checks the responding daemon's advertised image-history contract. A 
 
 For each saved version, an optional host observation identifies the operation, attachment, immutable version, observation time and `saved_bytes_only` limit. `bytes_matched` includes the SHA-256 and byte count checked against the saved attachment record. Missing or changed bytes produce `unavailable`. A read budget or occupied physical reader produces `not_checked`. Historical request status stays separate from these fresh observations. An older backend without this evidence leaves saved bytes unobserved.
 
-Readback is bounded to 16 MiB per batch and a fixed shared physical-reader capacity. A cancelled HTTP request cannot release physical capacity before its disk read finishes. Session clear, deletion, project rebinding, workspace change or changed ledger state invalidates stale response publication. Matching bytes do not establish visual correctness, user viewing or provider billing.
+Readback is bounded to 16 MiB per batch and a fixed shared physical-reader capacity. A cancelled HTTP request cannot release physical capacity before its disk read finishes. Session clear, deletion, workspace change or changed ledger state invalidates stale response publication. Matching bytes do not establish visual correctness, user viewing or provider billing.

@@ -50,7 +50,6 @@ import { sessionKey, shouldShowSession } from '../lib/session-groups';
 import {
   AgentsIcon,
   DownloadIcon,
-  FolderIcon,
   HistoryIcon,
   SearchIcon,
   XIcon,
@@ -386,7 +385,6 @@ export function WorkspaceShell({
   navigate,
   conversation,
   conversationRoute,
-  projectPage = null,
   sidebar = null,
   settings = {},
   settingsNow,
@@ -421,8 +419,6 @@ export function WorkspaceShell({
   conversation: ReactNode;
   /** The chat or session a page returns to; defaults to the last one visited. */
   conversationRoute?: HashRoute;
-  /** Profile-owned shared work, rendered outside Settings while chat drafts stay mounted. */
-  projectPage?: ReactNode | null;
   /** The sessions list shown by the thread switcher. */
   sidebar?: ReactNode | null;
   /** What each Settings page shows. */
@@ -471,7 +467,6 @@ export function WorkspaceShell({
   onShareConversation?: () => void;
 }) {
   const page = availablePage(route);
-  const projectShown = route.kind === 'project';
   // The message box stays under a Settings page, to ask for a change there.
   const docked = isSettingsPage(page) || page === 'settings';
   const appearance = useDocumentAppearance();
@@ -518,7 +513,7 @@ export function WorkspaceShell({
     currentSession.mainChat !== true
       ? currentSession
       : null;
-  const chatShown = page === null && !projectShown;
+  const chatShown = page === null;
   const menuChats = recentSessions(sessions, MAX_MENU_CHATS, false);
   // The open chat is always in the menu, so the menu says where you are.
   if (
@@ -528,9 +523,8 @@ export function WorkspaceShell({
     menuChats.splice(MAX_MENU_CHATS - 1, 1, sideThread);
   // Names what is on screen: in the bar's middle, or to screen readers only
   // while messages run behind it.
-  const placeName = projectShown
-    ? 'Projects'
-    : page !== null
+  const placeName =
+    page !== null
       ? 'Settings'
       : (sideThread?.title ??
         (lastConversation.kind === 'session' && !currentSession
@@ -571,18 +565,6 @@ export function WorkspaceShell({
     models: pendingSkills,
   };
   const commandsForMenu = (): StudioCommand[] => [
-    ...(projectPage !== null
-      ? [
-          {
-            id: 'projects',
-            icon: <FolderIcon size={15} />,
-            title: 'Projects',
-            description: 'Shared work across selected agents',
-            group: 'Navigate',
-            run: () => navigate({ kind: 'project', projectId: null }),
-          },
-        ]
-      : []),
     {
       id: 'new-chat',
       title: 'Main chat',
@@ -675,7 +657,7 @@ export function WorkspaceShell({
           description: prompt.description,
           group: prompt.category,
           run: () => {
-            if (page !== null || projectShown) openConversation();
+            if (page !== null) openConversation();
             onPickPrompt(prompt.prompt);
             requestAnimationFrame(() =>
               document
@@ -744,11 +726,6 @@ export function WorkspaceShell({
                 onSeeAllChats={
                   sidebar !== null ? () => setDrawerOpen(true) : undefined
                 }
-                onOpenProjects={
-                  projectPage !== null
-                    ? () => navigate({ kind: 'project', projectId: null })
-                    : undefined
-                }
                 onOpenMemory={() => navigate({ kind: 'page', page: 'memory' })}
                 onOpenSettings={() =>
                   navigate({
@@ -761,13 +738,11 @@ export function WorkspaceShell({
                   })
                 }
                 place={
-                  projectShown
-                    ? 'projects'
-                    : page === 'memory'
-                      ? 'memory'
-                      : page !== null
-                        ? 'settings'
-                        : null
+                  page === 'memory'
+                    ? 'memory'
+                    : page !== null
+                      ? 'settings'
+                      : null
                 }
                 workspaceName={companyName}
                 hasWorkspacePicture={hasAvatar}
@@ -776,17 +751,12 @@ export function WorkspaceShell({
                 menuTriggerRef={sessionsButtonRef}
               />
               <div className="scenic-place">
-                {/* The projects page has its own top heading. */}
-                {projectShown ? (
-                  <p>{placeName}</p>
-                ) : (
-                  <h1
-                    className={chatShown ? 'sr-only' : undefined}
-                    title={chatShown ? undefined : placeName}
-                  >
-                    {placeName}
-                  </h1>
-                )}
+                <h1
+                  className={chatShown ? 'sr-only' : undefined}
+                  title={chatShown ? undefined : placeName}
+                >
+                  {placeName}
+                </h1>
                 {chatShown && <HeaderContextLine />}
               </div>
               <nav className="studio-topbar-actions" aria-label="Console">
@@ -810,9 +780,7 @@ export function WorkspaceShell({
                 {!chatShown && (
                   <button
                     type="button"
-                    aria-label={
-                      projectShown ? 'Close projects' : 'Close settings'
-                    }
+                    aria-label="Close settings"
                     aria-describedby={
                       locked && page !== null
                         ? 'settings-window-locked'
@@ -822,9 +790,7 @@ export function WorkspaceShell({
                     onClick={openConversation}
                   >
                     <PhosphorIcon name="close" />
-                    <span>
-                      {projectShown ? 'Close projects' : 'Close settings'}
-                    </span>
+                    <span>Close settings</span>
                   </button>
                 )}
                 {chatShown && <HeaderOptionsSlot />}
@@ -847,13 +813,12 @@ export function WorkspaceShell({
               {/* Keep the conversation mounted so drafts and scroll survive page visits. */}
               <div
                 className="companion-chat-panel"
-                hidden={(page !== null && !docked) || projectShown}
+                hidden={page !== null && !docked}
                 data-docked={docked || undefined}
                 inert={(docked && locked) || undefined}
               >
                 {conversation}
               </div>
-              {projectShown && projectPage}
               {page !== null && (
                 <section
                   ref={settingsRef}

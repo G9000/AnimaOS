@@ -272,31 +272,6 @@ describe('RunRecovery', () => {
     expect(continueRecovery).not.toHaveBeenCalled();
   });
 
-  it('shows the changed project notice and requires its review', async () => {
-    recovery.mockResolvedValue({
-      sourceRunId: 'source',
-      fingerprint: 'a'.repeat(64),
-      eligible: true,
-      reviewRequired: true,
-      unknownActionCount: 0,
-      remainingAttempts: 2,
-      continuationRunId: null,
-      projectContextNotice:
-        'The shared project has changed since this work stopped.',
-    });
-    render(<RunRecovery agentId="a" runId="source" />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Review interrupted work' }),
-    );
-    expect(await screen.findByText(/shared project has changed/)).toBeVisible();
-    const button = screen.getByRole('button', {
-      name: 'Continue remaining work',
-    });
-    expect(button).toBeDisabled();
-    fireEvent.click(screen.getByRole('checkbox'));
-    expect(button).toBeEnabled();
-  });
-
   it('clears the owner acknowledgement before a failed evidence refresh', async () => {
     recovery
       .mockResolvedValueOnce({

@@ -13,7 +13,6 @@ anima-execution-store-sqlite = { path = "../../packages/core-rust/crates/anima-e
 anima-memory-store-sqlite = { path = "../../packages/core-rust/crates/anima-memory-store-sqlite" }
 anima-document-content = { path = "../../packages/core-rust/crates/anima-document-content" }
 anima-document-visual = { path = "../../packages/core-rust/crates/anima-document-visual" }
-anima-document-store-sqlite = { path = "../../packages/core-rust/crates/anima-document-store-sqlite" }
 anima-mcp-oauth = { path = "../../packages/core-rust/crates/anima-mcp-oauth" }
 anima-model-adapters = { path = "../../packages/core-rust/crates/anima-model-adapters", features = ["kokoro", "whisper"] }
 anima-memory = { path = "../../packages/core-rust/crates/anima-memory", features = ["locomo-eval"] }

@@ -95,7 +95,6 @@ describe('the agent menu in the top bar', () => {
       'Main chat',
       'See all',
       'Weekend plans',
-      'Projects',
       'Memory',
       'Settings',
       'New agent',
@@ -105,7 +104,6 @@ describe('the agent menu in the top bar', () => {
       ['Main chat', handlers.onOpenMainChat],
       ['See all chats', handlers.onSeeAllChats],
       ['Weekend plans', handlers.onOpenChat],
-      ['Projects', handlers.onOpenProjects],
       ['Memory', handlers.onOpenMemory],
       ['Settings', handlers.onOpenSettings],
       ['New agent', handlers.onNewAgent],
@@ -130,15 +128,9 @@ describe('the agent menu in the top bar', () => {
   });
 
   it('leaves out menu items that have nowhere to go', async () => {
-    const { open } = setup({
-      onSeeAllChats: undefined,
-      onOpenProjects: undefined,
-    });
+    const { open } = setup({ onSeeAllChats: undefined });
     await open();
     expect(screen.queryByText('Chats')).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('menuitem', { name: 'Projects' }),
-    ).not.toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
   });
 

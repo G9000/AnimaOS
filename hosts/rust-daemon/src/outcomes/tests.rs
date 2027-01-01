@@ -34,40 +34,6 @@ fn file_existence_uses_current_bytes_even_for_empty_or_binary_files() {
 }
 
 #[test]
-fn source_coverage_distinguishes_excluded_shortened_and_absent_context() {
-    use crate::projects::{ProjectSourceAdmission, ProjectSourceState, ProjectSourceWitness};
-    let mut row = ProjectSourceAdmission {
-        resource_id: "one".into(),
-        state: ProjectSourceState::Ready,
-        included_chars: 3,
-        shortened: false,
-        included_sha256: Some(digest(b"one")),
-        witness: Some(ProjectSourceWitness::WorkspaceFile {
-            workspace_key: "workspace".into(),
-            path: "one.txt".into(),
-            capture_sha256: digest(b"one"),
-            complete_source: true,
-        }),
-    };
-    let check = |rows: &[ProjectSourceAdmission]| {
-        verification::source_coverage("sources", rows, digest(b"current"))
-    };
-    assert_eq!(check(&[]).verdict, OutcomeVerdict::Inconclusive);
-    let included = check(&[row.clone()]);
-    assert_eq!(included.verdict, OutcomeVerdict::Met);
-    assert_eq!(included.subject_sha256, Some(digest(b"current")));
-    let full = row.clone();
-    row.resource_id = "two".into();
-    row.shortened = true;
-    let partial = check(&[full, row.clone()]);
-    assert_eq!(partial.verdict, OutcomeVerdict::NotMet);
-    assert!(partial.detail.contains("1 of 2"));
-    row.shortened = false;
-    row.state = ProjectSourceState::BudgetOmitted;
-    assert_eq!(check(&[row]).verdict, OutcomeVerdict::NotMet);
-}
-
-#[test]
 fn outcome_file_text_grades_actual_saved_bytes() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("report.txt"), "wrong total").unwrap();

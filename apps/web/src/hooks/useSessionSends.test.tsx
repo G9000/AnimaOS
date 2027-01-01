@@ -122,7 +122,6 @@ describe('useSessionSends', () => {
           contains: 'Ready',
         },
         { id: 'saved', kind: 'file_exists', path: 'reports/totals.csv' },
-        { id: 'sources', kind: 'source_coverage' },
       ],
       maxCorrections: 1,
       acceptance: 'owner_required',

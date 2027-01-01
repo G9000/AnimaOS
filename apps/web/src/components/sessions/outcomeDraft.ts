@@ -110,10 +110,7 @@ function outputFile(request: string): string | undefined {
 }
 
 /** Local suggestions never inspect files, dispatch a request or authorize a correction. */
-export function suggestOutcome(
-  text: string,
-  project: boolean,
-): OutcomeDraft | null {
+export function suggestOutcome(text: string): OutcomeDraft | null {
   const request = text
     .trim()
     .replace(/^(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/i, '');
@@ -129,17 +126,6 @@ export function suggestOutcome(
     const contains = reply[1] ?? reply[2] ?? reply[3];
     if (contains.trim())
       criteria.push({ id: 'reply', kind: 'response_text', contains });
-  }
-  if (
-    project &&
-    (path ||
-      /^(?:summari[sz]e|review|analy[sz]e|compare|use|synthesi[sz]e)\b/i.test(
-        request,
-      )) &&
-    /\bproject (?:sources|materials|files)\b/i.test(request) &&
-    !/\b(?:not|without|ignore|exclude|skip|only)\b/i.test(request)
-  ) {
-    criteria.push({ id: 'sources', kind: 'source_coverage' });
   }
   return criteria.length
     ? { criteria, enabled: false, maxCorrections: 0, ownerRequired: false }

@@ -511,10 +511,6 @@ export const daemon = {
   providerCatalog: setupClient.providerCatalog,
   chatModels: setupClient.chatModels,
   chatResults: setupClient.chatResults,
-  projects: setupClient.projects,
-  // Reuse the native picker without changing the configured workspace.
-  pickKnowledgeFolder: () =>
-    setupClient.workspace.pickFolder({ purpose: 'project_knowledge' }),
   taskRegressions: setupClient.taskRegressions,
   runs: setupClient.runs,
   interactions: setupClient.interactions,
@@ -664,23 +660,8 @@ export const daemon = {
     setupClient.sessions.welcome(agentId),
   createSession: (
     agentId: string,
-    input: {
-      title?: string;
-      projectId?: string;
-      projectRevision?: number;
-      memberGeneration?: number;
-    } = {},
+    input: { title?: string } = {},
   ): Promise<Session> => setupClient.sessions.create(agentId, input),
-  setSessionProject: (
-    agentId: string,
-    sessionId: string,
-    input: {
-      projectId: string | null;
-      expectedBindingRevision: number;
-      expectedProjectRevision?: number;
-    },
-  ): Promise<Session> =>
-    setupClient.sessions.setProject(agentId, sessionId, input),
   downloadAttachment: (
     agentId: string,
     attachmentId: string,

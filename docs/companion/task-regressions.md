@@ -8,7 +8,7 @@ Select the saved suite and proposed provider, model, instructions and fixture-to
 
 ## What the result establishes
 
-Each trial owns a fresh temporary filesystem and runtime, with no canonical conversation, memory, agent creation, account grants, connectors or project-source import. The selected configuration is projected to provider, model, instructions, temperature and bounded execution settings. Personality, knowledge, plugins, fallbacks, extra settings and canonical tools are excluded. The report binds both the selected configuration digest and the actual projected configuration digest.
+Each trial owns a fresh temporary filesystem and runtime, with no canonical conversation, memory, agent creation, account grants or connectors. The selected configuration is projected to provider, model, instructions, temperature and bounded execution settings. Personality, knowledge, plugins, fallbacks, extra settings and canonical tools are excluded. The report binds both the selected configuration digest and the actual projected configuration digest.
 
 Fixture tools can read, write and replace independently permitted files, or record a simulated effect. They cannot run shell scripts, choose an ambient directory, read credentials or call a real account. Simulated effects use a bounded key and payload. The same key and payload reuses one mock receipt; a conflicting payload is refused.
 

@@ -200,7 +200,6 @@ function HistoryEstimate({ usage }: { usage: ContextUsage }) {
     replyReserveTokens,
     breakdown,
     coverage,
-    projectContext,
   } = usage;
   const remaining = Math.max(0, budgetTokens - estimatedTokens);
   return (
@@ -229,7 +228,6 @@ function HistoryEstimate({ usage }: { usage: ContextUsage }) {
               ['Tool definitions', breakdown.toolSchemasTokens],
               ['Agent files', breakdown.companionFilesTokens],
               ['Memory', breakdown.memoryTokens],
-              ['Shared project context', breakdown.projectContextTokens],
             ]}
           />
         </>
@@ -243,21 +241,6 @@ function HistoryEstimate({ usage }: { usage: ContextUsage }) {
             <p>This estimate excludes {coverage.omitted.join(', ')}.</p>
           )}
         </>
-      )}
-      {projectContext && (
-        <div aria-label="Shared project context coverage">
-          <strong>Project sources</strong>
-          <p>
-            About {projectContext.estimatedTokens.toLocaleString()} tokens.
-            Sources are checked again before the next reply.
-          </p>
-          {projectContext.resources.map((source, index) => (
-            <p key={source.resourceId}>
-              Source {index + 1} · {source.state.replaceAll('_', ' ')}
-              {source.shortened ? ' (shortened)' : ''}
-            </p>
-          ))}
-        </div>
       )}
     </div>
   );

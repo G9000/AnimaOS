@@ -4,7 +4,7 @@ When you ask Anima to create a named file such as `reports/summary.txt`, ordinar
 
 Checked tasks need a daemon with durable task storage. An in-memory daemon declines a checked request before running the model. Remove the checks to send an ordinary message.
 
-The composer recognizes a narrow set of single-line requests in English, including named workspace outputs, explicit requirements such as `Reply with "Ready"`, and requests about project sources in a project chat. Editing the request resets a suggested selection. Dedicated browser tasks, side questions and connector chats use their own flows.
+The composer recognizes a narrow set of single-line requests in English, including named workspace outputs and explicit requirements such as `Reply with "Ready"`. Editing the request resets a suggested selection. Dedicated browser tasks, side questions and connector chats use their own flows.
 
 With advanced input on, choose **Add (+) → Success criteria** to set up a check when there’s no suggestion. Select **Check this result** and enter your requirements. Opening the editor alone leaves checks off.
 
@@ -13,7 +13,6 @@ The report shows each result, its supporting evidence and changes between attemp
 | Check                    | Evidence                                                                                                                                                                                                                               |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | File exists              | A bounded, permitted read of the current workspace file, including empty and binary files up to 4 MiB. The daemon records a digest of the bytes.                                                                                       |
-| Project sources included | The current run's admitted context contains every selected project source in full. Missing or shortened sources cannot pass. A missing selection leaves coverage unverified. This check cannot establish accuracy or citation quality. |
 | Required text            | The exact public text appears in the reply or a UTF-8 workspace file.                                                                                                                                                                  |
 | Owner acceptance         | Only an explicit owner action can accept the displayed revision of a passing report.                                                                                                                                                   |
 
@@ -31,6 +30,6 @@ You can move a checked message in the queue. To change its instructions, cancel 
 
 Close task releases a retained terminal review without rerunning work or resetting accounting. Generic conversation retry, connector delivery and generic recovery cannot replay an outcome task. Restart retains evidence and charges, interrupts active work and keeps earlier passes for review. The producer is never replayed automatically.
 
-The first implementation admits outcomes only on original ordinary owner chat runs through the existing run-admission route. It does not add job or workflow criteria admission, a scheduler or background automatic retries. Selected project revisions, workspace sources and explicitly selected chat evidence are rechecked. Connected or indexed knowledge sources whose exact versions cannot be revalidated leave the outcome in review. No source access is inferred from a criterion.
+The first implementation admits outcomes only on original ordinary owner chat runs through the existing run-admission route. It does not add job or workflow criteria admission, a scheduler or background automatic retries. Workspace sources and explicitly selected chat evidence are rechecked. Connected sources whose exact versions cannot be revalidated leave the outcome in review. No source access is inferred from a criterion.
 
 Owner API operations are an optional `outcome` on session run creation, GET `/api/agents/{agent_id}/runs/{run_id}/outcome`, POST its `/accept` suffix with `{revision, reportSha256}`, and POST its `/close` suffix with `{revision}`. There are at most 16 unresolved outcome roots per profile, 16 criteria per definition and two correction admissions per run. SDK methods are `outcomes.get`, `outcomes.accept` and `outcomes.close`.

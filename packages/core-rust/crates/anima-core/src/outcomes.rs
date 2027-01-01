@@ -60,10 +60,6 @@ pub enum OutcomeCriterion {
         id: String,
         path: String,
     },
-    /// Full inclusion of owner-selected project sources in the admitted context.
-    SourceCoverage {
-        id: String,
-    },
     FileText {
         id: String,
         path: String,
@@ -85,6 +81,10 @@ pub enum OutcomeCriterion {
         contains: String,
     },
     /// Deserialized solely to verify the integrity of saved reports.
+    #[serde(rename = "source_coverage")]
+    ArchivedSourceCoverage {
+        id: String,
+    },
     #[serde(rename = "document")]
     ArchivedDocument {
         id: String,
@@ -108,7 +108,7 @@ impl OutcomeCriterion {
     pub fn id(&self) -> &str {
         match self {
             Self::FileExists { id, .. }
-            | Self::SourceCoverage { id }
+            | Self::ArchivedSourceCoverage { id }
             | Self::FileText { id, .. }
             | Self::FileSha256 { id, .. }
             | Self::FileJson { id, .. }
@@ -140,7 +140,8 @@ impl OutcomeDefinition {
         self.criteria.iter().any(|criterion| {
             matches!(
                 criterion,
-                OutcomeCriterion::ArchivedDocument { .. }
+                OutcomeCriterion::ArchivedSourceCoverage { .. }
+                    | OutcomeCriterion::ArchivedDocument { .. }
                     | OutcomeCriterion::ArchivedInspection { .. }
             )
         })
@@ -193,7 +194,8 @@ impl OutcomeDefinition {
                         return Err(OutcomeError::InvalidCriteria);
                     }
                 }
-                OutcomeCriterion::FileExists { .. } | OutcomeCriterion::SourceCoverage { .. } => {}
+                OutcomeCriterion::FileExists { .. }
+                | OutcomeCriterion::ArchivedSourceCoverage { .. } => {}
                 OutcomeCriterion::ArchivedDocument { check, .. } => {
                     if !valid_archived_locator(check) {
                         return Err(OutcomeError::InvalidCriteria);
@@ -691,12 +693,14 @@ fn validate_iteration(
                     return Err(OutcomeError::InvalidObservation);
                 }
             }
-            OutcomeCriterion::ResponseText { .. } | OutcomeCriterion::SourceCoverage { .. } => {
-                let expected = if matches!(criterion, OutcomeCriterion::SourceCoverage { .. }) {
-                    source_sha256
-                } else {
-                    &iteration.reply_sha256
-                };
+            OutcomeCriterion::ResponseText { .. }
+            | OutcomeCriterion::ArchivedSourceCoverage { .. } => {
+                let expected =
+                    if matches!(criterion, OutcomeCriterion::ArchivedSourceCoverage { .. }) {
+                        source_sha256
+                    } else {
+                        &iteration.reply_sha256
+                    };
                 if observation.report_sha256.is_some()
                     || observation.locator.is_some()
                     || (observation.verdict != OutcomeVerdict::Inconclusive
@@ -1039,40 +1043,44 @@ mod tests {
     }
 
     #[test]
-    fn existence_and_source_coverage_require_distinct_current_evidence() {
+    fn existence_requires_current_evidence() {
         let mut state = run(serde_json::from_value(json!({
             "criteria": [
-                {"id":"file","kind":"file_exists","path":"summary.xlsx"},
-                {"id":"sources","kind":"source_coverage"}
+                {"id":"file","kind":"file_exists","path":"summary.xlsx"}
             ]
         }))
         .unwrap());
         let file = observation("file", OutcomeVerdict::Met);
-        let mut sources = observation("sources", OutcomeVerdict::Met);
-        let stale = iteration(&state, vec![file.clone(), sources.clone()]);
-        assert_eq!(state.settle(stale), Err(OutcomeError::InvalidObservation));
-        sources.subject_sha256 = Some(state.source_sha256.clone());
         let mut missing = file.clone();
         missing.subject_sha256 = None;
-        let invalid = iteration(&state, vec![missing.clone(), sources.clone()]);
+        let invalid = iteration(&state, vec![missing.clone()]);
         assert_eq!(state.settle(invalid), Err(OutcomeError::InvalidObservation));
 
-        let mut incomplete = state.clone();
-        let mut omitted = sources.clone();
-        omitted.verdict = OutcomeVerdict::NotMet;
-        let failed = iteration(&incomplete, vec![file.clone(), omitted]);
-        assert_eq!(incomplete.settle(failed), Ok(OutcomeDisposition::Hold));
-        assert_eq!(incomplete.status, OutcomeStatus::NeedsReview);
-        assert!(incomplete.repair_paths.is_empty());
-
         missing.verdict = OutcomeVerdict::NotMet;
-        let absent = iteration(&state, vec![missing, sources.clone()]);
+        let absent = iteration(&state, vec![missing]);
         assert_eq!(state.settle(absent), Ok(OutcomeDisposition::Correct));
         assert_eq!(state.repair_paths, ["summary.xlsx"]);
-        let fixed = iteration(&state, vec![file, sources]);
+        let fixed = iteration(&state, vec![file]);
         assert_eq!(state.settle(fixed), Ok(OutcomeDisposition::Pass));
-        state.source_sha256 = sha('a');
-        assert!(state.validate().is_err());
+    }
+
+    #[test]
+    fn saved_source_coverage_reports_stay_readable_but_cannot_be_requested() {
+        let value = json!({"kind":"source_coverage","id":"sources"});
+        let archived = definition(vec![serde_json::from_value(value.clone()).unwrap()]);
+        assert_eq!(archived.validate(), Err(OutcomeError::ArchivedCriteria));
+        let mut state = run(definition(vec![file("file", "notes.txt")]));
+        state.definition = archived;
+        let encoded = serde_json::to_value(&state).unwrap();
+        assert_eq!(encoded["definition"]["criteria"][0], value);
+        let mut restored: RunOutcome = serde_json::from_value(encoded).unwrap();
+        restored.validate().unwrap();
+        let mut evidence = observation("sources", OutcomeVerdict::Met);
+        evidence.subject_sha256 = Some(restored.source_sha256.clone());
+        let report = iteration(&restored, vec![evidence]);
+        validate_iteration(&restored.definition, &report, &restored.source_sha256).unwrap();
+        assert!(validate_iteration(&restored.definition, &report, &sha('a')).is_err());
+        assert_eq!(restored.settle(report), Err(OutcomeError::ArchivedCriteria));
     }
 
     #[test]

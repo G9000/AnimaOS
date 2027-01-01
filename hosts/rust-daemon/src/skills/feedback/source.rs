@@ -51,7 +51,6 @@ pub(super) fn session_scope(
         || run.async_helper.is_some()
         || crate::agent_runs::is_helper_config(agent.config())
         || !crate::learning::owner_source(state, run)
-        || crate::projects::validate_active_lease(state, run).is_err()
         || state.pending_history_deletions.iter().any(|row| {
             row.agent_id == run.agent_id
                 && row
@@ -70,7 +69,8 @@ pub(super) fn session_scope(
         &run.session_id,
         session.created_at_ms,
         session.clear_generation,
-        session.project_binding_revision,
+        // Saved scopes hashed a project revision here. Keep those bytes.
+        0u64,
     )))
 }
 

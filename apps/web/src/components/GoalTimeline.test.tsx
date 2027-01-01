@@ -159,11 +159,10 @@ it('shows only checked evidence as checked and keeps the owner decision and orde
   expect(screen.getByRole('button', { name: 'Approve checkpoint' })).toBeEnabled();
 });
 
-it('discards stale chat, project, clear, and pre-disconnect reads and hides empty data', async () => {
+it('discards stale chat, clear, and pre-disconnect reads and hides empty data', async () => {
   const old = deferred<typeof result>();
   vi.mocked(daemon.chatGoals)
     .mockReturnValueOnce(old.promise)
-    .mockResolvedValueOnce(result)
     .mockResolvedValueOnce(result)
     .mockResolvedValueOnce(result)
     .mockResolvedValue({ clearGeneration: 4, goals: [] });
@@ -171,19 +170,15 @@ it('discards stale chat, project, clear, and pre-disconnect reads and hides empt
   const next = { ...session, id: 'another' };
   view.rerender(<ChatWorkflows agent={agent} session={next} online />);
   expect(await screen.findByText('Choose a supplier')).toBeVisible();
-  const moved = { ...next, projectId: 'project', projectBindingRevision: 2 };
-  view.rerender(<ChatWorkflows agent={agent} session={moved} online />);
-  expect(screen.queryByText('Choose a supplier')).toBeNull();
-  expect(await screen.findByText('Choose a supplier')).toBeVisible();
-  const cleared = { ...moved, clearGeneration: 4 };
+  const cleared = { ...next, clearGeneration: 4 };
   view.rerender(<ChatWorkflows agent={agent} session={cleared} online />);
   await act(async () => {});
   expect(screen.queryByText('Choose a supplier')).toBeNull();
   view.rerender(<ChatWorkflows agent={agent} session={cleared} online={false} />);
-  expect(daemon.chatGoals).toHaveBeenCalledTimes(4);
+  expect(daemon.chatGoals).toHaveBeenCalledTimes(3);
   view.rerender(<ChatWorkflows agent={agent} session={cleared} online />);
   await act(async () => old.resolve(result));
-  expect(daemon.chatGoals).toHaveBeenCalledTimes(5);
+  expect(daemon.chatGoals).toHaveBeenCalledTimes(4);
   expect(vi.mocked(daemon.chatGoals).mock.calls[0][2]?.signal?.aborted).toBe(true);
   expect(view.container).toBeEmptyDOMElement();
 });

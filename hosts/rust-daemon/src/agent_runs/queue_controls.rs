@@ -136,17 +136,13 @@ impl AgentRunCoordinator {
             };
             crate::runs::turn::current(&state, &source)
                 .map_err(|_| ApiError::conflict(QUEUE_EDIT_REFUSED))?;
-            crate::projects::validate_queued_witness(&state, &source)
-                .map_err(|error| ApiError::conflict(error.to_string()))?;
-            let target = super::queue::joinable_run(&state, agent_id, session_id)?
+            super::queue::joinable_run(&state, agent_id, session_id)?
                 .filter(|run| run.id == target_id && !run.has_read_only_input())
                 .ok_or_else(|| {
                     ApiError::conflict(
                         "That reply can no longer take this message. It is still queued.",
                     )
                 })?;
-            crate::projects::validate_active_lease(&state, target)
-                .map_err(|error| ApiError::conflict(error.to_string()))?;
             let steer = crate::runs::RunSteer {
                 spoken,
                 idempotency_key: source

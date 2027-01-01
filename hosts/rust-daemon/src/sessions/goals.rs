@@ -114,8 +114,6 @@ pub(crate) fn binding(state: &DaemonState, session: &SessionRecord) -> Result<St
     {
         return Err("This conversation cannot manage goals".into());
     }
-    let witness = crate::projects::capture_run_witness(state, &session.agent_id, &session.id)
-        .map_err(|_| "The goal's project access changed")?;
     Ok(crate::runs::turn::digest(&(
         &session.agent_id,
         &session.id,
@@ -125,14 +123,9 @@ pub(crate) fn binding(state: &DaemonState, session: &SessionRecord) -> Result<St
             .workspace
             .as_ref()
             .map(|workspace| &workspace.root_path),
-        witness.session_binding_revision,
-        witness.project.map(|project| {
-            (
-                project.project_id,
-                project.access_epoch,
-                project.member_generation,
-            )
-        }),
+        // Saved goals hashed an empty project binding here. Keep those bytes.
+        0u64,
+        None::<()>,
     )))
 }
 

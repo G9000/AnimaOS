@@ -10,8 +10,6 @@ use axum::{
 
 struct ImageLedgerSnapshot {
     generation: u64,
-    project_id: Option<String>,
-    binding_revision: u64,
     workspace: Option<std::path::PathBuf>,
     operations: Vec<crate::images::ImageOperation>,
 }
@@ -41,8 +39,6 @@ impl ImageLedgerSnapshot {
         crate::images::validate_session(session).map_err(ApiError::service_unavailable)?;
         Ok(Self {
             generation: session.clear_generation,
-            project_id: session.project_id.clone(),
-            binding_revision: session.project_binding_revision,
             workspace: state
                 .workspace
                 .as_ref()
@@ -54,8 +50,6 @@ impl ImageLedgerSnapshot {
     fn is_current(&self, state: &crate::state::DaemonState, agent: &str, id: &str) -> bool {
         Self::capture(state, agent, id).is_ok_and(|current| {
             current.generation == self.generation
-                && current.project_id == self.project_id
-                && current.binding_revision == self.binding_revision
                 && current.workspace == self.workspace
                 && current.operations == self.operations
         })
@@ -145,13 +139,6 @@ mod tests {
             .get_mut("agent", "chat:image")
             .expect("session");
         session.clear_generation -= 1;
-        session.project_binding_revision += 1;
-        assert!(!snapshot.is_current(&state, "agent", "chat:image"));
-        state
-            .sessions
-            .get_mut("agent", "chat:image")
-            .expect("session")
-            .project_binding_revision -= 1;
         state.workspace = Some(crate::control_plane_store::WorkspaceConfig {
             root_path: std::path::PathBuf::from("different-workspace"),
             company_name: "Test".into(),

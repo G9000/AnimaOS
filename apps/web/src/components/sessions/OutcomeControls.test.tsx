@@ -129,10 +129,9 @@ it('offers bounded fields rather than raw definitions, and disabling the control
   expect(screen.getByRole('textbox', { name: 'Required text' })).toBeDisabled();
 });
 
-it('proposes only saved-file and project source checks, regardless of file type', () => {
+it('proposes only saved-file and reply checks, regardless of file type', () => {
   const draft = suggestOutcome(
-    'Could you please create "reports/Q4 budget.xlsx" from all project sources?',
-    true,
+    'Could you please create "reports/Q4 budget.xlsx" from last year’s figures?',
   );
   expect(draft).toEqual({
     enabled: false,
@@ -140,24 +139,20 @@ it('proposes only saved-file and project source checks, regardless of file type'
     ownerRequired: false,
     criteria: [
       { id: 'saved', kind: 'file_exists', path: 'reports/Q4 budget.xlsx' },
-      { id: 'sources', kind: 'source_coverage' },
     ],
   });
   expect(outcomeDefinitionFromDraft(draft!)).toEqual({});
   expect(
-    suggestOutcome('Save input.csv as output.bin.', false)?.criteria,
+    suggestOutcome('Save input.csv as output.bin.')?.criteria,
   ).toEqual([{ id: 'saved', kind: 'file_exists', path: 'output.bin' }]);
   expect(
-    suggestOutcome('Export the chart to summary.pdf', false)?.criteria,
+    suggestOutcome('Export the chart to summary.pdf')?.criteria,
   ).toEqual([{ id: 'saved', kind: 'file_exists', path: 'summary.pdf' }]);
   expect(
-    suggestOutcome('Create summary.md from the data in input.xlsx', false)
+    suggestOutcome('Create summary.md from the data in input.xlsx')
       ?.criteria,
   ).toEqual([{ id: 'saved', kind: 'file_exists', path: 'summary.md' }]);
-  expect(
-    suggestOutcome('Summarize the project sources', true)?.criteria,
-  ).toEqual([{ id: 'sources', kind: 'source_coverage' }]);
-  expect(suggestOutcome('Reply with “ Ready ”', false)?.criteria).toEqual([
+  expect(suggestOutcome('Reply with “ Ready ”')?.criteria).toEqual([
     { id: 'reply', kind: 'response_text', contains: ' Ready ' },
   ]);
 });
@@ -180,7 +175,7 @@ it.each([
   '/btw write summary.md',
   'Write a great response',
 ])('leaves ambiguous or unsupported input alone: %s', (text) => {
-  expect(suggestOutcome(text, false)).toBeNull();
+  expect(suggestOutcome(text)).toBeNull();
 });
 
 it('rejects unsafe paths and excess checks before dispatch', () => {
@@ -208,7 +203,8 @@ it('rejects unsafe paths and excess checks before dispatch', () => {
       ...enabled,
       criteria: Array.from({ length: 17 }, (_, index) => ({
         id: String(index),
-        kind: 'source_coverage' as const,
+        kind: 'file_exists' as const,
+        path: 'a',
       })),
     }).error,
   ).toContain('16');

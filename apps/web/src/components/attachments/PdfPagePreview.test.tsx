@@ -117,37 +117,3 @@ it('aborts on unmount and never creates a URL for a late result', async () => {
   await act(async () => resolve(png()));
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
-
-it('resolves cited pages through the project client with the current scope', async () => {
-  const api = {
-    previewKnowledgeCitationPage: vi.fn().mockResolvedValue(png()),
-  };
-  const cited = {
-    kind: 'citation' as const,
-    agentId: 'agent',
-    projectId: 'project',
-    citationId: 'cite_one',
-    page: 12,
-    projectRevision: 4,
-    accessEpoch: 2,
-    memberGeneration: 3,
-    api,
-  };
-  const view = render(<PdfPagePreview source={cited} />);
-  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Preview PDF page 12' }));
-  await screen.findByRole('img', { name: 'Original PDF page 12' });
-  expect(api.previewKnowledgeCitationPage).toHaveBeenCalledWith(
-    'project',
-    'cite_one',
-    'agent',
-    { signal: expect.any(AbortSignal) },
-  );
-  view.rerender(<PdfPagePreview source={{ ...cited, accessEpoch: 3 }} />);
-  expect(screen.queryByRole('img')).not.toBeInTheDocument();
-  await waitFor(() =>
-    expect(
-      api.previewKnowledgeCitationPage.mock.calls[0][3].signal.aborted,
-    ).toBe(true),
-  );
-});

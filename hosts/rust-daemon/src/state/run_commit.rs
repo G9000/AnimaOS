@@ -28,7 +28,6 @@ pub(crate) struct RunBuild {
     pub(crate) adapter: Arc<dyn anima_core::ModelAdapter>,
     pub(crate) base: RuntimeRunBase,
     pub(crate) context: RunContextReport,
-    pub(crate) project_context: Option<Arc<crate::projects::AdmittedProjectContext>>,
 }
 
 /// How a run's history was selected (spec §5).
@@ -152,32 +151,27 @@ impl DaemonState {
         config: Option<&AgentConfig>,
         files: &RenderedAgentFiles,
     ) -> Option<RunBuild> {
-        self.build_run_runtime_with_files_and_project(
-            agent_id, room_id, input, config, files, None, None,
-        )
+        self.build_run_runtime_for_run(agent_id, room_id, input, config, files, None)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn build_run_runtime_with_files_and_project(
+    pub(crate) fn build_run_runtime_for_run(
         &self,
         agent_id: &str,
         room_id: &str,
         input: &Content,
         config: Option<&AgentConfig>,
         files: &RenderedAgentFiles,
-        project: Option<Arc<crate::projects::AdmittedProjectContext>>,
         run_id: Option<&str>,
     ) -> Option<RunBuild> {
-        let lease = project.as_ref().map(|context| context.lease().clone());
         let mut tools = self.tool_execution_context();
-        let adapter = self.session_model_adapter(agent_id, room_id, lease, &mut tools);
-        self.build_run_runtime_with_project_bindings(
-            agent_id, room_id, input, config, files, tools, adapter, project, true, run_id,
+        let adapter = self.session_model_adapter(agent_id, room_id, &mut tools);
+        self.build_run_runtime_from(
+            agent_id, room_id, input, config, files, tools, adapter, run_id,
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn build_run_runtime_with_bindings_and_project(
+    pub(crate) fn build_run_runtime_with_bindings(
         &self,
         agent_id: &str,
         room_id: &str,
@@ -186,12 +180,11 @@ impl DaemonState {
         files: &RenderedAgentFiles,
         tools: ToolExecutionContext,
         adapter: Arc<dyn anima_core::ModelAdapter>,
-        project: Option<Arc<crate::projects::AdmittedProjectContext>>,
     ) -> Option<RunBuild> {
         let run_id = tools
             .execution_budget()
             .map(|context| context.run_id.clone());
-        self.build_run_runtime_with_project_bindings(
+        self.build_run_runtime_from(
             agent_id,
             room_id,
             input,
@@ -199,14 +192,12 @@ impl DaemonState {
             files,
             tools,
             adapter,
-            project,
-            false,
             run_id.as_deref(),
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn build_run_runtime_with_project_bindings(
+    fn build_run_runtime_from(
         &self,
         agent_id: &str,
         room_id: &str,
@@ -215,8 +206,6 @@ impl DaemonState {
         files: &RenderedAgentFiles,
         tools: ToolExecutionContext,
         adapter: Arc<dyn anima_core::ModelAdapter>,
-        project: Option<Arc<crate::projects::AdmittedProjectContext>>,
-        select_project_history: bool,
         run_id: Option<&str>,
     ) -> Option<RunBuild> {
         let canonical = self.agents.get(agent_id)?;
@@ -247,11 +236,8 @@ impl DaemonState {
         let checkpoint_text = checkpoint
             .as_ref()
             .map(|checkpoint| checkpoint.prompt_text());
-        let agent_conversations = if project.is_some() {
-            None
-        } else {
-            crate::sessions::interactions::recent_context(self, agent_id, room_id)
-        };
+        let agent_conversations =
+            crate::sessions::interactions::recent_context(self, agent_id, room_id);
         let estimator = TokenEstimator::new(
             session
                 .and_then(|session| session.context_calibration_permille)
@@ -272,11 +258,6 @@ impl DaemonState {
             )
             .saturating_sub(
                 (files.estimated_tokens as f64 * estimator.calibration().max(1.0)).ceil() as u64,
-            )
-            .saturating_sub(
-                project
-                    .as_ref()
-                    .map_or(0, |context| context.estimated_tokens()),
             );
         let failed_attempts = run_id.and_then(|id| {
             let link = crate::runs::RunLink {
@@ -307,15 +288,6 @@ impl DaemonState {
         let pruning = pruning::policy(self, agent_id, room_id, config, uncovered);
         let costs = crate::sessions::context::ProjectedCosts::new(&estimator, &pruning, uncovered);
         let selection = select_context(&history, summary.as_ref(), history_budget_tokens, &costs);
-        let project = project.map(|context| {
-            if select_project_history {
-                context.for_selected_history(&selection.messages)
-            } else {
-                context
-            }
-        });
-        let tools =
-            tools.with_project_lease(project.as_ref().map(|context| context.lease().clone()));
         let raw = TokenEstimator::default();
         // Meter only borrowed rows or markers, never a second owned history.
         let history_tokens = if pruning.eligible.is_empty() {
@@ -343,9 +315,6 @@ impl DaemonState {
                 .as_ref()
                 .map_or(0, |text| raw.text_tokens(text))
             + files.estimated_tokens
-            + project
-                .as_ref()
-                .map_or(0, |context| raw.text_tokens(context.text()))
             + agent_conversations
                 .as_ref()
                 .map_or(0, |text| raw.text_tokens(text));
@@ -390,7 +359,6 @@ impl DaemonState {
             || failed_attempts.is_some()
             || checkpoint.is_some()
             || agent_conversations.is_some()
-            || project.is_some()
         {
             let mut providers = crate::components::default_providers_in_zone(
                 Arc::clone(&self.memory),
@@ -415,9 +383,6 @@ impl DaemonState {
                         as Arc<dyn Provider>,
                 );
             }
-            if let Some(project) = &project {
-                providers.push(project.clone() as Arc<dyn Provider>);
-            }
             runtime.set_providers(providers);
         }
         let base = runtime.run_base();
@@ -427,7 +392,6 @@ impl DaemonState {
             adapter,
             base,
             context,
-            project_context: project,
         })
     }
 

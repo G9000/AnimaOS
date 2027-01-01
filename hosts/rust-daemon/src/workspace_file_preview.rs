@@ -1,4 +1,4 @@
-//! Safe local file projections shared by project context and owner previews.
+//! Safe local file projections for owner previews.
 
 use std::path::Path;
 
@@ -14,8 +14,6 @@ pub(crate) struct SafeFilePreview {
     pub(crate) content: String,
     pub(crate) truncated: bool,
     pub(crate) capture_sha256: String,
-    pub(crate) workspace_key: String,
-    pub(crate) read_bytes: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,12 +125,22 @@ pub(crate) fn source_has_credentials(spec: &DocumentSpec) -> bool {
     serde_json::to_value(spec).map_or(true, |value| sensitive(&value))
 }
 
+fn valid_relative_path(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 1024
+        && !value.contains(['\\', ':'])
+        && !value.chars().any(char::is_control)
+        && value.split('/').all(|part| {
+            !part.is_empty() && !matches!(part, "." | "..") && !excluded_component(part)
+        })
+}
+
 pub(crate) fn capture(
     root: &Path,
     relative: &str,
     max_text_bytes: usize,
 ) -> Result<SafeFilePreview, PreviewError> {
-    if !crate::projects::valid_relative_path(relative) {
+    if !valid_relative_path(relative) {
         return Err(PreviewError::Excluded);
     }
     let workspace = WorkspaceBytes::open(root).map_err(|_| PreviewError::Unavailable)?;
@@ -182,8 +190,6 @@ pub(crate) fn capture(
         content,
         truncated: false,
         capture_sha256,
-        workspace_key: workspace_key(root),
-        read_bytes: bytes.len(),
     })
 }
 
@@ -197,7 +203,6 @@ mod tests {
         std::fs::write(temp.path().join("notes.md"), "selected evidence").unwrap();
         let preview = capture(temp.path(), "notes.md", 64 * 1024).unwrap();
         assert_eq!(preview.content, "selected evidence");
-        assert_eq!(preview.read_bytes, 17);
         assert_eq!(
             preview.capture_sha256,
             hex::encode(Sha256::digest(b"selected evidence"))

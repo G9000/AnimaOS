@@ -1,9 +1,4 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import type {
-  Project,
-  ProjectKnowledgeCitation,
-  ProjectKnowledgeHit,
-} from '@animaos/sdk';
 import { installConsoleFixture } from './fixtures/api';
 import { AGENT, createState, session } from './fixtures/state';
 
@@ -85,7 +80,7 @@ async function noHorizontalOverflow(page: Page) {
         document: document.documentElement.scrollWidth <= window.innerWidth,
         previews: Array.from(
           document.querySelectorAll<HTMLElement>(
-            '.pdf-page-preview, .project-citation-dialog, .studio-message-attachment',
+            '.pdf-page-preview, .page-evidence-dialog, .studio-message-attachment',
           ),
         ).every((element) => element.scrollWidth <= element.clientWidth),
       })),
@@ -170,152 +165,6 @@ async function attachmentConsole(page: Page) {
   return { fixture, reads };
 }
 
-async function projectConsole(page: Page) {
-  const fixture = await installConsoleFixture(page, createState(), {
-    chatSuite: { ownerApiKey: OWNER_KEY },
-  });
-  const project: Project = {
-    id: 'project_scanned',
-    title: 'Synthetic scan evidence',
-    status: 'active',
-    revision: 1,
-    accessEpoch: 1,
-    members: [{ agentId: AGENT, generation: 1, joinedAtMs: 1 }],
-    instructions: '',
-    createdAtMs: 1,
-    updatedAtMs: 1,
-    chatCount: 0,
-    resourceCount: 1,
-    resources: [
-      {
-        id: 'source_scanned',
-        role: 'reference',
-        label: 'Synthetic scans',
-        state: 'ready',
-        useInContext: true,
-        createdAtMs: 1,
-        target: {
-          kind: 'knowledge_folder',
-          rootPath: 'D:\\Synthetic scans',
-          rootIdentity: 'synthetic-root-identity',
-        },
-      },
-    ],
-  };
-  const binding = { projectRevision: 1, accessEpoch: 1, memberGeneration: 1 };
-  const sources = [
-    {
-      resourceId: 'source_scanned',
-      status: 'ready',
-      documentCount: 2,
-      indexedAtMs: 1_730_000_000_000,
-      generation: 1,
-      omittedCount: 0,
-    },
-  ];
-  const hits: ProjectKnowledgeHit[] = [
-    {
-      citationId: 'cite_scanned_ocr',
-      resourceId: 'source_scanned',
-      documentId: 'doc_scanned',
-      title: 'Synthetic scanned prose.pdf',
-      locator: 'pdf#page=1;byte=0',
-      excerpt: 'Recognized synthetic operating reserve is eighteen months.',
-      recognition: {
-        kind: 'ocr',
-        language: 'en',
-        pipeline: 'synthetic-ocr-v1',
-      },
-    },
-    {
-      citationId: 'cite_scanned_image',
-      resourceId: 'source_scanned',
-      documentId: 'doc_chart',
-      title: 'Synthetic chart.pdf',
-      locator: 'pdf#page=2',
-      excerpt: 'Original chart page evidence',
-      recognition: { kind: 'page_image', pipeline: 'synthetic-render-v1' },
-    },
-  ];
-  const citations = new Map<string, ProjectKnowledgeCitation>(
-    hits.map((hit) => [
-      hit.citationId,
-      {
-        ...binding,
-        ...hit,
-        text: hit.recognition?.kind === 'ocr' ? hit.excerpt : '',
-      },
-    ]),
-  );
-  const image = await syntheticPagePng(page, 2);
-  const pageReads: string[] = [];
-  await page.route('**/api/projects**', async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    expect(request.method()).toBe('GET');
-    expect(request.headers()['x-api-key']).toBe(OWNER_KEY);
-    if (url.pathname === '/api/projects')
-      return route.fulfill({ json: { projects: [project] } });
-    if (url.pathname === `/api/projects/${project.id}`)
-      return route.fulfill({ json: { project } });
-    if (url.pathname.endsWith('/chats'))
-      return route.fulfill({
-        json: {
-          ...binding,
-          projectId: project.id,
-          chats: [],
-          nextCursor: null,
-        },
-      });
-    if (url.pathname.endsWith('/context'))
-      return route.fulfill({
-        json: {
-          ...binding,
-          projectId: project.id,
-          basis: 'current_preview',
-          estimatedTokens: 0,
-          resources: [],
-        },
-      });
-    expect(url.searchParams.get('asAgentId')).toBe(AGENT);
-    if (url.pathname.endsWith('/knowledge/status'))
-      return route.fulfill({ json: { ...binding, sources } });
-    if (url.pathname.endsWith('/knowledge/search')) {
-      expect(url.searchParams.get('query')).toBe('synthetic scan');
-      return route.fulfill({ json: { ...binding, sources, hits } });
-    }
-    const match = new RegExp(
-      `^/api/projects/${project.id}/knowledge/citations/(cite_scanned_ocr|cite_scanned_image)(/page)?$`,
-    ).exec(url.pathname);
-    if (!match)
-      throw new Error(
-        `Unexpected scanned citation fixture request: ${url.pathname}`,
-      );
-    const citation = citations.get(match[1])!;
-    if (match[2]) {
-      expect(citation.citationId).toBe('cite_scanned_image');
-      pageReads.push(citation.citationId);
-      return fulfillPage(route, image);
-    }
-    return route.fulfill({ json: citation });
-  });
-  await page.goto(`/#/p/${project.id}`);
-  await unlockOwner(page);
-  await fixture.waitForStream();
-  await page.getByRole('tab', { name: 'Sources', exact: true }).click();
-  const knowledge = page.getByRole('region', {
-    name: 'Project knowledge',
-    exact: true,
-  });
-  await knowledge
-    .getByRole('searchbox', { name: 'Search project knowledge', exact: true })
-    .fill('synthetic scan');
-  await knowledge
-    .getByRole('button', { name: 'Search knowledge', exact: true })
-    .click();
-  return { fixture, knowledge, pageReads };
-}
-
 for (const [size, viewport] of [
   ['desktop', { width: 1280, height: 900 }],
   ['mobile', { width: 390, height: 844 }],
@@ -380,74 +229,6 @@ for (const [size, viewport] of [
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(opener).toBeFocused();
-    fixture.assertClean();
-  });
-
-  test(`OCR and page-only project citations preserve evidence labels on ${size}`, async ({
-    page,
-  }, testInfo) => {
-    await page.setViewportSize(viewport);
-    const { fixture, knowledge, pageReads } = await projectConsole(page);
-    await knowledge
-      .getByRole('button', {
-        name: 'Synthetic scanned prose.pdf · pdf#page=1;byte=0',
-        exact: true,
-      })
-      .click();
-    const ocr = page.getByRole('dialog', {
-      name: 'Synthetic scanned prose.pdf',
-      exact: true,
-    });
-    await expect(
-      ocr.getByText('Recognized text', { exact: true }),
-    ).toBeVisible();
-    await expect(ocr).toContainText(
-      'Text recognition may contain errors. Check the original page.',
-    );
-    await expect(ocr.locator('pre')).toHaveText(
-      'Recognized synthetic operating reserve is eighteen months.',
-    );
-    await expect(ocr).not.toContainText('Bounded passage verified');
-    expect(pageReads).toEqual([]);
-    await noHorizontalOverflow(page);
-    await ocr
-      .getByRole('button', { name: 'Close citation', exact: true })
-      .click();
-    await knowledge
-      .getByRole('button', {
-        name: 'Synthetic chart.pdf · pdf#page=2',
-        exact: true,
-      })
-      .click();
-    const pageOnly = page.getByRole('dialog', {
-      name: 'Synthetic chart.pdf',
-      exact: true,
-    });
-    await expect(
-      pageOnly.getByText('Page evidence', { exact: true }),
-    ).toBeVisible();
-    await expect(pageOnly).toContainText(
-      'No recognized passage is available. Open the original page to inspect it.',
-    );
-    await expect(pageOnly.locator('pre')).toHaveCount(0);
-    await expect(pageOnly).not.toContainText('Bounded passage verified');
-    expect(pageReads).toEqual([]);
-    await pageOnly
-      .getByRole('button', { name: 'Preview PDF page 2', exact: true })
-      .click();
-    await expect(
-      pageOnly.getByRole('img', { name: 'Original PDF page 2', exact: true }),
-    ).toHaveJSProperty('naturalWidth', PAGE_WIDTH);
-    expect(pageReads).toEqual(['cite_scanned_image']);
-    await noHorizontalOverflow(page);
-    await page.screenshot({
-      path: testInfo.outputPath(`scanned-project-${size}.png`),
-      animations: 'disabled',
-    });
-    await pageOnly
-      .getByRole('button', { name: 'Close citation', exact: true })
-      .click();
-    await expect(pageOnly).toHaveCount(0);
     fixture.assertClean();
   });
 }

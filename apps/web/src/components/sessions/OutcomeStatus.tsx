@@ -30,7 +30,7 @@ export function describeOutcomeCriterion(criterion: ReportCriterion): string {
     case 'file_exists':
       return `${criterion.path} exists`;
     case 'source_coverage':
-      return 'The model’s context includes every selected project source in full';
+      return 'The model’s context includes every selected source in full';
     case 'document':
       return [criterion.path, criterion.check.replaceAll('_', ' ')].join(' · ');
     case 'file_text':
@@ -150,7 +150,10 @@ function OutcomeReport({
   const stale =
     Boolean(error) || (current.status === 'needs_review' && allPassed);
   const archived = current.definition.criteria.some(
-    (row) => row.kind === 'document' || row.kind === 'artifact_inspection',
+    (row) =>
+      row.kind === 'source_coverage' ||
+      row.kind === 'document' ||
+      row.kind === 'artifact_inspection',
   );
   const historical =
     archived ||

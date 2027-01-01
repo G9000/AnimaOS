@@ -10,9 +10,8 @@ import {
 import { createPortal } from 'react-dom';
 import { useRenderScope } from '../../hooks/useRenderScope';
 import { ChatExportScope } from '../sessions/ChatExportDownload';
-import { ProjectKnowledgeScope } from '../projects/ProjectKnowledgeLink';
 import { PdfPagePreview } from './PdfPagePreview';
-import '../projects/projects.css';
+import './PageEvidence.css';
 
 type AttachmentPageTarget = {
   agentId: string;
@@ -70,19 +69,15 @@ export function AttachmentPageLink({
   children: ReactNode;
 }) {
   const chat = useContext(ChatExportScope);
-  const project = useContext(ProjectKnowledgeScope);
   const scope = useRenderScope(
     href,
     chat?.agentId,
     chat?.sessionId,
-    project?.agentId,
-    project?.projectId,
   );
   const target = attachmentPageTarget(href);
   if (
     !target ||
-    (chat && chat.agentId !== target.agentId) ||
-    (project && project.agentId !== target.agentId)
+    (chat && chat.agentId !== target.agentId)
   ) {
     return <span>{children}</span>;
   }
@@ -135,13 +130,13 @@ function PageEvidenceDialog({
   }, []);
   return createPortal(
     <div
-      className="project-citation-backdrop"
+      className="page-evidence-backdrop"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <section
-        className="project-citation-dialog"
+        className="page-evidence-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -168,7 +163,7 @@ function PageEvidenceDialog({
           }
         }}
       >
-        <div className="project-row">
+        <div className="page-evidence-head">
           <h2 id={titleId}>Original PDF page {target.page}</h2>
           <button ref={close} type="button" onClick={onClose}>
             Close page evidence

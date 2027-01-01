@@ -204,10 +204,8 @@ test('a narrow advanced composer keeps the full line and an editable starter acr
   await expect(field).toHaveValue('Help me plan my day');
   await expect(page.getByRole('group', { name: 'Conversation starters' })).toHaveCount(0);
   await field.fill('My own version');
-  await pickFromMenu(page, 'Projects');
-  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Create project' })).toBeInViewport();
-  await page.getByRole('button', { name: 'Close projects' }).click();
+  await pickFromMenu(page, 'Memory');
+  await page.getByRole('button', { name: 'Close settings' }).click();
   await expect(field).toHaveValue('My own version');
   expect(state.runs).toHaveLength(0);
 });

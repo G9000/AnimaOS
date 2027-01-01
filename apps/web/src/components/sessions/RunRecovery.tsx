@@ -113,7 +113,6 @@ function Recovery({
               Check their effects before continuing.
             </p>
           )}
-          {view.projectContextNotice && <p>{view.projectContextNotice}</p>}
           {view.reviewRequired && (
             <label className="outcome-check">
               <input
@@ -121,8 +120,7 @@ function Recovery({
                 checked={reviewed}
                 onChange={(event) => setReviewed(event.target.checked)}
               />{' '}
-              I have reviewed the recorded actions, any unknown effects, and any
-              changes to the shared project context.
+              I have reviewed the recorded actions and any unknown effects.
             </label>
           )}
           {!canContinue && (

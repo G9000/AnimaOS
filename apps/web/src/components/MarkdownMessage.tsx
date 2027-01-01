@@ -40,10 +40,6 @@ import {
   chatExportTarget,
 } from './sessions/ChatExportDownload';
 import {
-  isKnowledgeCitationLink,
-  ProjectKnowledgeLink,
-} from './projects/ProjectKnowledgeLink';
-import {
   AttachmentPageLink,
   isAttachmentPageLink,
 } from './attachments/AttachmentPageLink';
@@ -420,8 +416,6 @@ const components: Components = {
   a: ({ children, href, className, node: _node, ...props }) =>
     isAttachmentPageLink(href) ? (
       <AttachmentPageLink href={href!}>{children}</AttachmentPageLink>
-    ) : isKnowledgeCitationLink(href) ? (
-      <ProjectKnowledgeLink href={href!}>{children}</ProjectKnowledgeLink>
     ) : workspaceArtifactPath(href) ? (
       <WorkspaceArtifactLink path={href!}>{children}</WorkspaceArtifactLink>
     ) : (

@@ -13,8 +13,6 @@ pub(crate) struct ImageWitness {
     pub(crate) prompt: String,
     pub(crate) source: Option<AttachmentRecord>,
     pub(crate) generation: u64,
-    pub(crate) project_id: Option<String>,
-    pub(crate) project_binding_revision: u64,
     pub(crate) workspace: PathBuf,
 }
 
@@ -101,8 +99,6 @@ mod tests {
             prompt: "A red kite".into(),
             source: None,
             generation: 0,
-            project_id: None,
-            project_binding_revision: 0,
             workspace: PathBuf::from("workspace"),
         }
     }

@@ -20,7 +20,6 @@ pub(crate) fn cached_multilingual(directory: &std::path::Path) -> MemoryEmbeddin
         .expect("offline cached multilingual E5 model");
     MemoryEmbeddingRuntime::from_provider(MemoryEmbeddingProvider::FastEmbed(
         FastEmbedMemoryEmbedder {
-            project_session: uuid::Uuid::new_v4().to_string(),
             model_name: DEFAULT_FASTEMBED_MODEL.into(),
             dimension: 384,
             prompt_style: FastEmbedPromptStyle::E5,

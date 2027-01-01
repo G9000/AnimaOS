@@ -488,29 +488,6 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET` | `/api/shared/conversations/{share_id}` |
 | `GET` | `/api/shared/conversations/{share_id}/messages` |
 
-| `GET` | `/api/projects` |
-| `POST` | `/api/projects` |
-| `GET` | `/api/projects/manage` |
-| `GET` | `/api/projects/{project_id}` |
-| `PATCH` | `/api/projects/{project_id}` |
-| `DELETE` | `/api/projects/{project_id}` |
-| `PUT` | `/api/projects/{project_id}/members` |
-| `POST` | `/api/projects/{project_id}/resources` |
-| `PATCH` | `/api/projects/{project_id}/resources/{resource_id}` |
-| `DELETE` | `/api/projects/{project_id}/resources/{resource_id}` |
-| `PUT` | `/api/projects/{project_id}/resource-order` |
-| `GET` | `/api/projects/{project_id}/resources/{resource_id}/preview` |
-| `GET` | `/api/projects/{project_id}/context` |
-| `POST` | `/api/projects/{project_id}/knowledge/sources` |
-| `GET` | `/api/projects/{project_id}/knowledge/connected-sources` |
-| `POST` | `/api/projects/{project_id}/knowledge/connected-sources` |
-| `GET` | `/api/projects/{project_id}/knowledge/status` |
-| `POST` | `/api/projects/{project_id}/knowledge/refresh` |
-| `GET` | `/api/projects/{project_id}/knowledge/search` |
-| `GET` | `/api/projects/{project_id}/knowledge/citations/{citation_id}` |
-| `GET` | `/api/projects/{project_id}/knowledge/citations/{citation_id}/page` |
-| `GET` | `/api/projects/{project_id}/chats` |
-| `PUT` | `/api/agents/{agent_id}/sessions/{session_id}/project` |
 | `GET` | `/api/agents/{agent_id}/runs/{run_id}/outcome` |
 | `POST` | `/api/agents/{agent_id}/runs/{run_id}/outcome/accept` |
 | `POST` | `/api/agents/{agent_id}/runs/{run_id}/outcome/close` |
@@ -524,8 +501,6 @@ the companion console sends to session `/runs` and consumes `/events`.
 <!-- openapi-route-inventory:end -->
 
 ### Current workspace report downloads
-
-See [project sources](../../docs/companion/project-sources.md) for selected connected sources and freshness checks.
 
 The owner can select a `.txt`, `.md` or `.csv` in **Files**, then click
 **Download current file**. `GET /api/workspace/file/download?path=...` uses the
@@ -760,9 +735,7 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 The [skill feedback routes](../../docs/companion/learning.md#usage-and-outcome-evidence) keep owner corrections separate from host checks of run output. Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory now contains 410 operations, including local Whisper dictation and Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions, selected connected project sources and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
-
-Project Sources also supports explicit read-only folder grants outside the workspace. The project knowledge endpoints add grants, report index coverage, refresh selected folders, search local document passages and open citations after rechecking access and current source bytes. Shared project chats retrieve relevant quoted passages within their existing context budget. The SQLite keyword index is a private, derived cache; folder grants remain in durable project records. Removal and membership changes revoke access, and stale citations refuse changed files. PDF text-layer extraction remains available. On Windows, refresh can recognize up to two PDF pages without retained text per pass, preserving OCR provenance or page-only references. Citation page previews recheck current access and source bytes. Spreadsheet recalculation is not included.
+The registered OpenAPI inventory now contains 387 operations, including local Whisper dictation and Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 ### Agents
 

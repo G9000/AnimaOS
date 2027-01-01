@@ -178,13 +178,8 @@ export class WorkspaceClient {
     });
   }
 
-  pickFolder(
-    options: { purpose?: 'project_knowledge' } = {},
-  ): Promise<WorkspacePickFolderResponse> {
-    const query = options.purpose
-      ? `?${new URLSearchParams({ purpose: options.purpose })}`
-      : '';
-    return this.client.requestJson(`/api/workspace/pick-folder${query}`, {
+  pickFolder(): Promise<WorkspacePickFolderResponse> {
+    return this.client.requestJson('/api/workspace/pick-folder', {
       method: 'POST',
     });
   }

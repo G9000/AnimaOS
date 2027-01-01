@@ -684,8 +684,6 @@ export async function installConsoleFixture(
         available: true,
         reason: 'available',
       });
-    if (get && (path === '/api/projects' || path === '/api/projects/manage'))
-      return json(route, { projects: [] });
     if (state.system && get && path === '/api/system')
       return json(route, state.system);
     if (state.system && method === 'PUT' && path === '/api/system/autostart') {

@@ -98,8 +98,6 @@ compare(
     'session',
     'home',
     'shared',
-    'project',
-    'projects',
   ],
   'route',
 );

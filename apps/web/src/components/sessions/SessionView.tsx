@@ -85,7 +85,6 @@ import {
   type ConversationControlProps,
 } from './ConversationControls';
 import { ChatExportScope } from './ChatExportDownload';
-import { ProjectKnowledgeChatScope } from '../projects/ProjectKnowledgeChatScope';
 import { WorkspaceArtifactLayout } from '../artifacts/WorkspaceArtifactPreview';
 import { ImageGallery } from '../images/ImageGallery';
 import {
@@ -178,8 +177,6 @@ export interface SessionViewProps {
   onRename: (title: string) => Promise<boolean>;
   onToggleArchived: () => void;
   onExport: () => void;
-  onMoveToProject?: () => void;
-  onOpenProject?: (projectId: string) => void;
   /** A check-in's automation, for its header (spec §15.2). */
   automation?: Automation | null;
   /** Opens the automation's editor on the Automations page. */
@@ -267,7 +264,6 @@ export function sessionFooter(
 
 function SessionHeader({
   session,
-  projectActions,
   revisions,
   onRename,
   onToggleArchived,
@@ -277,7 +273,6 @@ function SessionHeader({
   usage,
 }: {
   session: Session;
-  projectActions: ReactNode;
   revisions?: ReactNode;
   onRename: (title: string) => Promise<boolean>;
   onToggleArchived: () => void;
@@ -394,7 +389,6 @@ function SessionHeader({
           Edit automation
         </button>
       )}
-      {projectActions}
       {revisions}
     </ChatOptions>
   );
@@ -479,8 +473,6 @@ export function SessionView({
   onToggleArchived,
   onExport,
   automation = null,
-  onMoveToProject,
-  onOpenProject,
   onEditAutomation,
   notice = null,
   browserTask,
@@ -620,8 +612,6 @@ export function SessionView({
       session?.agentId ?? agent.id,
       sessionId,
       session?.clearGeneration,
-      session?.projectId,
-      session?.projectBindingRevision,
       composer.savedAttachmentCount,
       composer.attachments?.items.map(
         (item) => item.attachment?.id ?? item.savedAttachmentId ?? item.localId,
@@ -642,7 +632,6 @@ export function SessionView({
         !/^\s*\//.test(composer.draft),
       ),
     disabled: composer.disabled || composer.offline || composer.sending,
-    project: Boolean(session?.projectId),
     recovered: composer.outcome,
   });
   const waitingRunKey = JSON.stringify(
@@ -980,24 +969,6 @@ export function SessionView({
     ) : usageLine ? (
       <span className="session-usage-line">{usageLine}</span>
     ) : null;
-  const projectId = session?.projectId;
-  const projectActions =
-    session && (onMoveToProject || (projectId && onOpenProject)) ? (
-      <>
-        {projectId && onOpenProject && (
-          <button type="button" onClick={() => onOpenProject(projectId)}>
-            <PhosphorIcon name="folder" size={16} />
-            Open project
-          </button>
-        )}
-        {onMoveToProject && (
-          <button type="button" onClick={onMoveToProject}>
-            <PhosphorIcon name="folder" size={16} />
-            Move to project
-          </button>
-        )}
-      </>
-    ) : null;
   // Under a Settings page the box asks about that page, so nothing greets.
   const emptyChat =
     !composer.placeholder &&
@@ -1016,7 +987,6 @@ export function SessionView({
         <SessionHeader
           key={`${session.agentId}\u0000${session.id}`}
           session={session}
-          projectActions={projectActions}
           revisions={
             controls && (
               <ConversationRevisions
@@ -1038,11 +1008,8 @@ export function SessionView({
           onEditAutomation={onEditAutomation}
           usage={usageOption}
         />
-      ) : usageOption || projectActions ? (
-        <ChatOptions>
-          {usageOption}
-          {projectActions}
-        </ChatOptions>
+      ) : usageOption ? (
+        <ChatOptions>{usageOption}</ChatOptions>
       ) : null}
       {/* Notices start below the bar; the messages start behind it. */}
       <div className="chat-notices">
@@ -1312,33 +1279,25 @@ export function SessionView({
     <ChatExportScope.Provider value={exportScope}>
       <ComposerApprovalId.Provider value={boxApproval?.id ?? null}>
         <DecidedApprovals.Provider value={decided}>
-          <ProjectKnowledgeChatScope
-            agentId={session?.agentId ?? agent.id}
-            projectId={session?.projectId ?? null}
-            sessionId={sessionId ?? ''}
-            clearGeneration={session?.clearGeneration ?? 0}
-            bindingRevision={session?.projectBindingRevision ?? 0}
-          >
-            {session?.kind === 'chat' ? (
-              <WorkspaceArtifactLayout
-                agentId={session.agentId}
-                sessionId={session.id}
-                clearGeneration={session.clearGeneration ?? 0}
-                onUseSavedImage={
-                  session.capabilities.send &&
-                  !composer.disabled &&
-                  !composer.offline &&
-                  composer.attachments?.onUseSaved
-                    ? chooseSavedImage
-                    : undefined
-                }
-              >
-                {view}
-              </WorkspaceArtifactLayout>
-            ) : (
-              view
-            )}
-          </ProjectKnowledgeChatScope>
+          {session?.kind === 'chat' ? (
+            <WorkspaceArtifactLayout
+              agentId={session.agentId}
+              sessionId={session.id}
+              clearGeneration={session.clearGeneration ?? 0}
+              onUseSavedImage={
+                session.capabilities.send &&
+                !composer.disabled &&
+                !composer.offline &&
+                composer.attachments?.onUseSaved
+                  ? chooseSavedImage
+                  : undefined
+              }
+            >
+              {view}
+            </WorkspaceArtifactLayout>
+          ) : (
+            view
+          )}
         </DecidedApprovals.Provider>
       </ComposerApprovalId.Provider>
     </ChatExportScope.Provider>

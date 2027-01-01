@@ -13,7 +13,6 @@ import {
 import type { Session, SessionKind } from '@animaos/sdk';
 import { revealInvisible } from '../../lib/skills';
 import { PhosphorIcon } from '../PhosphorIcon';
-import { canMoveProjectChat } from '../projects/MoveChatDialog';
 
 import {
   SESSION_KIND_FILTER_LABELS,
@@ -50,7 +49,6 @@ export interface SessionSidebarProps {
   onExport: (session: Session) => Promise<void>;
   /** Resolves true once the session is deleted, false when it failed. */
   onDelete: (session: Session) => Promise<boolean>;
-  onMoveToProject?: (session: Session) => void;
 }
 
 type RowActions = Pick<
@@ -60,7 +58,6 @@ type RowActions = Pick<
   | 'onArchive'
   | 'onExport'
   | 'onDelete'
-  | 'onMoveToProject'
 >;
 
 function rowLabel(session: Session, participants: string | null): string {
@@ -277,19 +274,6 @@ function SessionRow({
             </div>
           ) : (
             <>
-              {actions.onMoveToProject && canMoveProjectChat(session) && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    menu.close();
-                    actions.onMoveToProject?.(session);
-                  }}
-                >
-                  <PhosphorIcon name="folder" size={16} />
-                  Move to project
-                </button>
-              )}
               {session.capabilities.rename && (
                 <button
                   type="button"

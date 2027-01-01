@@ -170,7 +170,7 @@ For the opt-in tests below, set `ANIMAOS_KOKORO_TEST_DIR` and
 whose names start with `install_` download files. The combined offline test
 exercises all four Ming voices and a saved reply on both models. Set
 `ANIMAOS_MING_SAMPLE_DIR` to an empty directory to keep its clips.
-The Kokoro and embeddings test also needs `ANIMAOS_PROJECT_SEARCH_OFFLINE_MODEL_DIR` pointing
+The Kokoro and embeddings test also needs `ANIMAOS_E5_TEST_DIR` pointing
 to a cached multilingual E5 snapshot. Set `ANIMAOS_KOKORO_SAMPLE_DIR` to
 another empty directory to keep its four Kokoro preview WAVs.
 

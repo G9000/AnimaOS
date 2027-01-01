@@ -57,7 +57,7 @@ Choose **Link existing work** to attach a standalone job or a workflow owned by 
 
 A chat can have one foreground goal. A later message cannot change a waiting goal through the goal tool. Use **Move to waiting** on the foreground goal first if needed, then **Resume goal** on the desired goal. These controls change goal status. Existing jobs and workflows have their own controls. Changing the goal revision invalidates checks tied to its prior revision.
 
-Owner reads are bound to the companion, conversation generation, current workspace and project grant. `GET /api/agents/{agent_id}/goal-activity` lists goals with linked work for the owner's Work views. The SDK exposes this through `sessions.goalActivity`, alongside `sessions.goals` and `sessions.updateGoal`. An attachment supplies the chat generation and goal revision plus `link` with the item's kind (`job` or `workflow`), ID and current revision. A stale selection or attempted reassignment is refused.
+Owner reads are bound to the companion, conversation generation and current workspace. `GET /api/agents/{agent_id}/goal-activity` lists goals with linked work for the owner's Work views. The SDK exposes this through `sessions.goalActivity`, alongside `sessions.goals` and `sessions.updateGoal`. An attachment supplies the chat generation and goal revision plus `link` with the item's kind (`job` or `workflow`), ID and current revision. A stale selection or attempted reassignment is refused.
 
 ## API and persistence
 
