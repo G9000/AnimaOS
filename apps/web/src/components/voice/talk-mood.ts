@@ -8,11 +8,14 @@ export function talkMood({
   approval,
   speaking,
   skip,
+  live,
 }: TalkStatus): CharacterMood {
   if (!active) return 'idle';
-  if (approval) return 'needs';
-  if (speaking) return 'speaking';
+  if (approval || live?.offer) return 'needs';
+  if (live?.ending) return 'done';
+  if (speaking && !live?.hearing) return 'speaking';
   if (muted) return 'asleep';
-  // `skip` without a voice means a reply is on its way.
-  return skip ? 'thinking' : 'listening';
+  // A reply on its way, or a voice model still starting.
+  if (live ? !live.ready && !live.selecting : skip) return 'thinking';
+  return 'listening';
 }

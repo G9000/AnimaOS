@@ -179,6 +179,7 @@ dependencies = [
  "hmac 0.13.0",
  "http-body-util",
  "iana-time-zone",
+ "jpeg-decoder",
  "keyring",
  "meval",
  "png",
@@ -202,6 +203,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-util",
+ "tokio-websockets",
  "tower",
  "tower-http 0.7.1",
  "tracing",
@@ -3154,6 +3156,12 @@ dependencies = [
  "quote",
  "syn 2.0.117",
 ]
+
+[[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
 
 [[package]]
 name = "js-sys"

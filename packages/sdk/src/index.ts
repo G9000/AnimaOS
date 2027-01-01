@@ -33,6 +33,11 @@ export type {
   SpeechCapabilities,
   SpeechGenerateInput,
   SpeechRequestOptions,
+  LiveModel,
+  LiveModels,
+  LiveOutcome,
+  LiveVoiceFrame,
+  LiveVoiceInput,
   TalkFrame,
   TalkVoice,
 } from './speech.js';

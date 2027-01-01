@@ -14,6 +14,8 @@ const voices = [
   { voiceURI: 'lumen', name: 'Lumen', lang: 'en-GB' },
 ] as SpeechSynthesisVoice[];
 
+const toggle = () => screen.getByRole('switch', { name: 'MiniCPM Live' });
+
 function stubSpeech() {
   const speak = vi.fn();
   const cancel = vi.fn();
@@ -51,6 +53,51 @@ describe('ProfileVoice', () => {
       downloadBytes: 0,
       downloadedBytes: 0,
     });
+  });
+
+  it('keeps MiniCPM Live off until the owner opts in and remembers the choice without opening a microphone', async () => {
+    const user = userEvent.setup();
+    const mic = vi.fn();
+    vi.stubGlobal('navigator', {
+      mediaDevices: { getUserMedia: mic, enumerateDevices: async () => [] },
+    });
+    const agent = createAgent({ allow: () => true });
+    const before = readVoiceSettings();
+    const view = renderClosed(<ProfileVoice agentName="Nova" />);
+    expect(toggle()).not.toBeChecked();
+    expect(screen.getByText(/full GPU acceleration/i)).toBeVisible();
+    await act(async () => {
+      const result = await agent.act({
+        steps: [{ ref: 'MiniCPM Live', action: 'setChecked', args: [true] }],
+      });
+      expect(result.ok).toBe(false);
+    });
+    expect(toggle()).not.toBeChecked();
+    toggle().focus();
+    await user.keyboard(' ');
+    expect(toggle()).toBeChecked();
+    expect(readVoiceSettings()).toEqual({ ...before, miniCpmLive: true });
+    view.unmount();
+    renderClosed(<ProfileVoice agentName="Nova" />);
+    expect(toggle()).toBeChecked();
+    await user.click(toggle());
+    expect(readVoiceSettings()).toEqual(before);
+    expect(mic).not.toHaveBeenCalled();
+  });
+
+  it('requires an explicit boolean opt-in for MiniCPM Live in saved voice settings', () => {
+    localStorage.removeItem('anima.voiceSettings');
+    expect(readVoiceSettings().miniCpmLive).toBe(false);
+    for (const raw of [
+      '{',
+      'null',
+      '{}',
+      '{"miniCpmLive":"true"}',
+      '{"miniCpmLive":1}',
+    ]) {
+      localStorage.setItem('anima.voiceSettings', raw);
+      expect(readVoiceSettings().miniCpmLive).toBe(false);
+    }
   });
 
   it('keeps input and playback separately reachable with advanced settings folded', async () => {

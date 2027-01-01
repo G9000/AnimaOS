@@ -1,5 +1,9 @@
 pub(crate) use crate::speech::{
     kokoro::KokoroVoice,
+    live::{
+        models::{valid_id as valid_live_model, LiveModel, LiveModels},
+        LiveInput, LiveOutcome, LiveStart,
+    },
     local::{LocalVoice, VoicePackState, VoicePackStatus},
     ming::MingVoice,
     talk::{BrowserVoice, TalkVoice},

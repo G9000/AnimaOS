@@ -30,6 +30,36 @@ export interface SpeechGenerateInput {
   text: string;
   consent: true;
 }
+/** A voice model the local engine host can load, one at a time. */
+export interface LiveModel {
+  id: string;
+  name: string;
+  detail: string;
+  /** Dedicated graphics memory it needs, in GiB. */
+  memoryGib: number;
+  /** Whether it can send tasks to chat and end the call by voice. */
+  tasks: boolean;
+  installed: boolean;
+}
+export interface LiveModels {
+  active: string | null;
+  models: LiveModel[];
+}
+export type LiveOutcome = 'completed' | 'declined' | 'busy' | 'failed';
+export type LiveVoiceInput =
+  | { type: 'audio'; index: number; pcm: Uint8Array; jpeg?: string }
+  | { type: 'resolve'; key: string; outcome: LiveOutcome };
+export type LiveVoiceFrame =
+  | { type: 'ready' }
+  | { type: 'caption'; text: string }
+  | { type: 'audio'; unit: number; pcm: Uint8Array }
+  | { type: 'boundary'; unit: number }
+  | { type: 'listening'; unit: number }
+  | { type: 'offer'; key: string; text: string }
+  | { type: 'endCall'; key: string; unit: number }
+  | { type: 'stopSharing'; key: string; unit: number }
+  | { type: 'error'; reason: string };
+
 export type TalkVoice = KokoroVoice | MingVoice | 'browser';
 export type TalkFrame =
   | { type: 'start'; text: string; sampleRate: 44100 | 24000 | null }
@@ -166,6 +196,125 @@ export class SpeechClient {
     )
       throw new Error('Invalid speech response');
     return value as unknown as SpeechCapabilities;
+  }
+
+  /** Lists nothing when the voice engine runs without a host to swap models. */
+  async liveModels(options: SpeechRequestOptions = {}): Promise<LiveModels> {
+    const invalid = 'Invalid Live models';
+    const value = await readVoiceJson(
+      this.client,
+      '/api/voice/live/models',
+      { signal: options.signal, redirect: 'error', cache: 'no-store' },
+      invalid,
+      32 * 1024,
+    );
+    if (
+      !closedRecord(value, ['active', 'models']) ||
+      !Array.isArray(value.models) ||
+      !value.models.every(isLiveModel) ||
+      (value.active !== null &&
+        !value.models.some((model) => model.id === value.active))
+    )
+      throw new Error(invalid);
+    return value as unknown as LiveModels;
+  }
+
+  async *openLive(
+    agentId: string,
+    sessionId: string,
+    input: {
+      operationId: string;
+      consent: true;
+      screen?: boolean;
+      /** From `liveModels`. Keeps the loaded model when absent. */
+      model?: string;
+    },
+    options: SpeechRequestOptions = {},
+  ): AsyncGenerator<LiveVoiceFrame> {
+    assertOperationId(input.operationId);
+    const { screen, model } = input;
+    if (
+      input.consent !== true ||
+      ('screen' in input && typeof screen !== 'boolean') ||
+      ('model' in input && !isLiveModelId(model)) ||
+      !Object.keys(input).every((key) =>
+        ['operationId', 'consent', 'screen', 'model'].includes(key),
+      )
+    )
+      throw new Error('Live requires consent');
+    const events = this.client.subscribe(
+      speechPath(agentId, sessionId, 'live') + '/' + input.operationId,
+      {
+        ...jsonPost(
+          { consent: true, ...(screen && { screen }), ...(model && { model }) },
+          options.signal,
+        ),
+        redirect: 'error',
+        cache: 'no-store',
+      },
+      { maxEventChars: 260 * 1024 },
+    );
+    let ready = false;
+    for await (const { event, data } of events) {
+      if (event !== 'message') throw new Error('Invalid Live stream');
+      const frame = liveFrame(data);
+      if (frame.type === 'error') {
+        yield frame;
+        return;
+      }
+      if (ready === (frame.type === 'ready'))
+        throw new Error('Invalid Live sequence');
+      ready = true;
+      yield frame;
+    }
+    if (!options.signal?.aborted) throw new Error('Interrupted Live stream');
+  }
+
+  async liveInput(
+    agentId: string,
+    sessionId: string,
+    operationId: string,
+    input: LiveVoiceInput,
+    options: SpeechRequestOptions = {},
+  ): Promise<void> {
+    assertOperationId(operationId);
+    let body: object;
+    if (
+      input.type === 'audio' &&
+      ('jpeg' in input
+        ? isScreenFrame(input.jpeg) &&
+          closedRecord(input, ['type', 'index', 'pcm', 'jpeg'])
+        : closedRecord(input, ['type', 'index', 'pcm'])) &&
+      isUnit(input.index) &&
+      input.pcm instanceof Uint8Array &&
+      input.pcm.length === 32_000
+    ) {
+      body = {
+        type: 'audio',
+        index: input.index,
+        pcm: btoa(String.fromCharCode(...input.pcm)),
+        ...(input.jpeg && { jpeg: input.jpeg }),
+      };
+    } else if (
+      input.type === 'resolve' &&
+      closedRecord(input, ['type', 'key', 'outcome']) &&
+      ['completed', 'declined', 'busy', 'failed'].includes(input.outcome)
+    ) {
+      assertOperationId(input.key);
+      body = { type: 'resolve', key: input.key, outcome: input.outcome };
+    } else {
+      throw new Error('Invalid Live input');
+    }
+    await this.client.requestNoBody(
+      speechPath(agentId, sessionId, 'live') + '/' + operationId,
+      {
+        ...jsonPost(body, options.signal),
+        method: 'PUT',
+        redirect: 'error',
+        cache: 'no-store',
+      },
+      204,
+    );
   }
 
   async warmMing(
@@ -427,10 +576,127 @@ export class SpeechClient {
   }
 }
 
+function isScreenFrame(value: unknown): value is string {
+  if (
+    typeof value !== 'string' ||
+    value.length > 349_528 ||
+    !value.startsWith('/9j/')
+  )
+    return false;
+  try {
+    const raw = atob(value);
+    return (
+      raw.length <= 256 * 1024 &&
+      raw.endsWith('\xff\xd9') &&
+      btoa(raw) === value
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isUnit(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 0xffffffff
+  );
+}
+
+function isLiveModelId(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-z\d.-]{1,64}$/.test(id);
+}
+
+function isLiveModel(value: unknown): value is LiveModel {
+  return (
+    closedRecord(value, [
+      'id',
+      'name',
+      'detail',
+      'memoryGib',
+      'tasks',
+      'installed',
+    ]) &&
+    isLiveModelId(value.id) &&
+    typeof value.name === 'string' &&
+    typeof value.detail === 'string' &&
+    Number.isSafeInteger(value.memoryGib) &&
+    typeof value.tasks === 'boolean' &&
+    typeof value.installed === 'boolean'
+  );
+}
+
+function liveFrame(data: unknown): LiveVoiceFrame {
+  if (closedRecord(data, ['type']) && data.type === 'ready')
+    return { type: 'ready' };
+  if (
+    closedRecord(data, ['type', 'reason']) &&
+    data.type === 'error' &&
+    typeof data.reason === 'string' &&
+    /^[a-z]{1,32}$/.test(data.reason)
+  )
+    return { type: 'error', reason: data.reason };
+  if (
+    closedRecord(data, ['type', 'unit']) &&
+    (data.type === 'boundary' || data.type === 'listening') &&
+    isUnit(data.unit)
+  )
+    return { type: data.type, unit: data.unit };
+  if (
+    closedRecord(data, ['type', 'text']) &&
+    data.type === 'caption' &&
+    typeof data.text === 'string' &&
+    data.text.length &&
+    data.text.length <= 4096
+  )
+    return { type: 'caption', text: data.text };
+  if (
+    closedRecord(data, ['type', 'key', 'unit']) &&
+    (data.type === 'endCall' || data.type === 'stopSharing') &&
+    typeof data.key === 'string' &&
+    isUnit(data.unit)
+  ) {
+    assertOperationId(data.key);
+    return { type: data.type, key: data.key, unit: data.unit };
+  }
+  if (
+    closedRecord(data, ['type', 'key', 'text']) &&
+    data.type === 'offer' &&
+    typeof data.key === 'string' &&
+    typeof data.text === 'string' &&
+    data.text.trim() &&
+    data.text.length <= 4096
+  ) {
+    assertOperationId(data.key);
+    return { type: 'offer', key: data.key, text: data.text };
+  }
+  if (
+    closedRecord(data, ['type', 'unit', 'pcm']) &&
+    data.type === 'audio' &&
+    isUnit(data.unit) &&
+    typeof data.pcm === 'string'
+  ) {
+    const bytes = atob(data.pcm);
+    if (
+      bytes.length &&
+      bytes.length <= 192_000 &&
+      !(bytes.length % 2) &&
+      btoa(bytes) === data.pcm
+    )
+      return {
+        type: 'audio',
+        unit: data.unit,
+        pcm: Uint8Array.from(bytes, (ch) => ch.charCodeAt(0)),
+      };
+  }
+  throw new Error('Invalid Live frame');
+}
+
 function speechPath(
   agentId: string,
   sessionId: string,
-  route: 'speech' | 'talk' | 'talk/warm' | LocalEngine = 'speech',
+  route: 'speech' | 'talk' | 'talk/warm' | 'live' | LocalEngine = 'speech',
 ): string {
   return `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/voice/${route}`;
 }

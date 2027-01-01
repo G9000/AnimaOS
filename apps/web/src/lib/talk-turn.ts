@@ -7,10 +7,24 @@ export interface TalkReceipt {
   runId: string | null;
 }
 
+export const maxLiveTasks = 3;
+
+export function recordTalkReceipt(
+  receipts: readonly TalkReceipt[],
+  receipt: TalkReceipt,
+): TalkReceipt[] {
+  return [
+    receipt,
+    ...receipts.filter((item) => item.key !== receipt.key),
+  ].slice(0, maxLiveTasks);
+}
+
 export interface TalkChat {
-  receipt: TalkReceipt | null;
+  receipts: readonly TalkReceipt[];
   epoch: number;
-  send(key: string, text: string): boolean;
+  model?: string;
+  provider?: string;
+  send(key: string, text: string, mode?: 'live'): boolean;
 }
 
 export interface TalkHistory {
@@ -18,7 +32,14 @@ export interface TalkHistory {
   sessionId: string;
   runs: readonly LiveRun[];
   messages: readonly ChatMessage[];
-  receipt: TalkReceipt | null;
+  receipts: readonly TalkReceipt[];
+}
+
+export function needsTalkApproval(history: TalkHistory) {
+  return history.runs.some(
+    ({ run, approvals }) =>
+      run.status === 'awaiting_approval' || approvals.length > 0,
+  );
 }
 
 export interface SpokenTurn {
@@ -29,10 +50,10 @@ export interface SpokenTurn {
 /** A replayed correction may no longer carry a pending steer marker.
  * Require its message in history unless it has its own run. */
 export function savedTalkReply(
-  { agentId, sessionId, runs, messages, receipt }: TalkHistory,
+  { agentId, sessionId, runs, messages, receipts }: TalkHistory,
   turn: SpokenTurn,
 ): ChatMessage | 'failed' | 'waiting' {
-  const accepted = receipt?.key === turn.key ? receipt : null;
+  const accepted = receipts.find(({ key }) => key === turn.key);
   if (accepted?.runId === null) return 'failed';
   const direct = runs.find(({ run }) => run.idempotencyKey === turn.key);
   const target = direct ?? runs.find(({ run }) => run.id === accepted?.runId);

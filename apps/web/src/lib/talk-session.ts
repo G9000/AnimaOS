@@ -1,9 +1,12 @@
+import type { LiveModel } from '@animaos/sdk';
 import { daemon } from './daemon-api';
 import { applyDictationDictionary, cleanDictation } from './dictation-cleanup';
+import type { LiveView } from './live-screen';
 import { LOCAL_RESPONSE_TIMEOUT_MS, localVoiceFailure } from './local-voice';
 import { createTalkAudio, type TalkAudio } from './talk-audio';
 import { MING_RESPONSE_TIMEOUT_MS, TalkOutput } from './talk-output';
 import {
+  needsTalkApproval,
   savedTalkReply,
   talkIntent,
   unfinishedThought,
@@ -24,6 +27,22 @@ export interface TalkStatus {
   skip: boolean;
   label: string;
   error?: string;
+  live?: {
+    caption: string;
+    selecting?: boolean;
+    ready?: boolean;
+    hearing?: boolean;
+    connectedAt?: number;
+    ending?: boolean;
+    view?: Pick<LiveView, 'kind' | 'surface' | 'video' | 'deviceId'>;
+    retryAutomatic?: boolean;
+    model?: LiveModel;
+    offer?: SpokenTurn;
+    seconds?: number;
+    additional?: number;
+    progress?: 'sending' | 'queued' | 'working' | 'finishing';
+    notice?: string;
+  };
 }
 
 export const idleTalk: TalkStatus = {
@@ -109,10 +128,7 @@ export class TalkSession {
     );
   }
   private needsApproval() {
-    return this.history.runs.some(
-      ({ run, approvals }) =>
-        run.status === 'awaiting_approval' || approvals.length > 0,
-    );
+    return needsTalkApproval(this.history);
   }
 
   private touch() {

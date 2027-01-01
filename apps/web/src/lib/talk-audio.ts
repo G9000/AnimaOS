@@ -11,10 +11,22 @@ export interface TalkAudioOptions {
   deviceId?: string;
   onSpeechStart: (interruption: boolean) => void;
   onTurn: (file: File, interruption: boolean) => void;
+  stream?: never;
   onFalseStart: () => void;
   onError: (message: string) => void;
   onLevel?: (level: number) => void;
   onPlaying?: (playing: boolean) => void;
+}
+
+export interface LiveAudioOptions extends Omit<
+  TalkAudioOptions,
+  'onTurn' | 'stream'
+> {
+  onTurn?: never;
+  stream: {
+    frame: (pcm: Uint8Array) => void;
+    quiet: () => void;
+  };
 }
 
 export interface TalkAudio {
@@ -52,7 +64,9 @@ function recording(samples: Int16Array) {
   return new File([buffer], 'recording.wav', { type: 'audio/wav' });
 }
 
-export function createTalkAudio(options: TalkAudioOptions): TalkAudio {
+export function createTalkAudio(
+  options: TalkAudioOptions | LiveAudioOptions,
+): TalkAudio {
   const lifetime = new AbortController();
   let player: ReturnType<typeof createTalkPlayback> | undefined;
   let track: MediaStreamTrack | undefined;
@@ -117,6 +131,7 @@ export function createTalkAudio(options: TalkAudioOptions): TalkAudio {
         type: 'listen',
         enabled: !muted,
         epoch: ++epoch,
+        ...(options.stream && { stream: true }),
       });
       if (tentative !== undefined) falseStart();
     } catch {
@@ -139,6 +154,26 @@ export function createTalkAudio(options: TalkAudioOptions): TalkAudio {
       return fail(captureErrorMessages.invalid_audio);
     const data = value as Record<string, unknown>;
     if (data.epoch !== epoch) return;
+    if (
+      options.stream &&
+      data.type === 'frame' &&
+      data.samples instanceof Int16Array &&
+      data.samples.length === 16_000
+    ) {
+      options.stream.frame(
+        new Uint8Array(
+          data.samples.buffer,
+          data.samples.byteOffset,
+          data.samples.byteLength,
+        ),
+      );
+      return;
+    }
+    if (options.stream && data.type === 'quiet' && tentative !== undefined) {
+      tentative = undefined;
+      options.stream.quiet();
+      return;
+    }
     if (data.type === 'level') {
       if (typeof data.rms === 'number' && data.rms >= 0 && data.rms <= 1)
         options.onLevel?.(data.rms);
@@ -150,11 +185,12 @@ export function createTalkAudio(options: TalkAudioOptions): TalkAudio {
       typeof data.interrupted === 'boolean'
     ) {
       tentative = data.interrupted || playing || speaking;
-      player?.pause();
+      if (!options.stream) player?.pause();
       if (!stopped && tentative !== undefined) options.onSpeechStart(tentative);
     } else if (data.type === 'false-start' && tentative !== undefined) {
       falseStart();
     } else if (
+      options.onTurn &&
       data.type === 'turn' &&
       tentative !== undefined &&
       data.samples instanceof Int16Array &&
@@ -219,12 +255,16 @@ export function createTalkAudio(options: TalkAudioOptions): TalkAudio {
           MIC_START_TIMEOUT_MS,
         );
         try {
-          player = createTalkPlayback((active) => {
-            if (stopped) return;
-            playing = active;
-            updateOutput();
-            if (!stopped) options.onPlaying?.(active);
-          }, fail);
+          player = createTalkPlayback(
+            (active) => {
+              if (stopped) return;
+              playing = active;
+              updateOutput();
+              if (!stopped) options.onPlaying?.(active);
+            },
+            fail,
+            !!options.stream,
+          );
           void player.start().then(
             () => {
               outputReady = true;

@@ -81,6 +81,155 @@ Your chat model receives the transcript. A browser voice may send the spoken
 opening to its speech service. A local voice failure ends Talk without
 switching providers. Use dictation for anything you want to review first.
 
+## Keep talking while a task runs
+
+**Live** uses [MiniCPM-o 5.5](https://huggingface.co/openbmb/MiniCPM-o-5_5)
+for local conversation. Choose the model you want for harder work in the chat's
+model picker first. For example, ask Anima to investigate a failing build,
+then ask a quick question while the investigation runs.
+
+1. On the computer running the daemon, start a trusted
+   [llama.cpp-omni server](https://github.com/OpenBMB/llama.cpp-omni)
+   with the [full MiniCPM-o 5.5 model directory](https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf).
+   The server must support full-duplex audio and function calls on
+   `ws://127.0.0.1:19355/backend`. Keep the server on loopback. For example,
+
+   ```sh
+   llama-omni-server -m /path/to/MiniCPM-o-5_5-Q4_K_M.gguf --host 127.0.0.1 --port 19355 -c 16384 -ngl 99
+   ```
+
+   The Windows trial defaults to full GPU offload (`-ngl 99`). Run
+   `Start.cmd --no-open` in its folder to start the engine. It unloads after
+   15 idle minutes. Restart it the same way. End any active call before
+   changing the GPU configuration.
+
+   Allow room for both models. On a Windows RTX 5090, the Q4_K_M voice model
+   peaked at 25.6 GiB of dedicated GPU memory with full offload. With
+   `-ngl 28`, a voice handoff test peaked at 19.2 GiB and used more
+   system memory. Leave room for other apps and choose a chat model that
+   fits alongside it or runs on a different machine.
+   A launcher can offer [several voice models](#choose-a-voice-model).
+
+2. Turn on **Settings → Voice → MiniCPM Live**. It starts off in each
+   browser. Enabling it only adds the controls. Open an existing Web Chat
+   with the microphone enabled, choose **Live** in the composer, then
+   **Start Live** and allow microphone access. Wait for **Listening**.
+   MiniCPM handles both listening and speaking. Your dictation and playback
+   choices stay unchanged.
+   Live opens a dark call view with your agent, captions and call controls.
+   The ring around the agent shows who has the floor. Your voice enters at
+   the bottom in white, and Anima's reply circles the ring in its own
+   colour. The mic control also swells as it hears you. A camera or shared
+   window fills the whole call, with the captions and controls on top. The
+   camera picture is trimmed to fit your window. Anima still sees all of it.
+   Rest the pointer on a round control to see its name. Over a picture the
+   controls fade after three seconds. Move the pointer to bring them back.
+   Choose **Show chat** to use chat during the call and **Expand Live** to
+   return. When an approval is needed, the call moves out of the way.
+3. Ask for anything your agent can do. MiniCPM tells the time and handles small
+   talk itself. For the weather, your files, email, calendar or other actions,
+   it proposes a text request to your chat agent. That agent uses its own tools,
+   connected accounts and permissions. By default, Live shows
+   the wording and destination, then sends it after four seconds. Speak again
+   during the countdown or choose **Cancel task** to withdraw it.
+   For manual review, clear **Send tasks automatically after 4 seconds**
+   before starting Live. This browser remembers your choice. In review mode,
+   choose **Send now** or **Cancel task**. Unanswered proposals expire after
+   30 seconds.
+4. Keep talking. Up to three distinct voice tasks can be pending at a time.
+   Each joins the chat's normal queue, uses its permissions and may incur
+   provider charges. Live skips identical requests while the first one is
+   pending. The mic pauses when chat needs approval. When a task finishes,
+   MiniCPM uses the opening of its saved reply to tell you the result.
+   Check chat for exact wording, links and code.
+5. Say goodbye or ask to end the call in the language you're speaking.
+   MiniCPM listens for your intent. When it recognizes a sign-off, it says
+   goodbye and closes Live after playback. Speak again or choose **Stay on
+   call** while it replies to keep talking. Recognition varies with language,
+   background noise and phrasing.
+6. Choose **Skip reply** to silence speech, **Mute** for privacy, or **End
+   Talk** to disconnect immediately. **Esc**, switching models, leaving the chat or
+   losing the connection ends Live. Live also ends after three minutes of
+   inactivity or 30 minutes per model session. An accepted task continues in
+   chat. Use **Stop** in chat to stop it.
+7. Live keeps going when you switch browser tabs or minimize the window, so
+   the mic and any camera stay on. The tab title shows the call, its length and when a task
+   or approval needs you. Tasks proposed while you are away are never sent
+   automatically. Return to the tab to choose **Send now** or **Cancel task**.
+   Choose **Mute** first if you do not want to be heard.
+
+If you see **Catching up…**, pause for a moment. Live can recover from a
+brief GPU backlog. Under sustained load it releases the mic and any shared
+view. Free some GPU memory before trying again. Check chat for submitted
+tasks before repeating a request.
+
+### Choose a voice model
+
+If the voice server comes with a launcher that offers more than one model, Live
+shows a picker under **Talk with Anima**. Choose a model before you start. This
+browser remembers it. The first call with a different model takes 15 to 35
+seconds to load. If a model is missing or doesn't fit, Live tells you and never
+switches to another one. End the call before changing models.
+
+The Windows trial includes these models. Memory was measured on an RTX 5090 and
+excludes other apps.
+
+| Model                 | Graphics memory | Sees | Sends tasks | Good for                                   |
+| --------------------- | --------------- | ---- | ----------- | ------------------------------------------ |
+| MiniCPM-o 5.5         | 26 GiB          | Yes  | Yes         | The most exact answers                     |
+| MiniCPM-o 5.5 Compact | 21 GiB          | Yes  | Yes         | Room for other apps with quick replies     |
+| MiniCPM-o 5.5 Shared  | 20 GiB          | Yes  | Yes         | The full model on a busy card, more slowly |
+| MiniCPM-o 4.5         | 17 GiB          | Yes  | No          | Simple conversation                        |
+| MiniCPM-o 4.5 Light   | 14 GiB          | Yes  | No          | Smaller graphics cards                     |
+
+The 4.5 models speak English and Chinese. They know the time the call started. They can't send tasks to chat, stop
+sharing when asked or hang up when you say goodbye. Choose **End Talk** when you
+finish.
+
+Microphone audio goes to the computer hosting AnimaOS in one-second blocks,
+including pauses. Live does not send casual conversation to the chat model
+or add it to chat history. A proposed task can include details you said
+earlier. Review it before sending anything sensitive. The engine can use
+temporary audio files on its own machine. Only run an engine you trust.
+MiniCPM can misunderstand speech or paraphrase a result incorrectly.
+Turn off automatic sending before discussing sensitive or consequential work.
+
+### Let Anima see through a camera or your screen
+
+In **Live**, select **Share screen** to start with a view or add one during a
+call. Pick a window, tab or display in the browser prompt. A single window
+keeps other apps out of view. Use a supported desktop browser on localhost
+or HTTPS. The browser asks each time. Anima requests microphone audio
+separately and leaves camera and system audio off.
+
+Choose **Camera** instead to let Anima see through a webcam, a phone camera
+or a virtual camera such as OBS. Hold something up and ask about it. The
+browser asks for camera access the first time. Phones start with the camera
+facing away from you. **Switch camera** appears when more than one is
+connected, and this browser remembers your choice. The camera is off until
+you turn it on, and only you can turn it on. Choose **Stop camera** or ask
+Anima to stop looking to turn it off and keep talking. The picture is not
+mirrored, because Anima sees what the camera sees. One frame per second
+misses fast movement, and small text needs to be close.
+
+Anima sees one view at a time. Moving between camera and screen keeps the
+conversation. Like the mic, the camera stays on when you switch browser tabs.
+
+The preview shows what you selected. The browser sends one JPEG per second
+(up to 896 × 672) with your audio to the computer running AnimaOS. Ask a
+question about a visible detail. Sharing continues while you look at the
+chosen tab. **Pause both** suspends audio and images. Choose **Stop sharing**
+or ask Anima to stop sharing the screen. Check the preview has closed. Voice
+continues, including when you stop sharing from another tab.
+**End Talk** releases both devices.
+
+Going from voice only to a camera or screen, or back, starts a fresh MiniCPM
+conversation.
+Sent tasks stay in chat. While sharing, each proposed task waits for review
+even when automatic sending is enabled for voice. The chat model receives
+only the task text you approve. Check it for private details. Screen images
+are not attached to the chat.
+
 ## Dictate into a chat draft
 
 Place the cursor in your message or select words to replace. Click the mic to
