@@ -1,6 +1,3 @@
-//! `anima doctor`: a small place to check on Anima from a terminal.
-//! Follows `design/phosphor/terminal.html`.
-
 mod app;
 mod canvas;
 mod data;
@@ -49,7 +46,7 @@ pub fn doctor(plain: bool, still: bool) -> io::Result<ExitCode> {
 }
 
 fn open_screen() -> io::Result<DefaultTerminal> {
-    // ratatui's own hook gives the screen back on a panic; the mouse is ours.
+    // Why: ratatui's own panic hook gives the screen back, but not the mouse.
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
         let _ = execute!(io::stdout(), DisableMouseCapture);
@@ -74,7 +71,6 @@ fn work(server: &Arc<Server>, tell: &Sender<News>, asks: impl IntoIterator<Item 
         let (server, tell) = (Arc::clone(server), tell.clone());
         thread::spawn(move || {
             server.answer(ask, &|news| {
-                // The screen may be closed by now.
                 let _ = tell.send(news);
             });
         });
@@ -100,7 +96,7 @@ fn run(terminal: &mut DefaultTerminal, server: Arc<Server>, still: bool) -> io::
         let until = Instant::now() + FRAME;
         while !app.done && event::poll(until.saturating_duration_since(Instant::now()))? {
             let asked = match event::read()? {
-                // Windows also tells when a key is let go.
+                // Why: Windows also tells when a key is let go.
                 Event::Key(key) if key.kind != KeyEventKind::Release => {
                     app.press(key.code, key.modifiers)
                 }
@@ -111,7 +107,6 @@ fn run(terminal: &mut DefaultTerminal, server: Arc<Server>, still: bool) -> io::
                 _ => continue,
             };
             work(&server, &tell, asked);
-            // Show what it did at once.
             break;
         }
     }

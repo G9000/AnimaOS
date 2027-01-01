@@ -1,6 +1,3 @@
-//! What the server says about itself, and what that means for the owner.
-//! Every field is optional in the answers, so an older server still reads.
-
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -216,7 +213,6 @@ pub const CONNECTIONS: [(&str, &str); 8] = [
     ("connectors/gdrive", "Google Drive"),
     ("connectors/gcalendar", "Calendar"),
     ("connectors/microsoft-files", "Microsoft files"),
-    // Each of these has a name of its own.
     ("mcp-connections", ""),
 ];
 
@@ -1021,7 +1017,6 @@ fn models(seen: &Seen) -> Vec<Item> {
             ..Item::new(mark, short_model(model), detail)
         });
     }
-    // Providers no agent uses: those that could be chosen, then the rest.
     let unused = |configured: bool| {
         let used = |one: &Provider| {
             seen.agents

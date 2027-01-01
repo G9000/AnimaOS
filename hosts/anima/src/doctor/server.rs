@@ -1,6 +1,3 @@
-//! Does what the screen asks for: reads the running server as its owner, and
-//! the supervisor when there is none.
-
 use std::collections::BTreeMap;
 use std::io;
 use std::time::Duration;
@@ -185,7 +182,6 @@ impl Server {
             agents: self.agents()?,
             ..Seen::default()
         };
-        // The rest is worth having, and not worth hiding the page for.
         if let Ok(report) = self.get::<Value>("/api/doctor") {
             read_checks(&mut seen, &report);
         }
@@ -283,7 +279,7 @@ impl Server {
         const HOUR: u64 = 3_600_000;
         let from = clock.midnight(period.days() - 1);
         let bars = if period == Period::Today {
-            // The server groups by day at the finest, so each hour is asked for.
+            // Why: the server groups by day at the finest, so each hour is asked for.
             (0..24)
                 .map(|hour| {
                     if hour > u64::from(clock.hour()) {
@@ -518,7 +514,6 @@ mod tests {
         Home {
             server: Server::new(
                 paths,
-                // The environment says where the server really is.
                 config(1),
                 &env.iter()
                     .map(|(name, value)| (name.to_string(), value.to_string()))
@@ -535,7 +530,6 @@ mod tests {
     fn config(port: u16) -> Config {
         Config {
             port,
-            // Nothing listens here.
             control_port: 1,
             ..Config::default()
         }
@@ -612,7 +606,6 @@ mod tests {
             told(server, Ask::Test(vec![model])),
             News::Tested(_, Tested::Answered(400))
         ));
-        // The tools could not be read.
         assert!(matches!(told(server, Ask::Stock), News::Stock(None)));
         let automation = Pausable {
             agent: "a1".into(),

@@ -1,6 +1,3 @@
-//! Draws each page. `design/phosphor/terminal.html` shows what they should
-//! look like.
-
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
@@ -32,7 +29,6 @@ pub fn draw(app: &App, canvas: &mut Canvas) -> Hits {
     let (columns, rows) = (canvas.columns(), canvas.rows());
     let mut screen = Screen {
         small: (columns, rows) != FULL,
-        // Short enough to stay exact in the noise; the jump is once an hour.
         time: if app.still {
             6.0
         } else {
@@ -167,7 +163,6 @@ impl Screen<'_> {
     fn stream(&mut self, area: Rect) {
         let words = Rect::new(area.x + 1, area.y + 1, area.width - 5, area.height - 2);
         let to = area.right() - 4;
-        // A little air after the words.
         let from = (self.canvas.end(words) + 2).max(to.saturating_sub(16));
         if to > from {
             let dots = Rect::new(from, area.y + 1, to - from, area.height - 2);
@@ -377,7 +372,6 @@ impl Screen<'_> {
                 let limit = month.limit.filter(|limit| *limit > 0)?;
                 let share = month.spent as f64 / limit as f64;
                 let cells = (share * f64::from(bar)).round() as u16;
-                // Something spent shows as something.
                 Some(cells.clamp(u16::from(month.spent > 0), bar))
             })
             .unwrap_or(0);
@@ -437,7 +431,6 @@ impl Screen<'_> {
         let dots = f32::from(tall * 4);
         for (i, value) in usage.bars.iter().enumerate() {
             let high = (*value as f64 / peak as f64) as f32 * dots;
-            // With no cell between the bars, the last dots of each are it.
             let edge = f32::from((room - gap) * 2 - if gap == 0 { 2 } else { 0 });
             let area = Rect::new(3 + row(i) * room, top, room - gap, tall);
             let newest = i == usage.newest;
@@ -544,8 +537,6 @@ impl Screen<'_> {
         self.canvas.put(x, area.y + 2, "■", Ink::Pink);
         self.canvas
             .put(x + 2, area.y + 2, &shelf.name.to_uppercase(), Ink::Rose);
-        // Rows from the title to the hint. A long list loses its air first,
-        // then its end.
         let room = usize::from(area.height - 7);
         let step = if shelf.items.len() * 2 <= room + 1 {
             2
@@ -617,7 +608,6 @@ impl Screen<'_> {
         let app = self.app;
         let y = if self.small { 6 } else { 7 };
         self.canvas.put(3, y, "Now", Ink::Ink.bold());
-        // Room for four; the last line may stand for the rest.
         const AGENTS: usize = 4;
         let mut work = app.work.clone().unwrap_or_default();
         work.sort_by_key(|one| std::cmp::Reverse(one.mark));
@@ -910,7 +900,6 @@ mod tests {
         assert_eq!(app.click(Position::new(10, 19), &hits), Some(Ask::Open));
         app.click(Position::new(16, 3), &hits);
         assert_eq!(app.page, Page::Usage);
-        // Nothing is there.
         let (_, hits) = shown(&app, FULL);
         assert_eq!(app.click(Position::new(99, 29), &hits), None);
     }
@@ -944,7 +933,6 @@ mod tests {
         );
         let (text, _) = shown(&app, FULL);
         assert!(text.contains("64% of what I read was reused"));
-        // The bars grow toward today.
         let dots = |y| text.lines().nth(y).unwrap().matches(' ').count();
         assert!(dots(11) > dots(17), "{text}");
         key(&mut app, KeyCode::Char('t'));

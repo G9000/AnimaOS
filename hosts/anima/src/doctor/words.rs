@@ -1,5 +1,3 @@
-//! Times, money and counts in the words the owner reads.
-
 use chrono::{DateTime, Datelike, Days, FixedOffset, NaiveDate, TimeZone, Timelike};
 
 /// The time now, at the owner's own offset from UTC.

@@ -1,6 +1,3 @@
-//! What the screen shows and what each key does. It asks for work and is told
-//! the outcome; it never waits, so the screen keeps moving.
-
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::{Position, Rect};
 
@@ -303,7 +300,6 @@ impl App {
                 self.point_at_problem();
             }
             News::Usage(found) => {
-                // The owner may have moved on to another period.
                 if found
                     .as_ref()
                     .is_some_and(|usage| usage.period != self.period)
@@ -345,7 +341,6 @@ impl App {
                 }
             }
             News::Started(outcome) => {
-                // A start that worked is over once a look has seen it.
                 self.due.look = self.time;
                 if let Err(error) = outcome {
                     self.starting = None;
@@ -358,12 +353,10 @@ impl App {
 
     fn looked(&mut self, look: Look) {
         self.due.look = self.time + LOOK_EVERY;
-        // While Anima starts, only its first answer counts.
         if self.starting.is_some() && !matches!(look, Look::Seen(_)) {
             self.due.look = self.time + 1.0;
             return;
         }
-        // One slow answer is no reason to take the page away.
         if matches!(look, Look::Silent) && self.seen().is_some() {
             self.misses += 1;
             if self.misses < PATIENCE {
@@ -409,7 +402,7 @@ impl App {
             self.due.log = self.time;
             return;
         }
-        // The server started again, and counts from the beginning.
+        // Why: a server that started again counts its log from the beginning.
         if newest < self.newest {
             self.restart_log();
             return;
@@ -426,7 +419,7 @@ impl App {
         self.log.clear();
         self.log_read = false;
         self.newest = 0;
-        // An answer on its way is for the old list, and is dropped then.
+        // Why: an answer already on its way is for the old list and gets dropped.
         if self.due.log.is_finite() {
             self.due.log = self.time;
         }
@@ -443,7 +436,6 @@ impl App {
             );
             return;
         }
-        // Show it at once; the next look confirms it.
         if let Some(Look::Seen(seen)) = &mut self.look {
             for one in &mut seen.automations {
                 if one.id == automation.id && one.enabled != on {
@@ -485,7 +477,6 @@ impl App {
         self.open_row = None;
         self.chosen = 0;
         self.note = None;
-        // What is shown may be old; look again now.
         for due in [
             &mut self.due.usage,
             &mut self.due.stock,
@@ -760,7 +751,6 @@ pub mod tests {
             done: true,
         });
         assert_eq!(app.problems(), 1);
-        // There is nothing left to undo.
         assert_eq!(key(&mut app, KeyCode::Char('u')), None);
     }
 
@@ -803,7 +793,6 @@ pub mod tests {
         let mut app = App::new(clock(), false);
         app.hear(News::Look(Look::Off(None)));
         assert!(app.off());
-        // No other page is there while it is off.
         key(&mut app, KeyCode::Char('2'));
         assert_eq!(app.page, Page::Health);
         key(&mut app, KeyCode::Down);
@@ -811,7 +800,6 @@ pub mod tests {
         key(&mut app, KeyCode::Up);
         assert_eq!(key(&mut app, KeyCode::Enter), Some(Ask::Start));
         assert_eq!(key(&mut app, KeyCode::Enter), None);
-        // Not answering yet is expected now.
         app.hear(News::Look(Look::Off(None)));
         assert!(app.waking());
         app.hear(News::Started(Err("No workspace".into())));
@@ -849,7 +837,6 @@ pub mod tests {
             after: 0,
             problems: false
         }));
-        // This answer was asked for before the filter changed.
         key(&mut app, KeyCode::Char('e'));
         app.hear(News::Log {
             problems: false,

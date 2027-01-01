@@ -1,6 +1,3 @@
-//! The screen as a grid of letters, frames and dots, drawn into a ratatui
-//! buffer. `design/phosphor` decides how it looks.
-
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -129,7 +126,7 @@ impl Canvas {
             style = style.add_modifier(Modifier::BOLD);
         }
         let max = max.min(self.columns() - x);
-        // Names and log lines come from outside: no control characters.
+        // Why: names and log lines come from outside and may hold control characters.
         let clean: String = text.chars().filter(|c| !c.is_control()).collect();
         self.buffer
             .set_stringn(x, y, cut(&clean, max), usize::from(max), style)
@@ -325,7 +322,6 @@ mod tests {
         assert_eq!(line(&canvas, 1), "");
         assert_eq!(cut("one two", 5), "one…");
         assert_eq!(cut("one", 0), "");
-        // Outside the screen there is nothing to write on.
         canvas.put(20, 9, "gone", Ink::Ink);
     }
 
