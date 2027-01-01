@@ -39,6 +39,7 @@ import {
   type ApprovalDecide,
 } from '../lib/approvals';
 import { MAX_DENY_PATTERN_CHARS } from '../lib/daemon-api';
+import { targetLabel } from '../lib/needs-you';
 import type { LiveState } from '../lib/session-events';
 import { sessionKey } from '../lib/session-groups';
 
@@ -486,6 +487,12 @@ export function ApprovalsPage({
                     description={
                       <>
                         {approvalOutcome(approval)}
+                        {approval.tool === 'execution_run' && (
+                          <span className="approvals-note">
+                            {' '}
+                            {targetLabel(approval)}
+                          </span>
+                        )}
                         {approval.resolution?.note && (
                           <span className="approvals-note">
                             {' '}

@@ -3219,10 +3219,11 @@ async fn inspect_workspace_entry(
     State(state): State<AppState>,
     Query(query): Query<WorkspaceInspectQuery>,
 ) -> AxumResponse {
-    match workspace::handle_inspect_workspace(&query.root_path, &state.daemon).await {
+    let preview = workspace::handle_inspect_workspace(&query.root_path, &state.daemon).await;
+    jobs::no_store(match preview {
         Ok(response) => json_response(StatusCode::OK, &response),
         Err(error) => error.into_response(),
-    }
+    })
 }
 
 #[utoipa::path(

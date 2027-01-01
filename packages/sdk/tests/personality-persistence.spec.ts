@@ -1,41 +1,25 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDaemonClient } from '../src/index.js';
 import {
   DAEMON_TEST_OWNER_TOKEN,
   daemonTestEnvironment,
+  testDaemonBinary,
 } from './daemon-environment.js';
 import {
   createPrivateTestHome,
   type PrivateTestHome,
 } from './private-test-home.js';
 
-const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const target = resolve(
-  repository,
-  process.env.CARGO_TARGET_DIR ?? 'target/cargo/validation',
-);
-// A supplied artifact permits acceptance of an already-built executable.
-// Ordinary test runs always compile the current tree first.
-const suppliedBinary = process.env.ANIMA_PERSONALITY_TEST_BINARY;
-const binary = suppliedBinary
-  ? resolve(suppliedBinary)
-  : join(
-      target,
-      'debug',
-      process.platform === 'win32' ? 'anima-daemon.exe' : 'anima-daemon',
-    );
-
 describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
   'personality persistence in a real daemon process',
   { concurrent: false },
   () => {
+    let binary: string;
     let directory: string;
     let profileDirectory: string;
     let privateHome: PrivateTestHome | undefined;
@@ -126,25 +110,9 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
     }
 
     beforeAll(async () => {
-      if (!suppliedBinary)
-        await promisify(execFile)(
-          'cargo',
-          [
-            'build',
-            '--manifest-path',
-            join(repository, 'Cargo.toml'),
-            '-p',
-            'anima-daemon',
-            '--target-dir',
-            target,
-          ],
-          {
-            cwd: repository,
-            windowsHide: true,
-            timeout: 300000,
-            maxBuffer: 8 * 1024 * 1024,
-          },
-        );
+      const built = await testDaemonBinary();
+      const supplied = process.env.ANIMA_PERSONALITY_TEST_BINARY;
+      binary = supplied ? resolve(supplied) : built;
       expect((await stat(binary)).isFile()).toBe(true);
       privateHome = await createPrivateTestHome('anima-personality-test-');
       directory = privateHome.workspace;

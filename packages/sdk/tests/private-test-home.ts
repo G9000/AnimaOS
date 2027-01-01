@@ -17,7 +17,7 @@ const target = resolve(
   repository,
   process.env.CARGO_TARGET_DIR ?? 'target/cargo/validation',
 );
-const windowsPeer = join(
+export const windowsPeer = join(
   target,
   'debug',
   'examples',
@@ -26,29 +26,32 @@ const windowsPeer = join(
 let windowsPeerPreparation: Promise<void> | undefined;
 
 /** Prepare under the SDK test script's managed validation cache, before runtime deadlines. */
-export function preparePrivateTestHome(): Promise<void> {
+export function preparePrivateTestHome(builtPeer?: string): Promise<void> {
   if (process.platform !== 'win32') return Promise.resolve();
   windowsPeerPreparation ??= (async () => {
-    await promisify(execFile)(
-      'cargo',
-      [
-        'build',
-        '--manifest-path',
-        join(repository, 'Cargo.toml'),
-        '-p',
-        'anima-daemon',
-        '--example',
-        'private_test_home_peer',
-        '--target-dir',
-        target,
-      ],
-      {
-        cwd: repository,
-        windowsHide: true,
-        timeout: 300_000,
-        maxBuffer: 8 * 1024 * 1024,
-      },
-    );
+    if (builtPeer !== windowsPeer) {
+      await promisify(execFile)(
+        'cargo',
+        [
+          'build',
+          '--locked',
+          '--manifest-path',
+          join(repository, 'Cargo.toml'),
+          '-p',
+          'anima-daemon',
+          '--example',
+          'private_test_home_peer',
+          '--target-dir',
+          target,
+        ],
+        {
+          cwd: repository,
+          windowsHide: true,
+          timeout: 300_000,
+          maxBuffer: 8 * 1024 * 1024,
+        },
+      );
+    }
     if (!(await stat(windowsPeer)).isFile())
       throw new Error('Private home peer binary is unavailable');
   })();

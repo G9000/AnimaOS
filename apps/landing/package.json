@@ -12,8 +12,8 @@
     "lint": "oxlint src --config ../../.oxlintrc.json --tsconfig tsconfig.json"
   },
   "dependencies": {
-    "@astrojs/vercel": "^11.0.16",
-    "astro": "^7.4.2"
+    "@astrojs/vercel": "^11.0.22",
+    "astro": "^7.4.7"
   },
   "devDependencies": {
     "typescript": "^6.0.3",

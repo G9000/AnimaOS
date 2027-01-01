@@ -41,7 +41,7 @@ Trace a representative request through the runtime before tuning instructions. K
 Run from the repo root. Prefer Bun scripts. Check each workspace's `package.json` for supported scripts before using `bun run --filter <workspace-name> <script>`.
 
 - `bun dev` starts the Rust daemon and web console, then opens an approved owner page. Use `bun dev --console` to reopen it or `--no-open` for a manual link. The console uses `127.0.0.1:8080`. The daemon restores Telegram connectors without a separate gateway or token environment variable.
-- Other root scripts include `bun run daemon`, `bun run rust:build`, `bun run dev:docs`, `bun run dev:game` and `bun run dev:all`.
+- Other root scripts include `bun run daemon`, `bun run rust:build`, `bun run dev:docs` and `bun run dev:all`.
 
 ## Code standards
 

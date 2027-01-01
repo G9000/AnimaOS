@@ -686,19 +686,17 @@ impl HistoryStore for PostgresHistoryStore {
     async fn delete_session(&self, agent_id: &str, session_id: &str) -> Result<(), HistoryError> {
         let mut writer = self.writer().await?;
         let mut transaction = writer.begin().await?;
-        for table in [
-            "history_messages",
-            "history_runs",
-            "history_attachments",
-            "history_approvals",
+        for statement in [
+            "DELETE FROM history_messages WHERE agent_id = $1 AND session_id = $2",
+            "DELETE FROM history_runs WHERE agent_id = $1 AND session_id = $2",
+            "DELETE FROM history_attachments WHERE agent_id = $1 AND session_id = $2",
+            "DELETE FROM history_approvals WHERE agent_id = $1 AND session_id = $2",
         ] {
-            sqlx::query(&format!(
-                "DELETE FROM {table} WHERE agent_id = $1 AND session_id = $2"
-            ))
-            .bind(agent_id)
-            .bind(session_id)
-            .execute(&mut *transaction)
-            .await?;
+            sqlx::query(statement)
+                .bind(agent_id)
+                .bind(session_id)
+                .execute(&mut *transaction)
+                .await?;
         }
         transaction.commit().await?;
         writer.complete()?;
@@ -709,14 +707,14 @@ impl HistoryStore for PostgresHistoryStore {
         let mut writer = self.writer().await?;
         let mut transaction = writer.begin().await?;
         // Usage rows stay (spec §3.3); approvals and automation fires go with their agent.
-        for table in [
-            "history_messages",
-            "history_runs",
-            "history_attachments",
-            "history_approvals",
-            "history_schedule_runs",
+        for statement in [
+            "DELETE FROM history_messages WHERE agent_id = $1",
+            "DELETE FROM history_runs WHERE agent_id = $1",
+            "DELETE FROM history_attachments WHERE agent_id = $1",
+            "DELETE FROM history_approvals WHERE agent_id = $1",
+            "DELETE FROM history_schedule_runs WHERE agent_id = $1",
         ] {
-            sqlx::query(&format!("DELETE FROM {table} WHERE agent_id = $1"))
+            sqlx::query(statement)
                 .bind(agent_id)
                 .execute(&mut *transaction)
                 .await?;

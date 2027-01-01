@@ -338,6 +338,7 @@ export {
   approvalDecisions,
   ApprovalsClient,
   DEFAULT_APPROVAL_POLICY,
+  executionTargetId,
   MAX_APPROVAL_NOTE_CHARS,
   POLICY_CLASSES,
   supportsApprovalRules,

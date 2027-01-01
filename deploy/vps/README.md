@@ -20,7 +20,7 @@ Clone or copy the repository to the VPS without local secrets, dependencies, or 
 cd deploy/vps
 cp -n .env.example .env
 chmod 600 .env
-docker run --rm -it caddy:2.10.2-alpine caddy hash-password
+docker run --rm -it caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d caddy hash-password
 openssl rand -hex 32
 openssl rand -hex 32
 openssl rand -hex 32

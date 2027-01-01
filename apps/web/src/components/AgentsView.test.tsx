@@ -5,12 +5,16 @@ import { expect, it, vi } from 'vitest';
 
 import {
   AGENT_TALK_TOOL_ACCESS,
+  PERMISSION_MODES,
   toolNamesForProfile,
 } from '../lib/agent-access';
+import { selectActiveAgent } from '../lib/active-agent';
 import type { AgentDetail } from '../lib/types';
 import { toAgentDetail } from '../lib/daemon-api';
 import { snapshot } from '../test/view-harness';
 import { AgentsView } from './AgentsView';
+
+const bridge = createAgent();
 
 function agent(id: string, overrides: Partial<AgentDetail> = {}): AgentDetail {
   return {
@@ -30,6 +34,71 @@ function agent(id: string, overrides: Partial<AgentDetail> = {}): AgentDetail {
 function card(name: string) {
   return screen.getByRole('article', { name: `${name} agent` });
 }
+
+it('uses the saved permission mode even when the tools match another preset', () => {
+  const agents = PERMISSION_MODES.map(({ value }) => {
+    const raw = snapshot(value, value, 1);
+    raw.state.config.permissionMode = value;
+    return toAgentDetail(raw);
+  });
+  render(
+    <AgentsView
+      agents={[...agents, agent('Legacy')]}
+      activeAgentId="operate"
+    />,
+  );
+  for (const { value, label } of PERMISSION_MODES) {
+    expect(within(card(value)).getByText(label)).toBeInTheDocument();
+  }
+  expect(card('Legacy')).toHaveTextContent('Legacy settings');
+});
+
+it('offers direct chat only when it opens the named recipient', async () => {
+  const direct = [agent('Ada'), agent('Steward', { isSteward: true })];
+  const helpers = ['idle', 'running', 'completed', 'terminated'].map(
+    (status) => {
+      const raw = snapshot(status, status, 1);
+      raw.state.status = status;
+      raw.state.config.settings = {
+        additional: {
+          workspaceRole: 'helper',
+          parentAgentId: status === 'terminated' ? 'removed' : 'Ada',
+        },
+      };
+      return toAgentDetail(raw);
+    },
+  );
+  const agents = [...direct, ...helpers];
+  const onSelectAgent = vi.fn();
+  render(
+    <AgentsView
+      activeAgentId="Ada"
+      agents={agents}
+      onSelectAgent={onSelectAgent}
+    />,
+  );
+  const labels = bridge
+    .snapshot()
+    .filter((entry) => !entry.offPage)
+    .map((entry) => entry.label);
+  for (const { name } of helpers) {
+    expect(within(card(name)).queryByRole('button')).toBeNull();
+    expect(card(name)).toHaveTextContent('Helper · No direct chat');
+    expect(card(name)).toHaveTextContent('Inherited approval rules');
+    expect(labels).not.toContain(`Chat with ${name}`);
+  }
+  for (const { id, name } of direct) {
+    const ref = `Chat with ${name}`;
+    expect(labels).toContain(ref);
+    const result = await getConfig().asyncWrapper(() =>
+      bridge.act({ steps: [{ ref, action: 'press' }] }),
+    );
+    expect(result.ok, result.error?.message).toBe(true);
+    expect(onSelectAgent).toHaveBeenLastCalledWith(id);
+    expect(selectActiveAgent(agents, id)?.name).toBe(name);
+  }
+  expect(onSelectAgent).toHaveBeenCalledTimes(2);
+});
 
 it('keeps missing counts, partial totals and reported zero distinct from the wire', () => {
   const agents = (
@@ -108,7 +177,6 @@ it('filters by model, restores search focus and opens the selected chat by name'
     'aria-current',
     'true',
   );
-  const bridge = createAgent();
   const result = await getConfig().asyncWrapper(() =>
     bridge.act({ steps: [{ ref: 'Chat with Bo', action: 'press' }] }),
   );

@@ -10,6 +10,21 @@ const daemon = compose.split('  daemon:')[1].split('\nvolumes:')[0];
 const caddy = read('deploy/vps/Caddyfile');
 
 describe('offline one-owner deployment contracts', () => {
+  test('base images and the external Bun copy use pinned manifest digests', () => {
+    for (const name of ['daemon', 'web']) {
+      const file = read(`deploy/vps/${name}.Dockerfile`);
+      const stages = new Set(
+        [...file.matchAll(/^FROM \S+ AS (\S+)/gim)].map((match) => match[1]),
+      );
+      const images = [...file.matchAll(/^(?:FROM |COPY --from=)(\S+)/gim)]
+        .map((match) => match[1])
+        .filter((image) => !stages.has(image));
+      expect(images.length).toBeGreaterThan(0);
+      for (const image of images)
+        expect(image).toMatch(/@sha256:[a-f0-9]{64}$/);
+    }
+  });
+
   test('state, history, workspace and vault share durable fixed roots', () => {
     for (const [key, value] of [
       ['CONTROL_PLANE_FILE', '/state/control-plane.json'],

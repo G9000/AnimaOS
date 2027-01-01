@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 

@@ -622,6 +622,12 @@ pub(crate) struct OwnedPostgresWriter {
     completed: bool,
 }
 impl OwnedPostgresWriter {
+    pub(crate) async fn migrate(&mut self) -> Result<(), sqlx::migrate::MigrateError> {
+        sqlx::migrate!("./migrations")
+            .run_direct(None, self.deref_mut(), false)
+            .await
+    }
+
     pub(crate) fn complete(&mut self) -> io::Result<()> {
         self.owner.ensure_owned()?;
         self.completed = true;
@@ -1223,10 +1229,7 @@ mod tests {
                 .unwrap();
         assert_eq!(before, after, "contending ownership touched migrations");
         let mut migration = old.postgres_writer().await.unwrap();
-        sqlx::migrate!("./migrations")
-            .run_direct(&mut *migration)
-            .await
-            .unwrap();
+        migration.migrate().await.unwrap();
         migration.complete().unwrap();
         drop(migration);
         let old_control = ControlPlaneStoreConfig::Postgres(pool.clone())

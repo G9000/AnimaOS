@@ -250,7 +250,21 @@ async fn seeded_sequence(seed: u64) {
                 "completed"
             }
         };
-        daemon.wait_run(&agent, &run_id, status).await;
+        let terminal = daemon.wait_run(&agent, &run_id, status).await;
+        if matches!(decision, Decision::Allow) {
+            let call_id = format!("effect-{effect}");
+            let receipt = terminal["actionReceipts"]
+                .as_array()
+                .expect("public native action receipts")
+                .iter()
+                .find(|r| r["toolCallId"] == call_id && r["name"] == "write_file")
+                .unwrap_or_else(|| panic!("missing approved write receipt for {effect}"));
+            assert_eq!(
+                receipt["status"], "succeeded",
+                "approved write {effect} returned {}",
+                receipt["resultPreview"]
+            );
+        }
         oracle.terminal.insert(run_id.clone(), status.into());
         oracle.check(root, &daemon, &agent).await;
         if !matches!(decision, Decision::Allow) {
