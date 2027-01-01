@@ -36,6 +36,16 @@ pub(super) fn register(registry: &mut ToolRegistry) {
         schema.insert("additionalProperties".into(), DataValue::Bool(false));
         registry.register(tool_descriptor(name, description, schema), execute);
     }
+    let mut schema = object_parameters(vec![]);
+    schema.insert("additionalProperties".into(), DataValue::Bool(false));
+    registry.register(
+        tool_descriptor(
+            crate::second_opinion::OFFER_TOOL,
+            "Put a Second opinion button under the reply you are about to write, so the owner can have it checked by a fresh reviewer. Use it only when a wrong answer would matter or you are unsure of yours: an important decision, money, health, legal or safety advice, difficult code or reasoning, a long plan. Never use it for greetings, small talk, quick facts or routine tasks. Call it before writing the reply, together with any other tool you need, then write the complete reply without mentioning it. It does not run the check.",
+            schema,
+        ),
+        execute,
+    );
     let parameters = crate::owner_look::LOOK_CHOICES
         .iter()
         .map(|(name, values)| {
@@ -127,6 +137,10 @@ pub(super) fn execute(
                 "export_chat" => {
                     if !call.args.is_empty() { return Err("export_chat takes no arguments".into()); }
                     serde_json::to_string(&coordinator.export_owner_chat(run).await?).map_err(|error| error.to_string())
+                }
+                crate::second_opinion::OFFER_TOOL => {
+                    if !call.args.is_empty() { return Err("offer_second_opinion takes no arguments".into()); }
+                    Ok("The button will be under your reply. Write the complete reply now and do not mention the button.".into())
                 }
                 "change_look" => Ok(coordinator.change_owner_look(run, call.args.clone()).await?.to_string()),
                 "manage_chat_goal" => {

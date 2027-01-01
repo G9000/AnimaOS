@@ -98,6 +98,7 @@ import type { ChatAttention, AutomationToast } from './lib/automation-toasts';
 import { useApprovalNotifications } from './hooks/useApprovalNotifications';
 import { useAutomationToasts } from './hooks/useAutomationToasts';
 import { useOwnerLookSync } from './hooks/useOwnerLookSync';
+import { useSecondOpinionOffers } from './hooks/useSecondOpinionOffers';
 import { AutomationToasts } from './components/sessions/AutomationToasts';
 import { useHashRoute, type HashRoute } from './lib/hash-route';
 import { exportFileName, sessionKey } from './lib/session-groups';
@@ -1669,9 +1670,13 @@ export function ViewHarness() {
     daemon.chatModels,
     JSON.stringify([sessionRereads, messagesRefresh, settingsShown]),
   );
-  // Second opinions live on each reply; /review asks about the latest one
+  // Second opinions live on the replies worth checking; /review asks about
+  // the latest one
   // and bumps this so the reply reads its review.
   const [reviewRefresh, setReviewRefresh] = useState(0);
+  const offersSecondOpinion = useSecondOpinionOffers(
+    connection === 'online',
+  );
   const [sharing, setSharing] = useState<Session | null>(null);
   const reviewsChat = (session: Session | null): session is Session =>
     session?.kind === 'chat' &&
@@ -2057,7 +2062,11 @@ export function ViewHarness() {
       onOpenProject={(projectId) => navigate({ kind: 'project', projectId })}
       secondOpinions={
         reviewsChat(viewedSession)
-          ? { api: daemon.chatModels, refreshKey: reviewRefresh }
+          ? {
+              api: daemon.chatModels,
+              refreshKey: reviewRefresh,
+              offers: offersSecondOpinion,
+            }
           : undefined
       }
       historyAnchor={

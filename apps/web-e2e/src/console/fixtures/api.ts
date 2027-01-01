@@ -198,6 +198,7 @@ export async function installConsoleFixture(
 ) {
   const models = new Map<string, ChatModelPreferencesView>();
   const reviews = new Map<string, ChatReview[]>();
+  let secondOpinion: unknown = { enabled: false, reviewer: { kind: 'same_model' } };
   const results = options.chatSuite?.results ?? [];
   const modelView = (id: string): ChatModelPreferencesView => {
     let view = models.get(id);
@@ -974,6 +975,10 @@ export async function installConsoleFixture(
       }
     }
     if (get && path === '/api/health') return json(route, { status: 'ok' });
+    if (path === '/api/settings/second-opinion' && (get || method === 'PUT')) {
+      if (!get) secondOpinion = body;
+      return json(route, secondOpinion);
+    }
     if (path === '/api/settings/look' && (get || method === 'PUT'))
       return json(route, get ? null : body);
     if (get && path === `/api/agents/${AGENT}/connectors/discord`) {

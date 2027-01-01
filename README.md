@@ -119,7 +119,7 @@ Reusable engine code lives in `packages/`; runnable backend processes live in `h
 | `packages/core-rust`                                    | The reusable Rust runtime: `anima-core`, `anima-memory`, `anima-swarm`, `anima-schedule`, `anima-harness`, model adapters, and document support. The core stays independent of backend hosts. |
 | `hosts/rust-daemon`                                     | `anima-daemon`, the runnable Axum host. It exposes HTTP and SSE, and embeds the Telegram and Discord connectors.                                                                              |
 | `packages/sdk`                                          | The public TypeScript client for the daemon. It owns the shared TypeScript types.                                                                                                             |
-| `packages/cli`, `packages/tui`, `packages/ui`           | The `animaos` command line, its terminal UI, and shared web components. All are thin clients of the daemon.                                                                                   |
+| `packages/cli`, `packages/ui`                           | The `animaos` command line and shared web components. Both are thin clients of the daemon.                                                                                                    |
 | `apps/web`                                              | The companion web console (React and Vite).                                                                                                                                                   |
 | `apps/docs`, `apps/contributor-docs`                    | The two Astro documentation sites.                                                                                                                                                            |
 | `tools/workspace-dev`                                   | The `bun dev` launcher, which picks the host and starts the browser apps.                                                                                                                     |
@@ -166,7 +166,7 @@ Use focused workspace scripts, for example `bun run --filter rust-daemon test` o
 
 ## CLI and SDK
 
-The CLI and terminal UI remain available for agency and SDK workflows. `create` runs locally; `launch`, `run` and `chat` talk to the daemon.
+The CLI remains available for agency and SDK workflows. To check on an installed Anima from a terminal, run `anima doctor`. `create` runs locally; `launch`, `run` and `chat` talk to the daemon.
 
 ```bash
 bun run build:cli-sdk
@@ -175,9 +175,8 @@ bun run animaos create my-agency --provider openai --model gpt-4o-mini
 
 bun run daemon                                   # in another terminal
 cd my-agency
-bun run animaos launch "Write a blog post about AI" # TUI
-bun run animaos launch --no-tui "your task"         # plain text, one task
-bun run animaos launch --no-tui                     # plain-text prompt (/help, /health, exit)
+bun run animaos launch "Write a blog post about AI" # one task
+bun run animaos launch                              # type tasks (/help, /health, exit)
 ```
 
 Use the repo-local CLI while developing: Bun runs this workspace's `animaos` build. See [docs/SDK_USAGE.md](docs/SDK_USAGE.md) for the SDK.

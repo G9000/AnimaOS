@@ -1,6 +1,6 @@
 ---
 title: Overview
-description: Choose between embedding the Rust core in your app and using the SDK, CLI or TUI with the daemon.
+description: Choose between embedding the Rust core in your app and using the SDK or CLI with the daemon.
 last_edited: 2026-12-13
 ---
 
@@ -12,7 +12,7 @@ You talk to your agent (anima) in the web console or through a connected chat ap
 
 To run an agent inside your own Rust process, start with the [Rust Core Quick Start](/rust-core/). Your app chooses the model, registers tools and decides what to save.
 
-To work with agents in an existing animaOS workspace, use the [TypeScript SDK](/sdk/quickstart/), [CLI](/cli/) or [terminal UI](/tui/). These clients talk to the Rust daemon, which owns agents, memory, schedules, connectors and execution.
+To work with agents in an existing animaOS workspace, use the [TypeScript SDK](/sdk/quickstart/) or [CLI](/cli/). These clients talk to the Rust daemon, which owns agents, memory, schedules, connectors and execution.
 
 ## What you can do with it
 
@@ -50,9 +50,9 @@ See [Companion workflows](/companion-workflows/) for `/learn`, event automation 
 ## Architecture
 
 ```text
- web console   SDK (TypeScript)   CLI (animaos)   TUI (animaos launch)   Telegram / Discord
-      \              |                 |                  |                    /
-       \_____________|_________________|__________________|___________________/
+ web console   SDK (TypeScript)   CLI (animaos)   anima doctor   Telegram / Discord
+      \              |                 |               |               /
+       \_____________|_________________|_______________|______________/
                                        |  HTTP + SSE
                          +-------------v--------------+
                          |   Rust daemon (anima-daemon)|   :8080 in development
@@ -66,7 +66,7 @@ See [Companion workflows](/companion-workflows/) for `/learn`, event automation 
                               Google, Ollama, OpenRouter, and more)
 ```
 
-The reusable runtime lives in the Rust workspace under `packages/core-rust` and stays independent of any host. The daemon (`hosts/rust-daemon`) wraps it and exposes HTTP and server-sent events. The SDK, CLI and TUI never run agent code themselves; they call the daemon.
+The reusable runtime lives in the Rust workspace under `packages/core-rust` and stays independent of any host. The daemon (`hosts/rust-daemon`) wraps it and exposes HTTP and server-sent events. The SDK and CLI never run agent code themselves; they call the daemon.
 
 <Aside type="note">
   The Rust daemon is the only supported host today. Earlier TypeScript runtime
@@ -84,7 +84,7 @@ The reusable runtime lives in the Rust workspace under `packages/core-rust` and 
 | API and console | Port `8787` (control port `8788`)                                                                                       | Daemon on `8080`, web console on `4200` |
 | Data            | `~/.animaos-swarm/`                                                                                                     | Its own development data                |
 
-The packaged program's commands include `anima`, `anima setup`, `anima status`, `anima start`, `anima stop`, `anima restart`, `anima quit`, `anima logs`, `anima update` and `anima config`. It is a separate copy from a development daemon; the two never share data or credentials. See the [packaged Anima guide](https://github.com/G9000/animaos/blob/main/apps/contributor-docs/src/content/docs/packaged-anima.md) for install, updates and limits.
+The packaged program's commands include `anima`, `anima setup`, `anima status`, [`anima doctor`](/doctor/), `anima start`, `anima stop`, `anima restart`, `anima quit`, `anima logs`, `anima update` and `anima config`. It is a separate copy from a development daemon; the two never share data or credentials. See the [packaged Anima guide](https://github.com/G9000/animaos/blob/main/apps/contributor-docs/src/content/docs/packaged-anima.md) for install, updates and limits.
 
 For development, run from the repository root:
 
@@ -134,11 +134,11 @@ By default the daemon runs ephemeral. Configure a control-plane file (or Postgre
 
 ## Clients
 
-| Client         | Use it for                                                                | Docs                                |
-| -------------- | ------------------------------------------------------------------------- | ----------------------------------- |
-| TypeScript SDK | Programmatic access to every daemon route                                 | [SDK Quick Start](/sdk/quickstart/) |
-| `animaos` CLI  | Scaffold an agent workspace, run an agent or swarm, chat, inspect agents  | [CLI](/cli/)                        |
-| TUI            | Watch a swarm work from an `anima.yaml` workspace, with history and retry | [TUI](/tui/)                        |
+| Client         | Use it for                                                               | Docs                                |
+| -------------- | ------------------------------------------------------------------------ | ----------------------------------- |
+| TypeScript SDK | Programmatic access to every daemon route                                | [SDK Quick Start](/sdk/quickstart/) |
+| `animaos` CLI  | Scaffold an agent workspace, run an agent or swarm, chat, inspect agents | [CLI](/cli/)                        |
+| `anima doctor` | Check on an installed Anima from a terminal                              | [Terminal check-up](/doctor/)       |
 
 ## Getting started in 60 seconds
 

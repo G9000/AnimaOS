@@ -1,96 +1,28 @@
-import { useResetOnChange } from '../hooks/useResetOnChange';
-import {
-  cloneElement,
-  isValidElement,
-  useEffect,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
-import { HaloOrb } from './halo/HaloOrb';
-import { useDaemonImage } from '../hooks/useDaemonImage';
-import {
-  orbEnergy,
-  orbPixel,
-  useAgentOrbStyle,
-} from '../lib/orb-style-preferences';
+import { AgentCharacter } from './character/AgentCharacter';
+import type { CharacterMood } from './character/character-pose';
 
-export function refreshAgentAvatar(id: string) {
-  window.dispatchEvent(new CustomEvent('agent-avatar-changed', { detail: id }));
-}
-
+/** An agent's character or picture at a fixed size. */
 export function AgentAvatar({
   id,
   name,
   size = 28,
-  fallback,
-  energy,
+  mood,
+  dozes,
 }: {
   id: string;
   name: string;
   size?: number;
-  fallback?: ReactNode;
-  energy?: number;
+  mood?: CharacterMood;
+  /** Naps after the owner has been away for a while. */
+  dozes?: boolean;
 }) {
-  const [revision, setRevision] = useState(0);
-  const [failed, setFailed] = useState(false);
-  const image = useDaemonImage(
-    `/api/agents/${encodeURIComponent(id)}/avatar?v=${revision}`,
-  );
-  const orbStyle = useAgentOrbStyle(id);
-  const defaultOrb = (
-    <HaloOrb
-      accent={orbStyle.color}
-      energy={energy ?? orbEnergy(orbStyle.motion)}
-      pixel={orbPixel(orbStyle.grain)}
-    />
-  );
-  const avatarFallback =
-    fallback && isValidElement(fallback) && fallback.type === HaloOrb
-      ? cloneElement(
-          fallback as ReactElement<{
-            accent?: string;
-            energy?: number;
-            pixel?: number;
-          }>,
-          {
-            accent: orbStyle.color,
-            energy: energy ?? orbEnergy(orbStyle.motion),
-            pixel: orbPixel(orbStyle.grain),
-          },
-        )
-      : (fallback ?? defaultOrb);
-  const useFallback = failed || image.failed || image.src === null;
-  useResetOnChange([id], () => setFailed(false));
-  useEffect(() => {
-    const refresh = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === id) {
-        setFailed(false);
-        setRevision(Date.now());
-      }
-    };
-    window.addEventListener('agent-avatar-changed', refresh);
-    return () => window.removeEventListener('agent-avatar-changed', refresh);
-  }, [id]);
   return (
     <span
-      className="agent-avatar inline-flex shrink-0 items-center justify-center overflow-hidden font-semibold"
+      className="agent-avatar inline-flex shrink-0 items-center justify-center"
       style={{ width: size, height: size }}
-      data-default={useFallback || undefined}
-      title={useFallback ? name : undefined}
+      title={name}
     >
-      {/* Use the same presence shader as the design when no image is stored. */}
-      {useFallback ? (
-        avatarFallback
-      ) : (
-        <img
-          key={`${id}:${revision}`}
-          src={image.src ?? undefined}
-          alt=""
-          className="h-full w-full object-cover"
-          onError={() => setFailed(true)}
-        />
-      )}
+      <AgentCharacter agentId={id} mood={mood} dozes={dozes} />
     </span>
   );
 }

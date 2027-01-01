@@ -10,7 +10,7 @@
 
 ## 1. Product Overview
 
-AnimaOS Kit is a Bun + TypeScript workspace built around host-agnostic runtime ports and a current Rust execution host for agent swarms. The reusable Rust runtime core lives in `packages/core-rust`, the current runnable host lives in `hosts/rust-daemon`, and the TypeScript packages provide the CLI, SDK, TUI, UI, and shared contracts that developers use locally and integrate into other systems.
+AnimaOS Kit is a Bun + TypeScript workspace built around host-agnostic runtime ports and a current Rust execution host for agent swarms. The reusable Rust runtime core lives in `packages/core-rust`, the current runnable host lives in `hosts/rust-daemon`, and the TypeScript packages provide the CLI, SDK, UI, and shared contracts that developers use locally and integrate into other systems.
 
 The primary operator surface is the terminal UI exposed through `animaos launch`. The web UI is a secondary surface and should not lead roadmap decisions until the terminal workflow is strong.
 
@@ -49,8 +49,7 @@ animaos/
 |   |       |-- anima-swarm         Reusable Rust swarm coordination
 |   |       `-- anima-memory        Reusable Rust memory services
 |   |-- sdk/                        Public TypeScript client and shared types for the Rust daemon
-|   |-- cli/                        Local `animaos` CLI and single-agent scaffolding
-|   `-- tui/                        Ink-based terminal UI for launch sessions
+|   `-- cli/                        Local `animaos` CLI and single-agent scaffolding
 |-- hosts/
 |   `-- rust-daemon/                HTTP/SSE execution host
 `-- apps/
@@ -75,30 +74,25 @@ animaos/
 | SDK                | Done   | The TypeScript SDK provides daemon HTTP/SSE clients, shared types, and config helper factories                                                                       |
 | Memory services    | Done   | BM25 search, task history, document storage, and recent memory retrieval are implemented in the reusable Rust core and exposed today through the current daemon host |
 | Daemon API         | Done   | Agents, swarms, documents, search, and health endpoints are served by the Rust daemon                                                                                |
-| TUI support        | Done   | Local launch sessions already render through the Ink-based terminal UI package                                                                                       |
+| Terminal check-up  | Done   | `anima doctor` shows health, usage, what is available and activity from a terminal. It is part of the packaged Rust program                                          |
 | Test coverage      | Done   | TypeScript package tests and the Rust `cargo test` suite are part of the current development flow                                                                    |
 
 ### Active Gaps
 
-| Component                     | Status      | Details                                                                                                                                           |
-| ----------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TUI operator experience       | In progress | `launch` already uses the terminal UI, but it still needs stronger navigation, trace inspection, approvals, memory drill-down, and session resume |
-| Web console                   | Active      | `apps/web` is the main companion console; this PRD's earlier TUI-first framing predates it                                                        |
-| Auth and audit policy         | Planned     | API auth, managed permission tiers, and audit surfaces still need productization                                                                  |
-| Persistent relational storage | Planned     | The current runtime leans on file/BM25 flows; a DB layer remains future work                                                                      |
-| Extension packaging           | Planned     | The TypeScript mod system was removed; extension manifests and loaders belong in the daemon (see the extension-boundary design)                   |
-| Release and install polish    | Planned     | CI, package docs, install paths, and changelog/security posture still need tightening                                                             |
+| Component                     | Status  | Details                                                                                                                         |
+| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Web console                   | Active  | `apps/web` is the main companion console; the terminal is only for checking on Anima                                            |
+| Auth and audit policy         | Planned | API auth, managed permission tiers, and audit surfaces still need productization                                                |
+| Persistent relational storage | Planned | The current runtime leans on file/BM25 flows; a DB layer remains future work                                                    |
+| Extension packaging           | Planned | The TypeScript mod system was removed; extension manifests and loaders belong in the daemon (see the extension-boundary design) |
+| Release and install polish    | Planned | CI, package docs, install paths, and changelog/security posture still need tightening                                           |
 
 ---
 
 ## 6. Near-Term Roadmap
 
-### Phase 1 - TUI, Observability, and Output Quality
+### Phase 1 - Observability and Output Quality
 
-- Make the `launch` TUI the default operator workflow worth staying inside
-- Keyboard-first navigation across agents, tools, logs, and final result views
-- Inline approvals, pending states, and error recovery in the terminal flow
-- Session resume, recent-run browsing, and memory drill-down without leaving the terminal
 - Per-agent token and cost breakdown, not just swarm totals
 - Structured decision traces showing which agent ran, what tool was called, and why
 - Structured JSONL output suitable for piping into external systems
@@ -113,8 +107,8 @@ animaos/
 
 ### Phase 3 - Product Surface Hardening
 
-- Harden the TUI as the primary operator surface for runs, traces, tool calls, and memory state
-- Keep the web dashboard secondary until it adds clear value beyond the terminal workflow
+- Harden the web console as the primary operator surface for runs, traces, tool calls, and memory state
+- Keep the terminal to checking on Anima with `anima doctor`
 - Auth, audit, and managed permission policy surfaces
 - Storage abstractions beyond the current file-first defaults
 - Better packaging, onboarding, and install flows for teams adopting the kit
@@ -130,17 +124,17 @@ animaos/
 
 ## 7. Key Design Decisions
 
-| Decision                 | Choice                                    | Why                                                                                                        |
-| ------------------------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Execution runtime        | Reusable Rust core plus Rust daemon host  | Keeps runtime ownership reusable while preserving a deterministic streaming boundary in the current host   |
-| Primary operator surface | TUI via `animaos launch`                  | Fastest path to trust, iteration, and operator control without building a second product surface too early |
-| Client surfaces          | TypeScript packages                       | CLI, SDK, TUI, UI, and shared contracts stay easy to compose and integrate                                 |
-| Workspace runner         | Bun                                       | Fast installs and repo-local command execution                                                             |
-| Monorepo                 | Bun workspaces                            | Workspace package linking and explicit build/test scripts                                                  |
-| Plugin pattern           | Action / Provider / Evaluator             | Still the most coherent extension surface across the workspace                                             |
-| Swarm pattern            | Supervisor / Dynamic / Round-robin        | Covers the current coordination needs without overfitting to one workflow                                  |
-| Memory core              | BM25 + structured persistence             | Cheap search today; heavier storage remains optional                                                       |
-| Tooling model            | Built-in toolkit with permission controls | Keeps execution auditable while supporting local workflows and daemon execution                            |
+| Decision                 | Choice                                    | Why                                                                                                      |
+| ------------------------ | ----------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Execution runtime        | Reusable Rust core plus Rust daemon host  | Keeps runtime ownership reusable while preserving a deterministic streaming boundary in the current host |
+| Primary operator surface | Web console                               | One place to talk to agents and manage them; the terminal only checks on Anima with `anima doctor`       |
+| Client surfaces          | TypeScript packages                       | CLI, SDK, UI, and shared contracts stay easy to compose and integrate                                    |
+| Workspace runner         | Bun                                       | Fast installs and repo-local command execution                                                           |
+| Monorepo                 | Bun workspaces                            | Workspace package linking and explicit build/test scripts                                                |
+| Plugin pattern           | Action / Provider / Evaluator             | Still the most coherent extension surface across the workspace                                           |
+| Swarm pattern            | Supervisor / Dynamic / Round-robin        | Covers the current coordination needs without overfitting to one workflow                                |
+| Memory core              | BM25 + structured persistence             | Cheap search today; heavier storage remains optional                                                     |
+| Tooling model            | Built-in toolkit with permission controls | Keeps execution auditable while supporting local workflows and daemon execution                          |
 
 ---
 
@@ -218,7 +212,6 @@ animaos chat
 
 ## 9. Immediate Next Steps
 
-1. Make the launch TUI the primary operator surface: navigation, trace inspection, approvals, and session resume
-2. Add structured observability and confidence scoring so swarm output is auditable
-3. Productize plugin, settings, and permission packaging for team use
-4. Tighten release discipline with Bun-native CI, clearer install flows, and accurate docs
+1. Add structured observability and confidence scoring so swarm output is auditable
+2. Productize plugin, settings, and permission packaging for team use
+3. Tighten release discipline with Bun-native CI, clearer install flows, and accurate docs

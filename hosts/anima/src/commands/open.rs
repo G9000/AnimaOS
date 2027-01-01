@@ -4,6 +4,7 @@ use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 
 use super::lifecycle::ensure_running;
+use crate::paths::AnimaPaths;
 
 pub fn open() -> io::Result<ExitCode> {
     let (paths, _) = super::load()?;
@@ -14,20 +15,25 @@ pub fn open() -> io::Result<ExitCode> {
     }
     let started = ensure_running(&paths, &cfg)?;
     let server_url = started.status().server_url.clone();
-    let admin_token = std::fs::read_to_string(&paths.admin_token).ok();
-    let url = console_url(&server_url, admin_token.as_deref().map(str::trim));
     // The address without its launch code, which is a secret.
     println!("Opening {server_url}/");
+    show(&paths, &server_url)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Opens the console of the server at `server_url` as its owner.
+pub fn show(paths: &AnimaPaths, server_url: &str) -> io::Result<()> {
+    let admin_token = std::fs::read_to_string(&paths.admin_token).ok();
+    let url = console_url(server_url, admin_token.as_deref().map(str::trim));
     if std::env::var_os("ANIMA_NO_OPEN").is_some_and(|value| value == "1") {
-        return Ok(ExitCode::SUCCESS);
+        return Ok(());
     }
     open_browser(&url).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!("could not open {server_url}/: {error}"),
         )
-    })?;
-    Ok(ExitCode::SUCCESS)
+    })
 }
 
 #[cfg(not(windows))]

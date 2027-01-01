@@ -169,6 +169,10 @@ beforeEach(() => {
   });
   vi.spyOn(daemon, 'providerKeys').mockResolvedValue({ providers: [] });
   vi.spyOn(daemon, 'sideModel').mockResolvedValue(null);
+  vi.spyOn(daemon, 'secondOpinion').mockResolvedValue({
+    enabled: false,
+    reviewer: { kind: 'same_model' },
+  });
   vi.spyOn(daemon.providerCatalog, 'list').mockResolvedValue({ providers: [] });
   vi.spyOn(daemon, 'usageSummary').mockRejectedValue(
     new Error('No fixture usage'),

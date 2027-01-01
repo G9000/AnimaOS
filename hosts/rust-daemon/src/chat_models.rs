@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::SharedDaemonState;
 use crate::provider_check::catalog::{CatalogState, Discovery};
+use crate::second_opinion::Reviewer;
 use crate::{routes::ApiError, runtime_model::canonical_provider, state::DaemonState};
 
 const EFFORT_KEY: &str = "reasoningEffort";
@@ -44,25 +45,6 @@ pub(crate) struct ResolvedModel {
 }
 
 impl ResolvedModel {
-    pub(crate) fn same_model(&self, other: &Self) -> bool {
-        let family = |provider: &str| {
-            let provider = canonical_provider(provider);
-            if provider == "chatgpt" {
-                "openai".to_string()
-            } else {
-                provider
-            }
-        };
-        if family(&self.provider) != family(&other.provider) {
-            return false;
-        }
-        let canonical_model = |choice: &Self| {
-            anima_model_adapters::model_info(&choice.provider, &choice.model)
-                .map(|info| info.model_prefix.to_string())
-                .unwrap_or_else(|| choice.model.trim().to_ascii_lowercase())
-        };
-        canonical_model(self) == canonical_model(other)
-    }
     pub(crate) fn of(config: &AgentConfig) -> Self {
         Self {
             provider: canonical_provider(config.provider.as_deref().unwrap_or("openai")),
@@ -170,6 +152,21 @@ pub(crate) fn inherit_helper_model(
     }
 }
 
+/// Who a review goes to: the model, and the agent it speaks as if any.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReviewerChoice {
+    pub(crate) model: ResolvedModel,
+    pub(crate) agent: Option<ReviewerAgent>,
+}
+
+/// The owner's agent that gave a review, as it was named then.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReviewerAgent {
+    pub(crate) id: String,
+    pub(crate) name: String,
+}
+
 /// Conservative, documented controls only. An empty list means provider default.
 pub(crate) fn reasoning_efforts(provider: &str, model: &str) -> &'static [&'static str] {
     let provider = canonical_provider(provider);
@@ -226,32 +223,56 @@ pub(crate) fn validate_preference(
     })
 }
 
+/// This chat's own reviewer when one is set, then the owner's workspace
+/// choice, which starts as the model the chat itself uses.
 pub(crate) fn resolve_reviewer(
     state: &DaemonState,
+    agent_id: &str,
     prefs: &ModelPreferences,
     primary: &ResolvedModel,
-) -> Result<ResolvedModel, &'static str> {
-    let choice = match &prefs.reviewer {
-        ModelPreference::Inherit => state.side_model.as_ref().map(|choice| ResolvedModel {
-            provider: canonical_provider(&choice.provider),
-            model: choice.model.clone(),
-            reasoning_effort: None,
+) -> Result<ReviewerChoice, &'static str> {
+    if let ModelPreference::Override {
+        provider,
+        model,
+        reasoning_effort,
+    } = &prefs.reviewer
+    {
+        return Ok(ReviewerChoice {
+            model: ResolvedModel {
+                provider: provider.clone(),
+                model: model.clone(),
+                reasoning_effort: reasoning_effort.clone(),
+            },
+            agent: None,
+        });
+    }
+    match state.second_opinion().reviewer {
+        Reviewer::Model { provider, model } => Ok(ReviewerChoice {
+            model: ResolvedModel {
+                provider,
+                model,
+                reasoning_effort: None,
+            },
+            agent: None,
         }),
-        ModelPreference::Override {
-            provider,
-            model,
-            reasoning_effort,
-        } => Some(ResolvedModel {
-            provider: provider.clone(),
-            model: model.clone(),
-            reasoning_effort: reasoning_effort.clone(),
+        // An agent asked about its own reply reviews it like any fresh reader.
+        Reviewer::Agent { agent_id: reviewer } if reviewer != agent_id => {
+            let runtime = state.agents.get(&reviewer).ok_or(
+                "The agent chosen for second opinions no longer exists; choose another in Settings",
+            )?;
+            Ok(ReviewerChoice {
+                model: ResolvedModel::of(runtime.config()),
+                agent: Some(ReviewerAgent {
+                    id: reviewer,
+                    name: runtime.config().name.clone(),
+                }),
+            })
+        }
+        Reviewer::SameModel | Reviewer::Agent { .. } => Ok(ReviewerChoice {
+            model: primary.clone(),
+            agent: None,
         }),
     }
-    .ok_or("Choose a reviewer model or configure a different side-task model")?;
-    if choice.same_model(primary) {
-        return Err("Choose a reviewer different from the chat's primary model");
-    }
-    Ok(choice)
 }
 
 #[derive(Serialize)]
@@ -312,6 +333,16 @@ pub(crate) async fn provider_available(state: &SharedDaemonState, provider: &str
     }
 }
 
+/// A reviewer on the chat's own provider can answer whenever the chat can.
+pub(crate) async fn reviewer_available(
+    state: &SharedDaemonState,
+    reviewer: &ResolvedModel,
+    primary: &ResolvedModel,
+) -> bool {
+    canonical_provider(&reviewer.provider) == canonical_provider(&primary.provider)
+        || provider_available(state, &reviewer.provider).await
+}
+
 pub(crate) async fn view(
     state: &SharedDaemonState,
     agent: &str,
@@ -328,7 +359,7 @@ pub(crate) async fn view(
         (
             record.model_preferences.clone(),
             primary.clone(),
-            resolve_reviewer(&guard, &record.model_preferences, &primary),
+            resolve_reviewer(&guard, agent, &record.model_preferences, &primary),
             guard.provider_checks.clone(),
             guard.provider_keys.clone(),
             guard.chatgpt_auth.clone(),
@@ -365,7 +396,9 @@ pub(crate) async fn view(
         }
     }
     let (reviewer, reviewer_unavailable_reason) = match candidate {
-        Ok(choice) if provider_available(state, &choice.provider).await => (Some(choice), None),
+        Ok(ReviewerChoice { model, .. }) if reviewer_available(state, &model, &primary).await => {
+            (Some(model), None)
+        }
         Ok(_) => (
             None,
             Some("The reviewer provider is unavailable; connect it in Models".into()),
@@ -536,25 +569,6 @@ mod tests {
             reasoning_effort: Some("high".into())
         })
         .is_err());
-    }
-
-    #[test]
-    fn subscription_transport_and_model_aliases_do_not_create_false_independence() {
-        let first = ResolvedModel {
-            provider: "openai".into(),
-            model: "gpt-5.4".into(),
-            reasoning_effort: None,
-        };
-        let same = ResolvedModel {
-            provider: "chatgpt".into(),
-            model: "gpt-5.4-2026-03-05".into(),
-            reasoning_effort: Some("high".into()),
-        };
-        assert!(first.same_model(&same));
-        assert!(!first.same_model(&ResolvedModel {
-            model: "gpt-5.4-mini".into(),
-            ..same
-        }));
     }
 
     #[test]

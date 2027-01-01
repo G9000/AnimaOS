@@ -76,6 +76,7 @@ fn chat_controls_are_native_and_cannot_target_arbitrary_chats() {
         "compact_chat",
         "export_chat",
         "change_look",
+        "offer_second_opinion",
         "manage_chat_goal",
     ] {
         let descriptor = registry.descriptor(name).expect("native owner control");
@@ -484,6 +485,7 @@ fn registry_defines_every_registered_tool_schema() {
             &["keepLatestExchanges", "focus"][..],
         ),
         ("export_chat", &[][..], &[][..]),
+        ("offer_second_opinion", &[][..], &[][..]),
         (
             "change_look",
             &[][..],

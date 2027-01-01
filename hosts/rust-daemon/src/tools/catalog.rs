@@ -210,6 +210,7 @@ impl RunToolCatalog {
                             | "compact_chat"
                             | "export_chat"
                             | "change_look"
+                            | crate::second_opinion::OFFER_TOOL
                             | "set_agent_talk"
                             | "change_personality"
                             | super::about_me::NAME
@@ -846,6 +847,7 @@ impl RunToolCatalog {
             "compact_chat",
             "export_chat",
             "change_look",
+            crate::second_opinion::OFFER_TOOL,
             "set_agent_talk",
             "change_personality",
             super::about_me::NAME,

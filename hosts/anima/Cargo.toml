@@ -18,6 +18,7 @@ native-install = ["bundled-ui", "dep:pelite", "dep:verifysign"]
 [dependencies]
 anima-daemon = { path = "../rust-daemon" }
 axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
 dialoguer = { version = "0.12", default-features = false }
 directories = "6"
@@ -26,6 +27,7 @@ getrandom = "0.4"
 minisign-verify = "0.3"
 open = "5"
 process-wrap = { version = "=10.0.1", default-features = false, features = ["tokio1", "creation-flags", "job-object", "kill-on-drop", "process-group"] }
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 rfd = "0.17.2"
 rust-embed = { version = "8", features = ["mime-guess"], optional = true }

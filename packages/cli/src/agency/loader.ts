@@ -8,7 +8,11 @@ import type {
   WorkspaceFile,
 } from './types.js';
 
-const STRATEGIES: readonly LaunchStrategy[] = ['supervisor', 'dynamic', 'round-robin'];
+const STRATEGIES: readonly LaunchStrategy[] = [
+  'supervisor',
+  'dynamic',
+  'round-robin',
+];
 
 /**
  * Check whether an `anima.yaml` workspace file exists in the given directory.
@@ -32,7 +36,10 @@ function loadAgent(a: Record<string, unknown>): AgentDefinition {
     style: a.style as string | undefined,
     system: (a.system as string) ?? '',
     model: a.model as string | undefined,
-    provider: typeof a.provider === 'string' ? a.provider.trim() || undefined : undefined,
+    provider:
+      typeof a.provider === 'string'
+        ? a.provider.trim() || undefined
+        : undefined,
     tools: a.tools as string[] | undefined,
   };
 }
@@ -55,7 +62,9 @@ export function loadWorkspace(dir: string): WorkspaceFile {
   const parsed = load(raw) as Record<string, unknown>;
 
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error(`Invalid workspace file: ${filePath} is not a valid YAML object`);
+    throw new Error(
+      `Invalid workspace file: ${filePath} is not a valid YAML object`,
+    );
   }
 
   if (!parsed.name || typeof parsed.name !== 'string') {
@@ -70,7 +79,9 @@ export function loadWorkspace(dir: string): WorkspaceFile {
   }
   for (const agent of agents) {
     if (!agent.name.trim() || !agent.system.trim()) {
-      throw new Error('Every agent in the workspace file needs a name and a system prompt');
+      throw new Error(
+        'Every agent in the workspace file needs a name and a system prompt',
+      );
     }
   }
 
@@ -78,7 +89,9 @@ export function loadWorkspace(dir: string): WorkspaceFile {
     name: parsed.name as string,
     description: (parsed.description as string) ?? '',
     mission: typeof parsed.mission === 'string' ? parsed.mission : undefined,
-    values: Array.isArray(parsed.values) ? (parsed.values as string[]) : undefined,
+    values: Array.isArray(parsed.values)
+      ? (parsed.values as string[])
+      : undefined,
     model: (parsed.model as string) ?? 'gpt-4o',
     provider: (parsed.provider as string) ?? 'openai',
     agents,
@@ -92,11 +105,17 @@ export function loadWorkspace(dir: string): WorkspaceFile {
  */
 export function formAgency(
   workspace: WorkspaceFile,
-  options: { lead?: string; strategy?: string; maxParallelDelegations?: number } = {}
+  options: {
+    lead?: string;
+    strategy?: string;
+    maxParallelDelegations?: number;
+  } = {},
 ): AgencyConfig {
   const strategy = (options.strategy ?? 'supervisor') as LaunchStrategy;
   if (!STRATEGIES.includes(strategy)) {
-    throw new Error(`Unknown strategy "${options.strategy}". Use one of: ${STRATEGIES.join(', ')}`);
+    throw new Error(
+      `Unknown strategy "${options.strategy}". Use one of: ${STRATEGIES.join(', ')}`,
+    );
   }
   const wanted = options.lead?.trim().toLowerCase();
   const lead = wanted
@@ -104,7 +123,7 @@ export function formAgency(
     : workspace.agents[0];
   if (!lead) {
     throw new Error(
-      `No agent named "${options.lead}". Agents: ${workspace.agents.map((a) => a.name).join(', ')}`
+      `No agent named "${options.lead}". Agents: ${workspace.agents.map((a) => a.name).join(', ')}`,
     );
   }
   return {
@@ -120,6 +139,5 @@ export function formAgency(
       : {}),
     lead,
     members: workspace.agents.filter((agent) => agent !== lead),
-    workspace,
   };
 }

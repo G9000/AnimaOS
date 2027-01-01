@@ -10,6 +10,8 @@ export type SecondOpinionApi = Pick<
 
 /** What a reply shows and does about its second opinion. */
 export interface SecondOpinions {
+  /** The owner lets agents offer one; `/review` works either way. */
+  offers: boolean;
   /** The newest review of this reply, if any. */
   reviewFor(messageId: string): ChatReview | null;
   /** Asks the reviewer model about this reply. */
@@ -34,6 +36,7 @@ export function useSecondOpinions(
   sessionId: string,
   clearGeneration: number,
   refreshKey: unknown = 0,
+  offers = false,
 ): SecondOpinions | undefined {
   const [reviews, setReviews] = useState<ChatReview[]>([]);
   const [starting, setStarting] = useState(false);
@@ -143,8 +146,8 @@ export function useSecondOpinions(
   return useMemo(
     () =>
       api
-        ? { reviewFor, request, cancel, busy: starting || running, error }
+        ? { offers, reviewFor, request, cancel, busy: starting || running, error }
         : undefined,
-    [api, reviewFor, request, cancel, starting, running, error],
+    [api, offers, reviewFor, request, cancel, starting, running, error],
   );
 }

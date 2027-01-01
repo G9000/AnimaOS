@@ -133,7 +133,6 @@ describe('CLI daemon-backed command cutover', () => {
       model: 'gpt-4o-mini',
       provider: 'openai',
       name: 'task-agent',
-      tui: false,
     });
 
     expect(mockDaemonClient.agents.create).toHaveBeenCalledWith({
@@ -389,7 +388,6 @@ describe('CLI daemon-backed command cutover', () => {
         model: 'gpt-4o-mini',
         provider: 'openai',
         name: 'task-agent',
-        tui: false,
       }),
     ).resolves.toBeUndefined();
 
@@ -406,7 +404,6 @@ describe('CLI daemon-backed command cutover', () => {
         model: 'gpt-4o-mini',
         name: 'task-agent',
         apiKey: 'private-value',
-        tui: false,
         strategy,
       });
     }
