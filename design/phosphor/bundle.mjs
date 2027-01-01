@@ -1,4 +1,5 @@
 // Run after replacing a reusable asset. The optional output is a standalone HTML copy.
+// Add walkthrough.html as a second argument to bundle the walkthrough instead of the guide.
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const text = (name) => readFile(join(here, name), 'utf8');
 const output = process.argv[2];
+const source = process.argv[3] || 'index.html';
 const mime = {
   '.woff2': 'font/woff2',
   '.csv': 'text/csv',
@@ -62,11 +64,15 @@ await writeFile(
 if (output) {
   if (extname(output) !== '.html')
     throw new Error('Choose an unused .html output path.');
-  const files = {
-    ...reusable,
-    ...(await encode([...(await inventory('references'))])),
-  };
-  const index = await text('index.html');
+  const files =
+    source === 'index.html'
+      ? { ...reusable, ...(await encode([...(await inventory('references'))])) }
+      : Object.fromEntries(
+          Object.entries(reusable).filter(([path]) =>
+            /^(artwork|brand|fonts|icons)\//.test(path),
+          ),
+        );
+  const index = await text(source);
   const styles = await Promise.all(
     [...index.matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"/g)].map(
       ([, path]) => text(path),

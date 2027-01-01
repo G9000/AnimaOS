@@ -253,6 +253,41 @@ for (const [, key, label] of cases)
   record('Setup recovery', key, label, 'screens/' + mappings.recovery[key]);
 if (screenTitles.size !== catalog.flatMap(([, , views]) => views).length)
   failures.push('Repeated screen ID');
+
+// The record of decisions has to match the screens and files it talks about.
+const gold = runInNewContext((await read('gold.js')) + '\nphGold');
+const listed = [
+  ...gold.approved,
+  ...gold.waiting,
+  ...Object.keys(gold.replaced),
+];
+for (const id of listed)
+  if (!screenTitles.has(id)) failures.push('gold.js names no screen: ' + id);
+if (new Set(listed).size !== listed.length)
+  failures.push('gold.js lists a screen twice');
+if (gold.decisions.some(([date]) => date > gold.updated))
+  failures.push('gold.js: `updated` is older than its newest decision');
+const setupQuestions = new Set(
+  [...(await read('setup.js')).matchAll(/^    (\w+): \{\n/gm)].map((m) => m[1]),
+);
+for (const link of [
+  gold.latest.page,
+  ...gold.latest.shots.flatMap(([view, , shot]) => [
+    gold.latest.page + '#' + view,
+    shot,
+  ]),
+  ...Object.values(gold.replaced),
+  ...gold.more.map(([path]) => path),
+  ...gold.next.flatMap(([, , path]) => path ?? []),
+]) {
+  const [path, view] = link.split('#');
+  if (path === 'setup.html' && view && !setupQuestions.has(view))
+    failures.push('gold.js: no setup question ' + view);
+  await readFile(resolve(here, path)).catch(() =>
+    failures.push('gold.js: missing file ' + path),
+  );
+}
+
 const iconFiles = (await readdir(resolve(here, 'icons'))).filter((f) =>
   f.endsWith('.svg'),
 );

@@ -56,8 +56,12 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
     const control = area.closest('.ph-compose');
     const send = control.querySelector('.send');
     if (send) {
+      const text = Boolean(area.value.trim());
+      const talk = control.querySelector('.talk');
+      send.hidden = !text;
+      if (talk) talk.hidden = text;
       send.disabled =
-        !area.value.trim() ||
+        !text ||
         Boolean(
           control.closest('.ph-thread')?.querySelector('.ph-feedback.offline'),
         );
@@ -78,12 +82,9 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
     thread.querySelector('.ph-greeting')?.remove();
     const transcript = thread.querySelector('.ph-transcript') || thread;
     const turn = document.createElement('article');
-    turn.className = 'ph-turn';
-    mount(
-      turn,
-      '<div class="ph-byline"><strong>You</strong><time>Preview only</time></div><p></p>',
-    );
-    turn.querySelector('p').textContent = text;
+    turn.className = 'ph-turn ph-asked';
+    mount(turn, '<time>Now</time><h3></h3>');
+    turn.querySelector('h3').textContent = text;
     const attachments = thread.querySelector('.ph-chips:has(.ph-file-chip)');
     if (attachments) {
       attachments.querySelectorAll('button').forEach((b) => b.remove());
@@ -96,7 +97,21 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
     }
     draft.value = '';
     updateDraft(draft);
-    draft.focus();
+    draft.focus({ preventScroll: true });
+    // Your new message goes to the top of the view, with room below for the answer.
+    let view = thread.parentElement;
+    while (view && !/auto|scroll/.test(getComputedStyle(view).overflowY))
+      view = view.parentElement;
+    if (!view) return;
+    transcript.style.minHeight =
+      turn.getBoundingClientRect().top -
+      transcript.getBoundingClientRect().top +
+      view.clientHeight -
+      (thread.querySelector('.ph-write')?.offsetHeight || 0) -
+      40 +
+      'px';
+    view.scrollTop +=
+      turn.getBoundingClientRect().top - view.getBoundingClientRect().top - 72;
   }
   function segment(button) {
     const parent = button.closest('.ph-segments');
@@ -135,7 +150,8 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
       }
       case 'Diagram zoom': {
         const viewport = scope.querySelector('[data-diagram]');
-        viewport.querySelector('svg').style.width = state === 'Fit' ? '100%' : state;
+        viewport.querySelector('svg').style.width =
+          state === 'Fit' ? '100%' : state;
         viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
         break;
       }
@@ -234,7 +250,20 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
     result.role = 'status';
     result.tabIndex = -1;
     mount(result, notice(message, tone));
-    el.replaceWith(result);
+    // An answered request leaves the message box and its result joins the chat.
+    const box = button.closest('.ph-box.asking');
+    if (box) {
+      const thread = box.closest('.ph-thread');
+      const fresh = document.createElement('div');
+      mount(fresh, phPatterns.composer());
+      const write = box.closest('.ph-write');
+      if (thread) {
+        thread.querySelector('.ph-transcript').append(result);
+        thread.parentElement.querySelector('.ph-home small').textContent =
+          'Ready';
+      } else write.before(result);
+      write.replaceWith(fresh.firstElementChild);
+    } else el.replaceWith(result);
     result.focus({ preventScroll: true });
   }
   function download(name, data, type = 'text/plain') {
@@ -386,12 +415,12 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
       case 'preview-undo':
         return outcome(button, 'Previous draft restored in the preview.');
       case 'plan-update': {
-        const draft = scope.querySelector('.ph-inset textarea');
+        const draft = scope.querySelector('.ph-asking textarea');
         if (!draft.value.trim()) {
           draft.focus();
           return;
         }
-        const old = scope.querySelector('.ph-inset');
+        const old = scope.querySelector('.ph-asking');
         const note = draft.value;
         mount(
           old,
@@ -571,6 +600,57 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
         return notify(
           'Kokoro is ready in this example. No files were downloaded.',
         );
+      case 'live-mic':
+      case 'live-camera':
+      case 'live-screen': {
+        const call = button.closest('.ph-live');
+        button.setAttribute(
+          'aria-pressed',
+          String(button.getAttribute('aria-pressed') !== 'true'),
+        );
+        const mic = call.querySelector('[data-act="live-mic"]');
+        const screen = call.querySelector('[data-act="live-screen"]');
+        const camera = call.querySelector('[data-act="live-camera"]');
+        // Anima sees one view at a time.
+        if (button === camera) screen.setAttribute('aria-pressed', 'false');
+        if (button === screen) camera.setAttribute('aria-pressed', 'false');
+        const seeing = camera.getAttribute('aria-pressed') === 'true';
+        const muted = mic.getAttribute('aria-pressed') === 'true';
+        const screenShared = screen.getAttribute('aria-pressed') === 'true';
+        const sharing = seeing || screenShared;
+        call.querySelector('.ph-live-orb').hidden = sharing && !muted;
+        call.querySelector('.ph-live-share').hidden = !sharing || muted;
+        call.querySelector(':scope > h3').textContent = muted
+          ? sharing
+            ? 'Sharing paused'
+            : 'Mic off'
+          : seeing
+            ? 'Sample camera on'
+            : sharing
+              ? 'Sample screen shared'
+              : 'Listening';
+        screen.disabled = muted && !screenShared;
+        camera.disabled = muted && !seeing;
+        const label = sharing
+          ? muted
+            ? 'Resume both'
+            : 'Pause both'
+          : muted
+            ? 'Unmute'
+            : 'Mute';
+        mount(mic, icon(muted ? 'play' : sharing ? 'pause' : 'mic') + label);
+        mount(
+          camera,
+          seeing ? icon('stop') + 'Stop camera' : icon('eye') + 'Camera',
+        );
+        mount(
+          screen,
+          screenShared
+            ? icon('stop') + 'Stop sharing'
+            : icon('computer') + 'Share screen',
+        );
+        return;
+      }
       case 'voice-preview':
       case 'wave':
         return play(scope, button);
@@ -581,7 +661,7 @@ function phInteractions({ asset, copy, notify, jump, mount }) {
       case 'copy': {
         const part = button.closest('.ph-turn');
         const body = [...part.children]
-          .filter((n) => !n.matches('.ph-byline'))
+          .filter((n) => !n.matches('.ph-byline, .ph-turn-tools, time'))
           .map((n) => n.innerText)
           .join('\n');
         return copy(body, 'Response copied');

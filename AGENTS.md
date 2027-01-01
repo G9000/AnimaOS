@@ -21,6 +21,10 @@
 | `apps/*` | Web console, playground, end-to-end tests and Astro sites. |
 | `tools/workspace-dev` | Host selection, ports and process orchestration. `rust` is the only supported host. Keep host details out of clients. |
 
+### Design
+
+`design/phosphor` is the source of truth for how Anima looks. Read `gold.js` there before any UI work: it lists the rules, what the owner approved and what was tried and dropped. Change the design there first, following "Keep it current" in its `README.md`. Only the owner's own yes makes a screen approved.
+
 ### Web console UI
 
 Before using ui-sdk, follow the `ui-sdk` skill if installed and read `node_modules/@ui-sdk/react/docs/llms.txt` from `apps/web`. To build a new component, also search `node_modules/@ui-sdk/react/docs/core.md` by heading and read `rendering.md` in the same directory.

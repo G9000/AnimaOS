@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Anima · Whole app walkthrough</title>
+    <meta
+      name="claude:search"
+      content="Clickable design mock-up of the Anima assistant app, from setup to a working day. A person steps through 24 screens or clicks inside the app: chat, approvals, talking, projects and settings. Black background, thin lines, small pink pixel icons."
+    />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="components.css" />
+    <link rel="stylesheet" href="patterns.css" />
+    <link rel="stylesheet" href="walkthrough.css" />
+    <script src="catalog.js" defer></script>
+    <script src="downloads/offline.js" defer></script>
+    <script src="artwork/motion.js" defer></script>
+    <script src="library/screens.js" defer></script>
+    <script src="library/parts.js" defer></script>
+    <script src="library/conversation.js" defer></script>
+    <script src="library/onboarding.js" defer></script>
+    <script src="library/workspace.js" defer></script>
+    <script src="library/personal.js" defer></script>
+    <script src="library/agents.js" defer></script>
+    <script src="library/connections.js" defer></script>
+    <script src="library/operations.js" defer></script>
+    <script src="library/details.js" defer></script>
+    <script src="library/preferences.js" defer></script>
+    <script src="library/management.js" defer></script>
+    <script src="library/controls.js" defer></script>
+    <script src="walkthrough.js" defer></script>
+  </head>
+  <body>
+    <main class="walk-stage">
+      <div id="view" tabindex="-1" aria-label="Anima preview">
+        <div id="scene" class="ph-scene"></div>
+      </div>
+    </main>
+    <footer class="walk-bar">
+      <label
+        ><span class="walk-hidden">Step</span
+        ><select id="step"></select
+      ></label>
+      <p id="about" role="status"></p>
+      <button type="button" id="phone" aria-pressed="false">Phone</button>
+      <button type="button" id="back">Back</button>
+      <button type="button" id="next">Next</button>
+    </footer>
+    <p id="notice" role="status" hidden></p>
+  </body>
+</html>

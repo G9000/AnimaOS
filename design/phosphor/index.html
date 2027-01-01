@@ -10,11 +10,16 @@
       content="Explore the Anima console in Phosphor, from onboarding and chat to settings and recovery. Try components, trace design sources and download reusable assets."
     />
     <title>Phosphor · Anima design system</title>
+    <meta
+      name="claude:search"
+      content="Design system and source of truth for the Anima assistant app. The Today page shows what is approved, what is waiting, the rules, the decisions and what was dropped. Then 263 screens, components, pixel icons, colors and type. Black background, thin lines, one pink."
+    />
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="components.css" />
     <link rel="stylesheet" href="guide.css" />
     <link rel="stylesheet" href="patterns.css" />
     <link rel="stylesheet" href="library.css" />
+    <link rel="stylesheet" href="today.css" />
     <script src="catalog.js" defer></script>
     <script src="downloads/offline.js" defer></script>
     <script src="artwork/motion.js" defer></script>
@@ -34,6 +39,8 @@
     <script src="library/controls.js" defer></script>
     <script src="library/specimens.js" defer></script>
     <script src="library/browser.js" defer></script>
+    <script src="gold.js" defer></script>
+    <script src="today.js" defer></script>
     <script src="guide.js" defer></script>
   </head>
   <body>
@@ -41,11 +48,7 @@
       <a href="#content" class="skip">Skip to the collection</a>
       <header class="mast">
         <div class="wrap mast-inner">
-          <a
-            href="#overview"
-            class="brand"
-            aria-label="Anima design system home"
-          >
+          <a href="#today" class="brand" aria-label="Anima design system home">
             <img
               src="brand/anima-wordmark.svg"
               width="84"
@@ -91,6 +94,7 @@
       </header>
       <div class="wrap">
         <nav class="sections" aria-label="Design system">
+          <a href="#today" data-section="today">Today</a>
           <a href="#screens" data-section="screens">Screens</a>
           <a href="#components" data-section="components">Components</a>
           <a href="#icons" data-section="icons">Icons</a>
@@ -157,6 +161,7 @@
                   <div class="viewer-title">
                     <div id="scene-group"></div>
                     <h3 id="scene-name" aria-live="polite" tabindex="-1"></h3>
+                    <p id="scene-status"></p>
                   </div>
                   <div class="viewer-tools">
                     <div
@@ -279,7 +284,72 @@
               aria-label="Expanded design preview"
             ></dialog>
           </section>
-          <section data-page="overview" aria-labelledby="index-title">
+          <section data-page="today" class="gold" aria-labelledby="gold-title">
+            <header class="section-head">
+              <h2 id="gold-title">Where the design stands</h2>
+              <p id="gold-date"></p>
+            </header>
+            <div class="gold-latest">
+              <div id="gold-shots"></div>
+              <div class="gold-side">
+                <h3 id="gold-latest-title"></h3>
+                <p id="gold-latest-note"></p>
+                <a id="gold-play" class="ph-button ph-button--primary"
+                  >Play it</a
+                >
+                <h3>Next</h3>
+                <ol id="gold-next" class="gold-list"></ol>
+                <h3>Waiting for your answer</h3>
+                <ul id="gold-questions" class="gold-list"></ul>
+              </div>
+            </div>
+            <div class="gold-block">
+              <div>
+                <h3>Every screen</h3>
+                <p id="gold-total"></p>
+              </div>
+              <ul id="gold-areas"></ul>
+            </div>
+            <div class="gold-block">
+              <div>
+                <h3>Our rules</h3>
+                <p>Every screen follows these.</p>
+              </div>
+              <ul id="gold-rules" class="gold-list gold-two"></ul>
+            </div>
+            <div class="gold-block">
+              <div>
+                <h3>What we decided</h3>
+                <p>Newest first.</p>
+              </div>
+              <ul id="gold-decisions" class="gold-list"></ul>
+            </div>
+            <div class="gold-block">
+              <div>
+                <h3>Tried and dropped</h3>
+                <p>So they don’t come back by accident.</p>
+              </div>
+              <ul id="gold-dropped" class="gold-list gold-two"></ul>
+            </div>
+            <div class="gold-block">
+              <div>
+                <h3>To fix in the app</h3>
+                <p>The app still has its earlier look.</p>
+              </div>
+              <ul id="gold-building" class="gold-list gold-two"></ul>
+            </div>
+            <div class="gold-block">
+              <div>
+                <h3>Play and look</h3>
+              </div>
+              <nav
+                id="gold-more"
+                class="gold-list gold-two"
+                aria-label="Playable designs"
+              ></nav>
+            </div>
+          </section>
+          <section data-page="overview" aria-labelledby="index-title" hidden>
             <header class="section-head mosaic-head">
               <div>
                 <h2 id="index-title">Screen index</h2>
@@ -373,10 +443,10 @@
                 <p>
                   Example links to a matching design. Adapted marks an earlier
                   flow updated for Phosphor. Study marks a retired or proposed
-                  control or a brand exploration. Index points to the section for a
-                  board divider or shared resource. Related shows an additional
-                  state of a shared component. The index records design
-                  examples. Production behavior needs separate testing.
+                  control or a brand exploration. Index points to the section
+                  for a board divider or shared resource. Related shows an
+                  additional state of a shared component. The index records
+                  design examples. Production behavior needs separate testing.
                 </p>
               </details>
             </div>
@@ -389,7 +459,7 @@
                   <div>
                     <h2 id="icons-title">Pixel icons</h2>
                     <p id="count" aria-live="polite">
-                      78 icons · 2 small variants
+                      79 icons · 2 small variants
                     </p>
                   </div>
                   <input
@@ -1080,6 +1150,18 @@
               </figure>
             </div>
             <div class="resources" data-local>
+              <a
+                href="references/anima-app-walkthrough.html"
+                target="_blank"
+                rel="noopener"
+                >Whole app walkthrough</a
+              >
+              <a
+                href="references/anima-app-storyboard.png"
+                target="_blank"
+                rel="noopener"
+                >Whole app storyboard</a
+              >
               <a
                 href="references/anima-first-reply-flow.html"
                 target="_blank"

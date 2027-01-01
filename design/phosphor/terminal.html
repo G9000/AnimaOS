@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Anima · Terminal walkthrough</title>
+    <meta
+      name="claude:search"
+      content="Clickable design mock-up of the terminal screen of the Anima assistant, opened with anima doctor. Four pages show health, usage, what is available and what is happening now. Black background, thin pink frames and an orb made of dots."
+    />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="walkthrough.css" />
+    <link rel="stylesheet" href="terminal.css" />
+    <script src="terminal-draw.js" defer></script>
+    <script src="terminal.js" defer></script>
+  </head>
+  <body>
+    <main class="term-stage" id="stage">
+      <canvas
+        id="term"
+        tabindex="0"
+        role="application"
+        aria-label="Anima in a terminal"
+        aria-describedby="screen"
+      ></canvas>
+      <pre id="screen" class="walk-hidden"></pre>
+    </main>
+    <!-- For looking through the design. It is not part of the app. -->
+    <footer class="walk-bar">
+      <label
+        ><span class="walk-hidden">Step</span
+        ><select id="step"></select
+      ></label>
+      <p id="about" role="status"></p>
+      <button type="button" id="small" aria-pressed="false">
+        Small window
+      </button>
+      <button type="button" id="back">Back</button>
+      <button type="button" id="next">Next</button>
+    </footer>
+  </body>
+</html>

@@ -58,16 +58,17 @@
   display: flex;
   gap: 11px;
   align-items: center;
-  background: var(--ph-field);
+  background: var(--ph-glass);
+  box-shadow: inset 0 0 0 1px var(--ph-edge);
   padding: 0 12px;
   border-radius: 3px;
   height: 42px;
 }
 .find-scene:hover {
-  background: var(--ph-field-hover);
+  background: var(--ph-glass-hover);
 }
 .find-scene:focus-within {
-  background: var(--ph-field-active);
+  background: var(--ph-tint);
   box-shadow: inset 0 -2px var(--ph-focus);
 }
 .find-scene input {
@@ -161,13 +162,13 @@
 }
 .family-items button[aria-current] {
   color: var(--ph-focus);
-  background: #1b1119;
+  background: var(--ph-tint);
   font-weight: 530;
   border-color: var(--ph-focus);
 }
 .family-name:hover,
 .family-items button:not([aria-current]):hover {
-  background: #121214;
+  background: var(--ph-glass);
   color: var(--ph-ink);
 }
 .no-matches {
@@ -241,7 +242,8 @@
 .viewer-tools button:hover,
 .scene-steps button:hover {
   color: var(--ph-ink);
-  background: var(--ph-panel);
+  background: var(--ph-glass);
+  box-shadow: inset 0 0 0 1px var(--ph-edge);
 }
 .viewer-tools button[aria-pressed='true'] {
   color: var(--ph-focus);
@@ -455,7 +457,7 @@ html.viewing-screen {
   overflow-wrap: anywhere;
 }
 .audit-row:hover {
-  background: #101012;
+  background: var(--ph-glass);
 }
 .audit-row :is(small, code) {
   display: block;
@@ -598,7 +600,8 @@ html.viewing-screen {
     width: 100%;
     min-width: 0;
     height: 42px;
-    background: var(--ph-panel);
+    background: var(--ph-glass);
+    box-shadow: inset 0 0 0 1px var(--ph-edge);
     font-size: 14px;
     padding: 0 9px;
     border-radius: 3px;
@@ -968,6 +971,11 @@ html.viewing-screen {
   margin: 0;
   transform-origin: center center;
   transform: translate(-50%, -50%) scale(var(--sample-scale, 0.01));
+}
+/* A scaled thumbnail has no scrolling view for the message box to stick to. */
+.mosaic-window .ph-write {
+  position: relative;
+  bottom: auto;
 }
 .mosaic-caption {
   display: flex;
