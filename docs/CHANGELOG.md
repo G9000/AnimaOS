@@ -1,5 +1,11 @@
 # Documentation changelog
 
+## 2027-01-01
+
+- Add [`anima doctor`](../apps/docs/src/content/docs/doctor.mdx), a terminal check-up for an installed Anima. It replaces the old terminal app behind `animaos launch`, and its pages are gone. `launch` and `run` always print plain text and still accept `--no-tui`, which now does nothing.
+
+- Agents are now small 3D characters that act out what they are doing. Describe where they appear and how an owner's picture becomes one in the [console design guide](../apps/web/DESIGN.md#agent-characters).
+
 ## 2026-12-30
 
 - Document [model discovery and token usage](../apps/docs/src/content/docs/cli/providers.mdx) for ChatGPT, API providers, Ollama and vLLM. Add the [models command](../apps/docs/src/content/docs/cli/daemon.mdx) and [SDK catalog reads](../apps/docs/src/content/docs/sdk/client.mdx). Explain how the daemon handles provider credentials.

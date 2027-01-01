@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -10,6 +11,7 @@ import { StrictMode, useState, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toolNamesForProfile } from '../lib/agent-access';
+import { saveAppearancePreferences } from '../lib/appearance-preferences';
 import { daemon, systemApi } from '../lib/daemon-api';
 import type { HashPage, HashRoute } from '../lib/hash-route';
 import type { AgentDetail } from '../lib/types';
@@ -302,7 +304,16 @@ describe('WorkspaceShell', () => {
     expect(screen.getByText('New agent setup')).toBeVisible();
   });
 
-  it('keeps a ready agent quiet in the menu and falls back to its orb', async () => {
+  it('applies a theme change while it is open', () => {
+    render(<Shell />);
+    const root = document.documentElement;
+    act(() => saveAppearancePreferences({ theme: 'light' }));
+    expect(root).toHaveAttribute('data-appearance-theme', 'light');
+    act(() => saveAppearancePreferences({ theme: 'dark' }));
+    expect(root).toHaveAttribute('data-appearance-theme', 'dark');
+  });
+
+  it('keeps a ready agent quiet in the menu and gives it a character of its own', async () => {
     const user = userEvent.setup();
     const main = agent('nova', 'Nova', 1);
     const view = render(
@@ -320,7 +331,10 @@ describe('WorkspaceShell', () => {
     expect(scout).toHaveAttribute('title', 'Research and news');
     for (const img of view.container.querySelectorAll('.agent-switch-menu img'))
       fireEvent.error(img);
-    expect(scout.querySelector('.halo-orb')).not.toBeNull();
+    expect(scout.querySelector('.halo-orb')).toHaveAttribute(
+      'data-body',
+      'ghost',
+    );
   });
 
   it('holds places that would leave Settings while a change is saving', async () => {

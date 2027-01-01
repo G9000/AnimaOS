@@ -55,12 +55,14 @@ import {
   XIcon,
 } from './icons';
 import { onOpenInbox } from '../lib/inbox-events';
-import { HeaderContextProvider, HeaderOptionsSlot } from '../lib/header-context';
-import { HeaderContextLine } from './HeaderContextLine';
 import {
-  accentHex,
-  useDocumentAppearance,
-} from '../lib/appearance-preferences';
+  HeaderContextProvider,
+  HeaderOptionsSlot,
+} from '../lib/header-context';
+import { HeaderContextLine } from './HeaderContextLine';
+import { selectDefaultAgent } from '../lib/agent-access';
+import { useDocumentAppearance } from '../lib/appearance-preferences';
+import { giveCharacterBodies } from '../lib/orb-style-preferences';
 
 /** Other chats the agent menu shows before "See all". */
 const MAX_MENU_CHATS = 3;
@@ -244,7 +246,8 @@ function SessionDrawer({
     // control that handles its own Escape (a row menu or the rename field)
     // closes only itself.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
+        return;
       if (event.key === 'Escape') {
         event.preventDefault();
         closeRef.current();
@@ -469,7 +472,13 @@ export function WorkspaceShell({
   const page = availablePage(route);
   // The message box stays under a Settings page, to ask for a change there.
   const docked = isSettingsPage(page) || page === 'settings';
-  const appearance = useDocumentAppearance();
+  useDocumentAppearance();
+  const firstAgentId = selectDefaultAgent(agents)?.id;
+  const agentIds = JSON.stringify(agents.map((agent) => agent.id));
+  useEffect(
+    () => giveCharacterBodies(firstAgentId, JSON.parse(agentIds)),
+    [firstAgentId, agentIds],
+  );
   const presenceSignals = usePresenceSignals();
   const presence = presenceMode({
     signals: presenceSignals,
@@ -713,8 +722,7 @@ export function WorkspaceShell({
                       })
                 }
                 busy={presence !== 'calm'}
-                presence={page === null ? presence : 'calm'}
-                appearanceAccent={accentHex(appearance)}
+                presence={presence}
                 locked={locked}
                 inMainChat={placeName === 'Main chat' && !sideThread}
                 onOpenMainChat={newChat}
@@ -908,7 +916,9 @@ export function WorkspaceShell({
           searchMessages={searchMessages}
           searchMemories={searchMemories}
           onOpenMessage={onOpenMessage}
-          onOpenMemory={onOpenMemory ?? (() => navigate({ kind: 'page', page: 'memory' }))}
+          onOpenMemory={
+            onOpenMemory ?? (() => navigate({ kind: 'page', page: 'memory' }))
+          }
           mainSessionId={sessions.find((session) => session.mainChat)?.id}
         />
       )}

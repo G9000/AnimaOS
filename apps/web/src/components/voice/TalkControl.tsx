@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import type { TalkController } from '../../hooks/useTalk';
-import { pixelOrb } from '../PixelArt';
+import { AgentCharacter } from '../character/AgentCharacter';
+import { talkMood } from './talk-mood';
 import { PhosphorIcon } from '../PhosphorIcon';
 import { useVoiceMeter, VoiceMeter } from './VoiceMeter';
 
@@ -35,7 +36,14 @@ export function TalkButton({
       disabled={disabled}
       onClick={talk.show}
     >
-      {compact ? <PhosphorIcon name="speaker" /> : <>{pixelOrb}Talk</>}
+      {compact ? (
+        <PhosphorIcon name="speaker" />
+      ) : (
+        <>
+          <AgentCharacter agentId={talk.agentId} still />
+          Talk
+        </>
+      )}
     </Button>
   );
 }
@@ -78,7 +86,7 @@ export function TalkPanel({ talk }: { talk: TalkController }) {
             role="status"
             data-muted={talk.muted || talk.approval || undefined}
           >
-            {pixelOrb}
+            <AgentCharacter agentId={talk.agentId} mood={talkMood(talk)} />
             <span>{talk.label}</span>
             {!talk.muted && !talk.approval && <TalkMeter meter={talk.meter} />}
           </span>

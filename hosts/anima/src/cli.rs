@@ -80,6 +80,17 @@ pub enum Command {
     },
     /// Show whether Anima is running.
     Status,
+    /// Check on Anima: its health, what it used, what it can use and what it
+    /// is doing. Prints plain lines when the output is not a terminal.
+    Doctor {
+        /// Print plain lines and leave. Exits with 0 when all is well, 1 when
+        /// something needs you, and 3 when Anima is not running.
+        #[arg(long)]
+        plain: bool,
+        /// Keep the pictures still.
+        #[arg(long)]
+        still: bool,
+    },
     /// Start the server.
     Start,
     /// Stop the server.
@@ -147,6 +158,13 @@ mod tests {
             })
         );
         assert_eq!(parse(&["run"]), Some(Command::Run));
+        assert_eq!(
+            parse(&["doctor", "--plain"]),
+            Some(Command::Doctor {
+                plain: true,
+                still: false
+            })
+        );
         assert_eq!(
             parse(&["supervise", "--background", "--no-tray"]),
             Some(Command::Supervise {

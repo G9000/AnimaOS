@@ -16,7 +16,7 @@ Separate **engine** from **host**.
 
 The engine (`packages/core-rust`) defines behavior: the agent loop, memory search, swarm coordination, model-provider adapters. `anima-core` has no HTTP, database or filesystem code; everything it needs from the outside arrives through traits. A host wraps the engine and provides reality: the HTTP server, persistence, credentials, connectors, process control.
 
-Today there is one host, `hosts/rust-daemon`, and the SDK, CLI, TUI and web console are thin clients of it. The boundary is the daemon's HTTP/SSE contract, so a client never embeds an engine.
+Today there is one host, `hosts/rust-daemon`, and the SDK, CLI and web console are thin clients of it. The boundary is the daemon's HTTP/SSE contract, so a client never embeds an engine.
 
 ## Memory-First
 
@@ -39,7 +39,7 @@ A single agent is bounded by one model's context window. `anima-swarm` coordinat
 ## Rust + TypeScript
 
 - **Rust** runs the engine and the host: memory-safe, no garbage collector, one deployable binary.
-- **TypeScript** runs the surfaces (SDK, CLI, TUI, web console) where iteration speed and the React ecosystem matter.
+- **TypeScript** runs the surfaces (SDK, CLI, web console) where iteration speed and the React ecosystem matter.
 
 ## What animaOS Is Not
 

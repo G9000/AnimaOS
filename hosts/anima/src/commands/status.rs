@@ -7,7 +7,7 @@ use crate::client::SupervisorClient;
 use crate::supervisor::{ServerState, SupervisorStatus};
 
 /// The exit code when Anima is not running.
-const NOT_RUNNING: u8 = 3;
+pub const NOT_RUNNING: u8 = 3;
 
 pub fn status() -> io::Result<ExitCode> {
     let (paths, cfg) = super::load()?;

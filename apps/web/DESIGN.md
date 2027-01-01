@@ -347,7 +347,7 @@ components:
 
 ## Overview
 
-The owner comes here to talk to an agent and see what it did. Keep the current agent, the conversation and the next action easy to find. The dithered orb identifies the agent in the header. Keep portrait art in onboarding and give the conversation the full reading column.
+The owner comes here to talk to an agent and see what it did. Keep the current agent, the conversation and the next action easy to find. The agent's character identifies it in the header. Keep portrait art in onboarding and give the conversation the full reading column.
 
 Phosphor uses a true-black canvas, flat graphite controls, warm white type and a lowercase wordmark. Keep the accent for attention, the active location and the next action. The main chat stays mounted when the owner opens a setting.
 
@@ -393,7 +393,17 @@ Custom colours keep the owner’s exact fill. The foreground adapts to the fill 
 | `--ph-warning`     | #edbf76 | #814e00 | Waiting or requiring review            |
 | `--ph-error`       | #fa9a9a | #ac3434 | Errors and destructive actions         |
 
-Pair each status colour with a word or icon. Show work in progress in ordinary ink and cancelled work in muted ink. Keep messages and secondary hovers neutral. The owner can give an individual orb its own colour.
+Pair each status colour with a word or icon. Show work in progress in ordinary ink and cancelled work in muted ink. Keep messages and secondary hovers neutral. The owner can give each agent its own colour.
+
+### Agent characters
+
+An agent is a small 3D body drawn in dithered pixels. `components/character/AgentCharacter.tsx` draws it and acts out what the agent is doing.
+
+- Show it in the header on every screen, on the Talk button and beside the step being worked on. The agent menu and the look chooser show it too. Do not put it above the greeting, beside messages, on the approval box or behind text.
+- Keep the words beside it. They carry the meaning, and assistive technology skips the drawing.
+- The first agent is the wisp. Each further agent gets a body of its own once. An owner's picture replaces the body: a see-through picture becomes a solid cut-out with eyes, and an ordinary photo becomes a round token without them.
+- **Keep characters still** and the system's reduced motion setting hold one pose for each mood. The Talk button always holds still.
+- Looks are saved in the browser, not on the agent.
 
 ## Typography
 

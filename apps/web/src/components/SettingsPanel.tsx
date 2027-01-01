@@ -42,7 +42,6 @@ import { ChatGptConnection } from './ChatGptConnection';
 import { ChatGptModelSelect } from './ChatGptModelSelect';
 import { AgentFilesPanel } from './AgentFilesPanel';
 import { AgentAvatar } from './AgentAvatar';
-import { pixelOrb } from './PixelArt';
 import { AgentPicture } from './AgentPicture';
 import { TaskRegressionPanel } from './task-regressions/TaskRegressionPanel';
 import { PersonalityEditor } from './personality/PersonalityEditor';
@@ -362,14 +361,7 @@ export function SettingsPanel({
               part="profile"
               title={agent.name}
               description={isMainAgent ? 'Main agent' : 'Helper agent'}
-              icon={
-                <AgentAvatar
-                  id={agent.id}
-                  name={agent.name}
-                  size={36}
-                  fallback={pixelOrb}
-                />
-              }
+              icon={<AgentAvatar id={agent.id} name={agent.name} size={44} />}
               cue="Edit profile"
               eager
             >
@@ -388,7 +380,7 @@ export function SettingsPanel({
                 agent={agent}
                 disabled={controlsDisabled}
               />
-              <SettingsLine label="Orb style">
+              <SettingsLine label="Character">
                 <button
                   type="button"
                   className="ui-button"

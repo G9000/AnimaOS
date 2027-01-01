@@ -51,7 +51,7 @@ describe('appearance page', () => {
     expect(screen.getByRole('radio', { name: /Default/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /Comfortable/ })).toBeChecked();
     expect(
-      screen.getByRole('switch', { name: 'Keep the orb still' }),
+      screen.getByRole('switch', { name: 'Keep characters still' }),
     ).not.toBeChecked();
   });
 
@@ -96,7 +96,7 @@ describe('appearance page', () => {
     await user.click(screen.getByRole('radio', { name: /Large/ }));
     await user.click(screen.getByRole('radio', { name: /Compact/ }));
     await user.click(
-      screen.getByRole('switch', { name: 'Keep the orb still' }),
+      screen.getByRole('switch', { name: 'Keep characters still' }),
     );
     await user.click(
       screen.getByRole('switch', {
@@ -143,7 +143,7 @@ describe('appearance page', () => {
     }
 
     for (const name of [
-      'Keep the orb still',
+      'Keep characters still',
       'Show Do, Plan and the model in the message box',
       'Show each step while an agent works',
     ]) {
@@ -196,7 +196,7 @@ describe('appearance page', () => {
       return { ref, action: 'setValue', args: [item!.value] };
     });
     const switches = [
-      'Keep the orb still',
+      'Keep characters still',
       'Show Do, Plan and the model in the message box',
       'Show each step while an agent works',
     ].map((ref) => {
@@ -226,7 +226,12 @@ describe('appearance page', () => {
     expect(container.querySelector('.reply-preview')).toBeNull();
     await user.click(screen.getByText('Rich replies'));
     await screen.findByRole('switch', { name: 'Render math' });
-    const labels = ['Render math', 'Preview diagrams', 'Wrap long code lines', 'Show line numbers'];
+    const labels = [
+      'Render math',
+      'Preview diagrams',
+      'Wrap long code lines',
+      'Show line numbers',
+    ];
     const controls = agent.snapshot().map(({ label }) => label);
     for (const label of labels) expect(controls).toContain(label);
     await act(async () => {
@@ -244,7 +249,9 @@ describe('appearance page', () => {
     expect(code).toHaveAttribute('data-wrap', 'true');
     expect(code).toHaveAttribute('data-numbered', 'true');
     expect(readAppearancePreferences()).toEqual(DEFAULT_APPEARANCE_PREFERENCES);
-    await user.click(screen.getByRole('button', { name: 'Reset rich replies' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Reset rich replies' }),
+    );
     expect(screen.getByRole('switch', { name: 'Render math' })).toBeChecked();
     expect(code).not.toHaveAttribute('data-wrap');
     expect(code).not.toHaveAttribute('data-numbered');

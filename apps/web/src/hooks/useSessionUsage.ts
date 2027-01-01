@@ -12,6 +12,8 @@ export function useSessionDetails(
   } | null,
   refreshKey: number | string,
   enabled = true,
+  /** The model the context estimate is for; another model has its own budget. */
+  model = '',
 ): {
   usage: SessionUsage | null;
   contextUsage: SessionContextUsage | undefined;
@@ -26,6 +28,7 @@ export function useSessionDetails(
   const [read, setRead] = useState<{
     scope: typeof scope;
     request: typeof request;
+    model: string;
     failed: boolean;
     usage: SessionUsage | null;
     contextUsage: SessionContextUsage | undefined;
@@ -45,6 +48,7 @@ export function useSessionDetails(
         setRead({
           scope,
           request,
+          model,
           failed: false,
           usage: cleared ? null : (session.usage ?? null),
           contextUsage: cleared ? undefined : session.contextUsage,
@@ -55,6 +59,7 @@ export function useSessionDetails(
         setRead((previous) => ({
           scope,
           request,
+          model,
           failed: true,
           usage: previous?.scope === scope ? previous.usage : null,
           contextUsage: undefined,
@@ -63,15 +68,17 @@ export function useSessionDetails(
     return () => {
       current = false;
     };
-  }, [agentId, sessionId, generation, scope, request, enabled]);
+  }, [agentId, sessionId, generation, scope, request, enabled, model]);
 
   const current = read?.scope === scope ? read : null;
-  // Totals belong to the chat. A budget estimate also depends on the selected model.
   const stale =
     !enabled || !current || current.request !== request || current.failed;
   return {
     usage: current?.usage ?? null,
-    contextUsage: stale ? undefined : current?.contextUsage,
+    // Totals belong to the chat. A budget estimate also depends on the selected
+    // model, so it stays through a refresh but not through a model change.
+    contextUsage:
+      enabled && current?.model === model ? current.contextUsage : undefined,
     settled: enabled && current !== null,
     stale,
   };

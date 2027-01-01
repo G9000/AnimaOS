@@ -48,6 +48,43 @@ describe('useSessionUsage', () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the context estimate while it refreshes and drops it when the model changes', async () => {
+    const reading = (estimatedTokens: number) =>
+      sessionFixture('chat:1', {
+        contextUsage: {
+          estimatedTokens,
+          budgetTokens: 1000,
+          replyReserveTokens: 200,
+        },
+      });
+    let release!: (session: ReturnType<typeof sessionFixture>) => void;
+    vi.spyOn(daemon, 'getSession')
+      .mockResolvedValueOnce(reading(750))
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+    const { result, rerender } = renderHook(
+      ({ key, model }) => useSessionDetails(target, key, true, model),
+      { initialProps: { key: 'a:1', model: 'a' } },
+    );
+    await waitFor(() =>
+      expect(result.current.contextUsage?.estimatedTokens).toBe(750),
+    );
+
+    rerender({ key: 'a:2', model: 'a' });
+    expect(result.current.contextUsage?.estimatedTokens).toBe(750);
+    await act(async () => release(reading(800)));
+    expect(result.current.contextUsage?.estimatedTokens).toBe(800);
+
+    rerender({ key: 'b:2', model: 'b' });
+    expect(result.current.contextUsage).toBeUndefined();
+    await act(async () => release(reading(300)));
+    expect(result.current.contextUsage?.estimatedTokens).toBe(300);
+  });
+
   it('does not expose context estimates from a failed read or an offline session', async () => {
     const get = vi
       .spyOn(daemon, 'getSession')

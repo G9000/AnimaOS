@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Button } from '@ui-sdk/react/button';
-import { pixelOrb } from './PixelArt';
+import { AgentCharacter } from './character/AgentCharacter';
 import { CopyMessage } from './CopyMessage';
 import { ConversationStarters, type RecentChats } from './ConversationStarters';
 import { SaveToMemory } from './memory/SaveToMemory';
@@ -230,12 +230,7 @@ const ChatTurn = memo(function ChatTurn({
         {isUser ? (
           <span className="chat-user-name">You</span>
         ) : (
-          agentName && (
-            <span className="chat-agent-name">
-              {pixelOrb}
-              {agentName}
-            </span>
-          )
+          agentName && <span className="chat-agent-name">{agentName}</span>
         )}
         <span className="chat-time">{time}</span>
         {flag && <span className="message-flag">{flag}</span>}
@@ -291,11 +286,17 @@ const ChatTurn = memo(function ChatTurn({
   );
 });
 
-function ThinkingIndicator({ name }: { name: string }) {
+function ThinkingIndicator({
+  agentId,
+  name,
+}: {
+  agentId: string;
+  name: string;
+}) {
   return (
     <div className="chat-thinking animate-fade-in">
-      <span className="chat-thinking-orb" aria-hidden>
-        {pixelOrb}
+      <span className="tool-block-live" aria-hidden>
+        <AgentCharacter agentId={agentId} mood="thinking" />
       </span>
       <div className="flex items-center gap-1.5" aria-hidden>
         {[0, 1, 2].map((i) => (
@@ -850,8 +851,7 @@ export const MessageList = memo(function MessageList({
   // The day at the top of the screen follows the scroll; before any scroll it
   // is the newest day, since the chat opens at the bottom.
   const [topDay, setTopDay] = useState<string | null>(null);
-  const currentDay =
-    topDay !== null && dates.has(topDay) ? topDay : newestDay;
+  const currentDay = topDay !== null && dates.has(topDay) ? topDay : newestDay;
   const trackFrame = useRef<number | null>(null);
   const showDayRail = dayStops.length > 1;
   const trackTopDay = useCallback(() => {
@@ -860,7 +860,9 @@ export const MessageList = memo(function MessageList({
     let found: string | null = null;
     if (showDayRail) {
       const top = scroller.getBoundingClientRect().top;
-      for (const element of scroller.querySelectorAll<HTMLElement>('[data-day]')) {
+      for (const element of scroller.querySelectorAll<HTMLElement>(
+        '[data-day]',
+      )) {
         if (element.getBoundingClientRect().bottom > top + 4) {
           found = element.dataset.day ?? null;
           break;
@@ -1131,7 +1133,9 @@ export const MessageList = memo(function MessageList({
                     </div>
                   );
                 })}
-                {sending && <ThinkingIndicator name={agent.name} />}
+                {sending && (
+                  <ThinkingIndicator agentId={agent.id} name={agent.name} />
+                )}
               </div>
             </TaskReviewProvider>
           )}

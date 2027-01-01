@@ -9,13 +9,13 @@ These commands talk to the Rust daemon instead of writing local workspace files.
 
 ## Choose the Right Command
 
-| Command | Use it when | Notes |
-|---------|-------------|-------|
-| `run` | You want one result now | Creates a temporary agent (or swarm with `-s`) and prints plain text |
-| `chat` | You want an interactive REPL with one agent | Creates one daemon agent and keeps the conversation open |
-| `models` | You want to check connections | Shows provider status, model IDs and recent limits |
-| `agents` | You want to inspect what the daemon holds | Lists and shows registered agents |
-| `assistant` | You want to chat with an existing agent by name | Sends your user id and name as metadata |
+| Command     | Use it when                                     | Notes                                                                |
+| ----------- | ----------------------------------------------- | -------------------------------------------------------------------- |
+| `run`       | You want one result now                         | Creates a temporary agent (or swarm with `-s`) and prints plain text |
+| `chat`      | You want an interactive REPL with one agent     | Creates one daemon agent and keeps the conversation open             |
+| `models`    | You want to check connections                   | Shows provider status, model IDs and recent limits                   |
+| `agents`    | You want to inspect what the daemon holds       | Lists and shows registered agents                                    |
+| `assistant` | You want to chat with an existing agent by name | Sends your user id and name as metadata                              |
 
 ## `animaos run`
 
@@ -27,13 +27,12 @@ animaos run "Summarize the Rust book" -m gpt-4o-mini
 animaos run "Build a landing page" -s supervisor -m gpt-4o
 ```
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `-m, --model` | [Provider dependent](/cli/providers/) | Exact model ID. A local server with one listed model can supply it. |
-| `-p, --provider` | `openai` | Provider (see [Providers](/cli/providers/)) |
-| `-n, --name` | `task-agent` | Agent name (single-agent mode) |
-| `-s, --strategy` | | `supervisor`, `dynamic` or `round-robin` |
-| `--no-tui` | | Skips the "TUI not available" note |
+| Flag             | Default                               | Description                                                         |
+| ---------------- | ------------------------------------- | ------------------------------------------------------------------- |
+| `-m, --model`    | [Provider dependent](/cli/providers/) | Exact model ID. A local server with one listed model can supply it. |
+| `-p, --provider` | `openai`                              | Provider (see [Providers](/cli/providers/))                         |
+| `-n, --name`     | `task-agent`                          | Agent name (single-agent mode)                                      |
+| `-s, --strategy` |                                       | `supervisor`, `dynamic` or `round-robin`                            |
 
 In single-agent mode `run` creates an agent with the system prompt `You are a helpful task agent. Use tools when needed. Be concise.` and runs your task. With `-s` it creates a swarm with a manager and one worker using the same model and provider, runs the task, and prints the swarm's result and token total. The daemon resolves the selected provider's credentials. Connect a provider in **Settings → Model and skills** before running a task.
 

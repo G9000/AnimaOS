@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { toolNamesForProfile } from '../lib/agent-access';
 import type { AgentDetail } from '../lib/types';
@@ -168,5 +168,69 @@ describe('the agent menu in the top bar', () => {
     expect(trigger).toHaveFocus();
     await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}{Enter}');
     expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the character in the top bar', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const bar = (props: Partial<React.ComponentProps<typeof AgentSwitcher>>) => (
+    <AgentSwitcher
+      agent={nova}
+      agents={[nova]}
+      online
+      status="Ready"
+      busy={false}
+      onOpenMainChat={vi.fn()}
+      onOpenMemory={vi.fn()}
+      onOpenSettings={vi.fn()}
+      onNewAgent={vi.fn()}
+      {...props}
+    />
+  );
+  const show = (props: Parameters<typeof bar>[0]) => {
+    const view = render(bar(props));
+    return {
+      mood: () =>
+        view.container
+          .querySelector('.agent-switch-trigger .halo-orb')
+          ?.getAttribute('data-mood'),
+      change: (next: Parameters<typeof bar>[0]) => view.rerender(bar(next)),
+    };
+  };
+  const running = { ...nova, status: 'Running' as const };
+  const completed = { ...nova, status: 'Completed' as const };
+
+  it('acts out what the agent is doing', () => {
+    const { mood, change } = show({});
+    expect(mood()).toBe('idle');
+    change({ presence: 'thinking' });
+    expect(mood()).toBe('working');
+    change({ presence: 'speaking' });
+    expect(mood()).toBe('speaking');
+    change({ presence: 'attention' });
+    expect(mood()).toBe('needs');
+    change({ presence: 'thinking', online: false });
+    expect(mood()).toBe('asleep');
+  });
+
+  it('looks pleased for a moment after work that went well', () => {
+    vi.useFakeTimers();
+    const { mood, change } = show({ agent: running, presence: 'thinking' });
+    change({ agent: completed });
+    expect(mood()).toBe('done');
+    act(() => vi.advanceTimersByTime(2_500));
+    expect(mood()).toBe('idle');
+  });
+
+  it('does not celebrate a failure or another agent', () => {
+    const { mood, change } = show({ agent: running, presence: 'thinking' });
+    change({ agent: { ...nova, status: 'Failed' } });
+    expect(mood()).toBe('idle');
+    change({ agent: running });
+    change({ agent: { ...completed, id: 'a2' } });
+    expect(mood()).toBe('idle');
   });
 });

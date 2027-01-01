@@ -713,6 +713,10 @@ export function SessionView({
   const finishedRuns = runs.filter((item) =>
     isTerminalRunStatus(item.run.status),
   ).length;
+  const contextModel = JSON.stringify([
+    composer.model?.provider ?? agent.provider,
+    composer.model?.current ?? agent.model,
+  ]);
   const sessionDetails = useSessionDetails(
     session
       ? {
@@ -722,8 +726,7 @@ export function SessionView({
         }
       : null,
     JSON.stringify([
-      composer.model?.provider ?? agent.provider,
-      composer.model?.current ?? agent.model,
+      contextModel,
       finishedRuns,
       messages.length,
       session?.summary?.createdAtMs,
@@ -731,6 +734,7 @@ export function SessionView({
       contextRefreshKey,
     ]),
     !composer.offline && !missing,
+    contextModel,
   );
   const secondOpinions = useSecondOpinions(
     session ? secondOpinionOptions?.api : undefined,
