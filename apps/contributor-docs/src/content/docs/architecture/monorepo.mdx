@@ -27,7 +27,6 @@ animaos/
 │   │   └── browser-worker/ # Playwright worker used by the daemon's browser tools
 │   ├── sdk/                # @animaos/sdk, daemon client
 │   ├── cli/                # @animaos/cli, the `animaos` command
-│   ├── tui/                # @animaos/tui, Ink terminal UI
 │   └── ui/                 # Shared React UI primitives
 ├── tools/
 │   ├── workspace-dev/      # Dev launcher (bun dev)
@@ -40,7 +39,7 @@ animaos/
 └── dist-workspace.toml     # cargo-dist release config (only `anima` ships)
 ```
 
-Workspace names are `core-rust`, `rust-daemon`, `anima`, `workspace-dev`, and `@animaos/{sdk,cli,tui,ui,web,web-e2e,playground,docs,contributor-docs,landing}`. Inspect the corresponding `package.json` for available scripts.
+Workspace names are `core-rust`, `rust-daemon`, `anima`, `workspace-dev`, and `@animaos/{sdk,cli,ui,web,web-e2e,playground,docs,contributor-docs,landing}`. Inspect the corresponding `package.json` for available scripts.
 
 ## Rust Workspace
 
@@ -65,8 +64,8 @@ Details are under [Rust Core](/architecture/rust-core/).
 ## Dependency Shape
 
 ```
- sdk ◀── cli ──▶ tui         web   playground        thin clients
-   └──────┬───────┴───────────┘
+ sdk ◀── cli    web   playground        thin clients
+   └──────┬──────┴────────┘
           │  HTTP / SSE
           ▼
    hosts/anima  ──wraps──▶  hosts/rust-daemon (anima-daemon)
@@ -92,13 +91,12 @@ Reusable Rust crates plus two non-crate helpers: `acceptance/` (Node oracle test
 | `memory-locomo`, `memory-locomo-fetch`, `memory-locomo-dataset`                                     | LoCoMo smoke, download and dataset benchmarks                  |
 | `browser-worker-test`, `coding-*-test`, `provider-task-acceptance-test`, `research-acceptance-test` | Node test oracles                                              |
 
-### `packages/sdk/`, `packages/cli/`, `packages/tui/`, `packages/ui/`
+### `packages/sdk/`, `packages/cli/`, `packages/ui/`
 
 The TypeScript surfaces are thin clients of the Rust daemon. They own no execution engine.
 
 - `sdk`: daemon HTTP/SSE clients (agents, sessions, runs, approvals, memories, connectors, automations, skills, logs, and more) and daemon-health helpers.
 - `cli`: the `animaos` command with `run`, `chat`, `create`, `launch`, `agents` and `assistant`.
-- `tui`: the Ink terminal UI, including `EventBus` / `IEventBus`.
 - `ui`: shared React UI primitives used by the web console and playground.
 
 ### `hosts/rust-daemon/`
@@ -145,5 +143,5 @@ Prefer the repository's Bun scripts over direct tools when a matching script exi
 Workspace scripts declare their build prerequisites explicitly:
 
 - `rust-daemon:build` and `rust-daemon:test` first run `core-rust:build` / `core-rust:test`.
-- `@animaos/cli` depends on `@animaos/sdk` and `@animaos/tui`; `tui` depends on `sdk`.
+- `@animaos/cli` depends on `@animaos/sdk`.
 - `workspace-dev` starts the apps; it does not build them first.

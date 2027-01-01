@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { executeLaunchCommand } from './launch.js';
-import { relayLaunchSwarmEvent } from './launch-events.js';
 import { LAUNCH_HISTORY_FILENAME } from './launch-history.js';
 
 const DEFAULT_AGENCY_YAML = [
@@ -21,8 +20,6 @@ const DEFAULT_AGENCY_YAML = [
   '    system: Complete the assigned work',
 ].join('\n');
 
-async function* emptySubscription() {}
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mockSwarms(overrides: Record<string, any> = {}): any {
   return {
@@ -31,76 +28,6 @@ function mockSwarms(overrides: Record<string, any> = {}): any {
     get: vi.fn(),
     subscribe: vi.fn(),
     ...overrides,
-  };
-}
-
-function withTuiSessionClients<T extends { swarms: unknown }>(client: T) {
-  return {
-    agents: {
-      get: vi.fn().mockResolvedValue({}),
-      listSummaries: vi.fn().mockResolvedValue([]),
-    },
-    sessions: {
-      list: vi.fn().mockResolvedValue({ sessions: [] }),
-      create: vi.fn().mockResolvedValue({}),
-      messages: vi.fn().mockResolvedValue({ messages: [] }),
-    },
-    runs: {
-      listForSession: vi.fn().mockResolvedValue([]),
-      start: vi.fn().mockResolvedValue({}),
-      stop: vi.fn().mockResolvedValue({}),
-    },
-    events: {
-      stream: vi.fn().mockImplementation(emptySubscription),
-    },
-    ...client,
-  };
-}
-
-function createDaemonTuiHarness() {
-  let element:
-    | {
-        component: unknown;
-        props: Record<string, unknown>;
-      }
-    | undefined;
-  const events: Array<{ type: string; data: unknown; agentId?: string }> = [];
-
-  const unmount = vi.fn();
-  const waitUntilExit = vi.fn().mockResolvedValue(undefined);
-
-  const render = vi.fn(() => ({
-    unmount,
-    waitUntilExit,
-  }));
-
-  return {
-    deps: {
-      createDaemonTuiRuntime: async () => ({
-        eventBus: {
-          on() {
-            return () => undefined;
-          },
-          async emit(type: string, data: unknown, agentId?: string) {
-            events.push({ type, data, agentId });
-          },
-          clear() {},
-        },
-        render,
-        createElement(component: unknown, props: Record<string, unknown>) {
-          element = { component, props };
-          return element;
-        },
-        App: Symbol('LaunchApp'),
-      }),
-    },
-    getElement() {
-      return element;
-    },
-    events,
-    render,
-    unmount,
-    waitUntilExit,
   };
 }
 
@@ -120,7 +47,7 @@ function readHistory(dir: string) {
   }>;
 }
 
-describe('launch command daemon plain-text mode', () => {
+describe('launch command', () => {
   let agencyDir: string;
 
   beforeEach(() => {
@@ -173,11 +100,7 @@ describe('launch command daemon plain-text mode', () => {
           .mockResolvedValue({ result: { status: 'success', durationMs: 1 } }),
       }),
     };
-    await executeLaunchCommand(
-      'Work',
-      { dir: agencyDir, tui: false },
-      { client },
-    );
+    await executeLaunchCommand('Work', { dir: agencyDir }, { client });
     expect(client.swarms.create).toHaveBeenCalledWith(
       expect.objectContaining({
         manager: expect.objectContaining({
@@ -222,7 +145,6 @@ describe('launch command daemon plain-text mode', () => {
       'Ship the patch',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -287,7 +209,6 @@ describe('launch command daemon plain-text mode', () => {
       'Ship the patch',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -339,7 +260,6 @@ describe('launch command daemon plain-text mode', () => {
       'Ship the patch',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -421,7 +341,6 @@ describe('launch command daemon plain-text mode', () => {
       'Inspect otter travel trends',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -484,7 +403,6 @@ describe('launch command daemon plain-text mode', () => {
       'Sanity check utility tools',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -559,7 +477,6 @@ describe('launch command daemon plain-text mode', () => {
       'Inspect the repo',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -639,7 +556,6 @@ describe('launch command daemon plain-text mode', () => {
       'Search the repo',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -721,7 +637,6 @@ describe('launch command daemon plain-text mode', () => {
       'Modify the repo',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -832,7 +747,6 @@ describe('launch command daemon plain-text mode', () => {
       'Run and monitor commands',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -959,7 +873,6 @@ describe('launch command daemon plain-text mode', () => {
       'Track progress',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -1045,7 +958,6 @@ describe('launch command daemon plain-text mode', () => {
       'Ship the patch',
       {
         dir: agencyDir,
-        tui: false,
         strategy: 'supervisor',
         maxParallelDelegations: 2,
       },
@@ -1099,7 +1011,6 @@ describe('launch command daemon plain-text mode', () => {
       'Ship the patch',
       {
         dir: agencyDir,
-        tui: false,
       },
       { client },
     );
@@ -1149,7 +1060,6 @@ describe('launch command daemon plain-text mode', () => {
       undefined,
       {
         dir: agencyDir,
-        tui: false,
       },
       {
         client,
@@ -1197,7 +1107,6 @@ describe('launch command daemon plain-text mode', () => {
       undefined,
       {
         dir: agencyDir,
-        tui: false,
       },
       {
         client,
@@ -1241,7 +1150,6 @@ describe('launch command daemon plain-text mode', () => {
       undefined,
       {
         dir: agencyDir,
-        tui: false,
       },
       {
         client,
@@ -1283,7 +1191,6 @@ describe('launch command daemon plain-text mode', () => {
       undefined,
       {
         dir: agencyDir,
-        tui: false,
       },
       {
         client,
@@ -1319,7 +1226,6 @@ describe('launch command daemon plain-text mode', () => {
       undefined,
       {
         dir: agencyDir,
-        tui: false,
       },
       {
         client,
@@ -1357,7 +1263,6 @@ describe('launch command daemon plain-text mode', () => {
       undefined,
       {
         dir: agencyDir,
-        tui: false,
       },
       {
         client,
@@ -1392,7 +1297,6 @@ describe('launch command daemon plain-text mode', () => {
       undefined,
       {
         dir: agencyDir,
-        tui: false,
       },
       {
         client,
@@ -1409,16 +1313,14 @@ describe('launch command daemon plain-text mode', () => {
     expect(client.swarms.run).not.toHaveBeenCalled();
   });
 
-  it('refuses temporary keys before launching either interface', async () => {
+  it('refuses temporary keys before launching', async () => {
     const client = { swarms: mockSwarms({ create: vi.fn() }) };
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    for (const tui of [true, false]) {
-      await executeLaunchCommand(
-        'Check',
-        { dir: agencyDir, tui, apiKey: 'private-value' },
-        { client },
-      );
-    }
+    await executeLaunchCommand(
+      'Check',
+      { dir: agencyDir, apiKey: 'private-value' },
+      { client },
+    );
     expect(client.swarms.create).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(
       'Error:',
@@ -1426,799 +1328,5 @@ describe('launch command daemon plain-text mode', () => {
     );
     expect(JSON.stringify(error.mock.calls)).not.toContain('private-value');
     expect(process.exitCode).toBe(1);
-  });
-
-  it('reuses one daemon swarm across interactive TUI tasks', async () => {
-    const harness = createDaemonTuiHarness();
-    const client = {
-      swarms: mockSwarms({
-        create: vi.fn().mockResolvedValue({ id: 'swarm-1' }),
-        run: vi.fn().mockResolvedValue({
-          swarm: {
-            id: 'swarm-1',
-            tokenUsage: {
-              promptTokens: 0,
-              completionTokens: 0,
-              totalTokens: 0,
-            },
-          },
-          result: {
-            status: 'success',
-            data: { text: 'interactive daemon result' },
-            durationMs: 8,
-          },
-        }),
-        subscribe: vi.fn().mockImplementation(emptySubscription),
-      }),
-    };
-
-    await executeLaunchCommand(
-      undefined,
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: withTuiSessionClients(client), ...harness.deps },
-    );
-
-    const element = harness.getElement() as unknown as {
-      props: { onTask: (input: string) => Promise<{ status: string }> };
-    };
-
-    await expect(element.props.onTask('First task')).resolves.toEqual(
-      expect.objectContaining({ status: 'success' }),
-    );
-    await expect(element.props.onTask('Second task')).resolves.toEqual(
-      expect.objectContaining({ status: 'success' }),
-    );
-
-    expect(client.swarms.create).toHaveBeenCalledOnce();
-    expect(client.swarms.run).toHaveBeenNthCalledWith(1, 'swarm-1', {
-      text: 'First task',
-    });
-    expect(client.swarms.run).toHaveBeenNthCalledWith(2, 'swarm-1', {
-      text: 'Second task',
-    });
-    expect(readHistory(agencyDir)).toEqual([
-      expect.objectContaining({
-        task: 'First task',
-        result: 'interactive daemon result',
-        isError: false,
-      }),
-      expect.objectContaining({
-        task: 'Second task',
-        result: 'interactive daemon result',
-        isError: false,
-      }),
-    ]);
-    expect(harness.render).toHaveBeenCalledOnce();
-  });
-
-  it('preloads persisted history and resumes the last result in TUI app props', async () => {
-    const harness = createDaemonTuiHarness();
-    writeFileSync(
-      join(agencyDir, LAUNCH_HISTORY_FILENAME),
-      JSON.stringify(
-        [
-          {
-            id: 'run-1',
-            timestamp: 1,
-            task: 'Earlier task',
-            result: 'Earlier result',
-            isError: false,
-          },
-        ],
-        null,
-        2,
-      ) + '\n',
-    );
-
-    const client = {
-      swarms: mockSwarms({
-        create: vi.fn().mockResolvedValue({ id: 'swarm-1' }),
-        subscribe: vi.fn().mockImplementation(emptySubscription),
-      }),
-    };
-
-    await executeLaunchCommand(
-      undefined,
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: withTuiSessionClients(client), ...harness.deps },
-    );
-
-    const element = harness.getElement();
-    expect(element).toBeDefined();
-
-    const initialResults = element?.props.initialResults;
-    expect(Array.isArray(initialResults)).toBe(true);
-    expect(initialResults).toEqual([
-      expect.objectContaining({
-        task: 'Earlier task',
-        result: 'Earlier result',
-      }),
-    ]);
-    expect(element?.props.resumeLastResult).toBe(true);
-  });
-
-  it('exposes clear-history wiring alongside resumed result props', async () => {
-    const harness = createDaemonTuiHarness();
-    writeFileSync(
-      join(agencyDir, LAUNCH_HISTORY_FILENAME),
-      JSON.stringify(
-        [
-          {
-            id: 'run-1',
-            timestamp: 1,
-            task: 'Earlier task',
-            result: 'Earlier result',
-            isError: false,
-          },
-        ],
-        null,
-        2,
-      ) + '\n',
-    );
-
-    const client = {
-      swarms: mockSwarms({
-        create: vi.fn().mockResolvedValue({ id: 'swarm-1' }),
-        subscribe: vi.fn().mockImplementation(emptySubscription),
-      }),
-    };
-
-    await executeLaunchCommand(
-      undefined,
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: withTuiSessionClients(client), ...harness.deps },
-    );
-
-    const element = harness.getElement() as unknown as {
-      props: {
-        initialResults: Array<{ task: string; result: string }>;
-        resumeLastResult: boolean;
-        onClearHistory: () => void;
-      };
-    };
-
-    expect(element.props.initialResults).toEqual([
-      expect.objectContaining({
-        task: 'Earlier task',
-        result: 'Earlier result',
-      }),
-    ]);
-    expect(element.props.resumeLastResult).toBe(true);
-
-    element.props.onClearHistory();
-
-    expect(readHistory(agencyDir)).toEqual([]);
-  });
-
-  it('persists saved-run labels through the TUI history update callback', async () => {
-    const harness = createDaemonTuiHarness();
-    writeFileSync(
-      join(agencyDir, LAUNCH_HISTORY_FILENAME),
-      JSON.stringify(
-        [
-          {
-            id: 'run-1',
-            timestamp: 1,
-            task: 'Earlier task',
-            result: 'Earlier result',
-            isError: false,
-          },
-        ],
-        null,
-        2,
-      ) + '\n',
-    );
-
-    const client = {
-      swarms: mockSwarms({
-        create: vi.fn().mockResolvedValue({ id: 'swarm-1' }),
-        subscribe: vi.fn().mockImplementation(emptySubscription),
-      }),
-    };
-
-    await executeLaunchCommand(
-      undefined,
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: withTuiSessionClients(client), ...harness.deps },
-    );
-
-    const element = harness.getElement() as unknown as {
-      props: {
-        onHistoryUpdated: (
-          entries: Array<{
-            id: string;
-            timestamp: number;
-            task: string;
-            result: string;
-            isError: boolean;
-            label?: string;
-          }>,
-        ) => void;
-      };
-    };
-
-    element.props.onHistoryUpdated([
-      {
-        id: 'run-1',
-        timestamp: 1,
-        task: 'Earlier task',
-        result: 'Earlier result',
-        isError: false,
-        label: 'launch hotfix',
-      },
-    ]);
-
-    expect(readHistory(agencyDir)).toEqual([
-      expect.objectContaining({
-        task: 'Earlier task',
-        result: 'Earlier result',
-        label: 'launch hotfix',
-      }),
-    ]);
-  });
-
-  it('clears persisted history through the TUI callback before recording new runs', async () => {
-    const harness = createDaemonTuiHarness();
-    writeFileSync(
-      join(agencyDir, LAUNCH_HISTORY_FILENAME),
-      JSON.stringify(
-        [
-          {
-            id: 'run-1',
-            timestamp: 1,
-            task: 'Earlier task',
-            result: 'Earlier result',
-            isError: false,
-          },
-        ],
-        null,
-        2,
-      ) + '\n',
-    );
-
-    const client = {
-      swarms: mockSwarms({
-        create: vi.fn().mockResolvedValue({ id: 'swarm-1' }),
-        run: vi.fn().mockResolvedValue({
-          swarm: {
-            id: 'swarm-1',
-            tokenUsage: {
-              promptTokens: 0,
-              completionTokens: 0,
-              totalTokens: 0,
-            },
-          },
-          result: {
-            status: 'success',
-            data: { text: 'Fresh result' },
-            durationMs: 5,
-          },
-        }),
-        subscribe: vi.fn().mockImplementation(emptySubscription),
-      }),
-    };
-
-    await executeLaunchCommand(
-      undefined,
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: withTuiSessionClients(client), ...harness.deps },
-    );
-
-    const element = harness.getElement() as unknown as {
-      props: {
-        onClearHistory: () => void;
-        onTask: (input: string) => Promise<{ status: string }>;
-      };
-    };
-
-    element.props.onClearHistory();
-
-    expect(readHistory(agencyDir)).toEqual([]);
-
-    await expect(element.props.onTask('Fresh task')).resolves.toEqual(
-      expect.objectContaining({ status: 'success' }),
-    );
-
-    expect(readHistory(agencyDir)).toEqual([
-      expect.objectContaining({
-        task: 'Fresh task',
-        result: 'Fresh result',
-        isError: false,
-      }),
-    ]);
-  });
-
-  it('clears preloaded history and then reuses one daemon swarm for fresh interactive runs', async () => {
-    const harness = createDaemonTuiHarness();
-    writeFileSync(
-      join(agencyDir, LAUNCH_HISTORY_FILENAME),
-      JSON.stringify(
-        [
-          {
-            id: 'run-1',
-            timestamp: 1,
-            task: 'Earlier task',
-            result: 'Earlier result',
-            isError: false,
-          },
-        ],
-        null,
-        2,
-      ) + '\n',
-    );
-
-    const client = {
-      swarms: mockSwarms({
-        create: vi.fn().mockResolvedValue({ id: 'swarm-1' }),
-        run: vi.fn().mockResolvedValue({
-          swarm: {
-            id: 'swarm-1',
-            tokenUsage: {
-              promptTokens: 0,
-              completionTokens: 0,
-              totalTokens: 0,
-            },
-          },
-          result: {
-            status: 'success',
-            data: { text: 'interactive daemon result' },
-            durationMs: 8,
-          },
-        }),
-        subscribe: vi.fn().mockImplementation(emptySubscription),
-      }),
-    };
-
-    await executeLaunchCommand(
-      undefined,
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: withTuiSessionClients(client), ...harness.deps },
-    );
-
-    const element = harness.getElement() as unknown as {
-      props: {
-        initialResults: Array<{ task: string; result: string }>;
-        resumeLastResult: boolean;
-        onClearHistory: () => void;
-        onTask: (input: string) => Promise<{ status: string }>;
-      };
-    };
-
-    expect(element.props.initialResults).toEqual([
-      expect.objectContaining({
-        task: 'Earlier task',
-        result: 'Earlier result',
-      }),
-    ]);
-    expect(element.props.resumeLastResult).toBe(true);
-
-    element.props.onClearHistory();
-
-    await expect(element.props.onTask('First task')).resolves.toEqual(
-      expect.objectContaining({ status: 'success' }),
-    );
-    await expect(element.props.onTask('Second task')).resolves.toEqual(
-      expect.objectContaining({ status: 'success' }),
-    );
-
-    expect(client.swarms.create).toHaveBeenCalledOnce();
-    expect(client.swarms.run).toHaveBeenNthCalledWith(1, 'swarm-1', {
-      text: 'First task',
-    });
-    expect(client.swarms.run).toHaveBeenNthCalledWith(2, 'swarm-1', {
-      text: 'Second task',
-    });
-    expect(readHistory(agencyDir)).toEqual([
-      expect.objectContaining({
-        task: 'First task',
-        result: 'interactive daemon result',
-        isError: false,
-      }),
-      expect.objectContaining({
-        task: 'Second task',
-        result: 'interactive daemon result',
-        isError: false,
-      }),
-    ]);
-  });
-
-  it('keeps single-shot TUI launches mounted until the user exits', async () => {
-    const harness = createDaemonTuiHarness();
-    const client = {
-      swarms: mockSwarms({
-        create: vi.fn().mockResolvedValue({ id: 'swarm-1' }),
-        run: vi.fn().mockResolvedValue({
-          swarm: {
-            id: 'swarm-1',
-            tokenUsage: {
-              promptTokens: 0,
-              completionTokens: 0,
-              totalTokens: 0,
-            },
-          },
-          result: {
-            status: 'success',
-            data: { text: 'single-shot result' },
-            durationMs: 8,
-          },
-        }),
-        subscribe: vi.fn().mockImplementation(emptySubscription),
-      }),
-    };
-
-    await executeLaunchCommand(
-      'Ship the patch',
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: withTuiSessionClients(client), ...harness.deps },
-    );
-
-    expect(client.swarms.create).toHaveBeenCalledOnce();
-    expect(client.swarms.run).toHaveBeenCalledWith('swarm-1', {
-      text: 'Ship the patch',
-    });
-    expect(harness.render).toHaveBeenCalledOnce();
-    expect(harness.waitUntilExit).toHaveBeenCalledOnce();
-    expect(harness.unmount).not.toHaveBeenCalled();
-    expect(harness.getElement()?.props.sessionApi).toEqual(
-      expect.objectContaining({
-        listAgents: expect.any(Function),
-        listSessions: expect.any(Function),
-        createSession: expect.any(Function),
-        getMessages: expect.any(Function),
-        listRuns: expect.any(Function),
-        startRun: expect.any(Function),
-        stopRun: expect.any(Function),
-        streamEvents: expect.any(Function),
-      }),
-    );
-  });
-
-  it('injects an SDK-backed session API into the interactive TUI', async () => {
-    const harness = createDaemonTuiHarness();
-    const signal = new AbortController().signal;
-    const eventStream = emptySubscription();
-    const client = {
-      swarms: mockSwarms(),
-      agents: {
-        get: vi.fn(),
-        listSummaries: vi.fn().mockResolvedValue([]),
-      },
-      sessions: {
-        list: vi.fn().mockResolvedValue({ sessions: [] }),
-        create: vi.fn().mockResolvedValue({ id: 'session-2' }),
-        messages: vi.fn().mockResolvedValue({ messages: [] }),
-      },
-      runs: {
-        listForSession: vi.fn().mockResolvedValue([]),
-        start: vi.fn().mockResolvedValue({ run: { id: 'run-1' } }),
-        stop: vi.fn().mockResolvedValue({ id: 'run-1' }),
-      },
-      events: {
-        stream: vi.fn().mockReturnValue(eventStream),
-      },
-    };
-
-    await executeLaunchCommand(
-      undefined,
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: withTuiSessionClients(client), ...harness.deps },
-    );
-
-    const sessionApi = harness.getElement()?.props.sessionApi as
-      | {
-          listAgents: (signal?: AbortSignal) => Promise<unknown>;
-          listSessions: (
-            agentId: string,
-            cursor?: string,
-            signal?: AbortSignal,
-          ) => Promise<unknown>;
-          createSession: (agentId: string, title?: string) => Promise<unknown>;
-          getMessages: (
-            agentId: string,
-            sessionId: string,
-            before?: string,
-            signal?: AbortSignal,
-          ) => Promise<unknown>;
-          listRuns: (
-            agentId: string,
-            sessionId: string,
-            signal?: AbortSignal,
-          ) => Promise<unknown>;
-          startRun: (
-            agentId: string,
-            sessionId: string,
-            input: { text: string },
-            idempotencyKey: string,
-          ) => Promise<unknown>;
-          stopRun: (agentId: string, runId: string) => Promise<unknown>;
-          streamEvents: (
-            agentId: string,
-            signal: AbortSignal,
-          ) => AsyncIterable<unknown>;
-        }
-      | undefined;
-
-    expect(sessionApi).toBeDefined();
-    if (!sessionApi) return;
-
-    const input = { text: 'Hello from the TUI' };
-    await sessionApi.listAgents(signal);
-    await sessionApi.listSessions('agent-1', 'cursor-1', signal);
-    await sessionApi.createSession('agent-1', 'Follow-up');
-    await sessionApi.getMessages('agent-1', 'session-1', 'message-1', signal);
-    await sessionApi.listRuns('agent-1', 'session-1', signal);
-    await sessionApi.startRun('agent-1', 'session-1', input, 'idempotency-1');
-    await sessionApi.stopRun('agent-1', 'run-1');
-    expect(sessionApi.streamEvents('agent-1', signal)).toBe(eventStream);
-
-    expect(client.agents.listSummaries).toHaveBeenCalledWith({ signal });
-    expect(client.sessions.list).toHaveBeenCalledWith('agent-1', {
-      kind: 'chat',
-      archived: false,
-      includeHelpers: false,
-      cursor: 'cursor-1',
-      signal,
-    });
-    expect(client.sessions.create).toHaveBeenCalledWith('agent-1', {
-      title: 'Follow-up',
-    });
-    expect(client.sessions.messages).toHaveBeenCalledWith(
-      'agent-1',
-      'session-1',
-      { before: 'message-1', signal },
-    );
-    expect(client.runs.listForSession).toHaveBeenCalledWith(
-      'agent-1',
-      'session-1',
-      { signal },
-    );
-    expect(client.runs.start).toHaveBeenCalledWith(
-      'agent-1',
-      'session-1',
-      input,
-      { idempotencyKey: 'idempotency-1', signal: undefined },
-    );
-    expect(client.runs.stop).toHaveBeenCalledWith('agent-1', 'run-1');
-    expect(client.events.stream).toHaveBeenCalledWith('agent-1', { signal });
-  });
-
-  it('wires approval and clarification review through the existing daemon clients', async () => {
-    const harness = createDaemonTuiHarness();
-    const signal = new AbortController().signal;
-    const approvals = {
-      list: vi.fn().mockResolvedValue({ approvals: [], nextCursor: null }),
-      decide: vi.fn().mockResolvedValue({}),
-    };
-    const interactions = {
-      list: vi.fn().mockResolvedValue([]),
-      answer: vi.fn().mockResolvedValue({}),
-    };
-    await executeLaunchCommand(
-      undefined,
-      { dir: agencyDir, tui: true },
-      {
-        client: withTuiSessionClients({
-          swarms: mockSwarms(),
-          approvals,
-          interactions,
-        }),
-        ...harness.deps,
-      },
-    );
-    const sessionApi = harness.getElement()?.props
-      .sessionApi as import('@animaos/tui').TuiSessionApi;
-    expect(sessionApi.review).toBeDefined();
-    await sessionApi.review!.listPendingApprovals(signal);
-    await sessionApi.review!.listClarifications('agent-a', 'session-a', signal);
-    await sessionApi.review!.decideApproval('approval-a', {
-      decision: 'deny',
-      revision: 3,
-      note: 'No',
-    });
-    await sessionApi.review!.answerClarification(
-      'agent-a',
-      'session-a',
-      'question-a',
-      { revision: 2, answers: [] },
-    );
-    expect(approvals.list).toHaveBeenCalledWith({ status: 'pending', signal });
-    expect(approvals.decide).toHaveBeenCalledWith('approval-a', {
-      decision: 'deny',
-      revision: 3,
-      note: 'No',
-    });
-    expect(interactions.list).toHaveBeenCalledWith('agent-a', 'session-a', {
-      signal,
-    });
-    expect(interactions.answer).toHaveBeenCalledWith(
-      'agent-a',
-      'session-a',
-      'question-a',
-      { revision: 2, answers: [] },
-    );
-  });
-
-  it('reports missing TUI session clients as a recoverable launch error', async () => {
-    const harness = createDaemonTuiHarness();
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    await executeLaunchCommand(
-      undefined,
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: { swarms: mockSwarms() }, ...harness.deps },
-    );
-
-    expect(process.exitCode).toBe(1);
-    expect(error).toHaveBeenCalledWith(
-      'Error:',
-      'TUI launch requires these daemon clients: agents, sessions, runs, events.',
-    );
-    expect(harness.render).not.toHaveBeenCalled();
-  });
-
-  it('returns a task error instead of throwing when daemon TUI swarm creation fails', async () => {
-    const harness = createDaemonTuiHarness();
-    const client = {
-      swarms: mockSwarms({
-        create: vi.fn().mockRejectedValue(new Error('daemon unavailable')),
-      }),
-    };
-
-    await executeLaunchCommand(
-      undefined,
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: withTuiSessionClients(client), ...harness.deps },
-    );
-
-    const element = harness.getElement() as unknown as {
-      props: {
-        onTask: (input: string) => Promise<{ status: string; error?: string }>;
-      };
-    };
-
-    await expect(element.props.onTask('First task')).resolves.toEqual({
-      status: 'error',
-      error: 'daemon unavailable',
-      durationMs: 0,
-    });
-    expect(harness.events).toEqual([
-      {
-        type: 'agent:spawned',
-        data: { agentId: 'launch:manager', name: 'manager' },
-        agentId: 'launch:manager',
-      },
-      {
-        type: 'agent:spawned',
-        data: { agentId: 'launch:worker-a', name: 'worker-a' },
-        agentId: 'launch:worker-a',
-      },
-      {
-        type: 'agent:message',
-        data: {
-          from: 'user',
-          to: 'manager',
-          message: { text: 'First task' },
-        },
-        agentId: 'launch:manager',
-      },
-      {
-        type: 'task:failed',
-        data: { agentId: 'launch:manager', error: 'daemon unavailable' },
-        agentId: 'launch:manager',
-      },
-      {
-        type: 'swarm:completed',
-        data: {
-          result: {
-            status: 'error',
-            error: 'daemon unavailable',
-            durationMs: 0,
-          },
-        },
-        agentId: 'launch:manager',
-      },
-    ]);
-    expect(client.swarms.run).not.toHaveBeenCalled();
-  });
-
-  it('passes a persistent daemon preflight warning into the TUI when health fails', async () => {
-    const harness = createDaemonTuiHarness();
-    const client = {
-      health: vi.fn().mockRejectedValue(new Error('daemon unavailable')),
-      swarms: mockSwarms(),
-    };
-
-    await executeLaunchCommand(
-      undefined,
-      {
-        dir: agencyDir,
-        tui: true,
-      },
-      { client: withTuiSessionClients(client), ...harness.deps },
-    );
-
-    const element = harness.getElement() as unknown as {
-      props: {
-        preflightWarning?: string;
-        pollDaemonWarning?: () => Promise<string | undefined>;
-      };
-    };
-
-    expect(element.props.preflightWarning).toContain('daemon unavailable');
-    expect(element.props.preflightWarning).toContain(
-      'Launch tasks will fail until the daemon is reachable.',
-    );
-    expect(typeof element.props.pollDaemonWarning).toBe('function');
-  });
-
-  it('relays tool result text into the TUI event bus', async () => {
-    const emit = vi.fn().mockResolvedValue(undefined);
-
-    await relayLaunchSwarmEvent(
-      {
-        on() {
-          return () => undefined;
-        },
-        emit,
-        clear() {},
-      },
-      [
-        {
-          id: 'launch:manager',
-          name: 'manager',
-          role: 'lead',
-        },
-      ],
-      {
-        event: 'tool:after',
-        data: {
-          agentId: 'agent-1',
-          agentName: 'manager',
-          toolName: 'memory_search',
-          status: 'success',
-          durationMs: 12,
-          result: 'Found prior note',
-        },
-      },
-    );
-
-    expect(emit).toHaveBeenCalledWith(
-      'tool:after',
-      expect.objectContaining({
-        toolName: 'memory_search',
-        result: 'Found prior note',
-      }),
-      'launch:manager',
-    );
   });
 });

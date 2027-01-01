@@ -4,7 +4,7 @@ Command-line interface for animaos.
 
 This package builds the local `animaos` binary used for single-agent scaffolding and daemon-backed commands such as `run`, `chat`, `launch`, and `agents`.
 
-`launch` is the primary TUI workflow. Use `--no-tui` only for automation, CI, or plain-text runs.
+`launch` runs one task, or asks for tasks one by one when you give none.
 
 Single-agent `run` and `chat` create an agent in **Operate** mode. It can edit
 files and asks before running local commands or delegating work. Review pending
@@ -24,13 +24,13 @@ packaged `$ANIMA_HOME/.animaos-swarm/admin-token`. Without either setting, it us
 sent to remote daemon URLs. The optional global `ANIMAOS_RS_API_KEY` is sent
 separately as `x-api-key`.
 
-Plain-text launch supports both one-shot and interactive flows. In interactive `--no-tui` mode, the prompt supports `exit`, `/help`, and `/health`, and it prints daemon warning or recovery lines when connectivity changes.
+Without a task, the `launch` prompt supports `exit`, `/help`, and `/health`, and it prints daemon warning or recovery lines when connectivity changes.
 
 Current CLI coverage includes:
 
 - single-agent workspace scaffolding through `create agent`
 - daemon-backed execution through `run`, `chat`, `launch`, `agents`, and `assistant`
-- TUI and plain-text launch flows, including `/help` and `/health` in interactive `--no-tui` mode
+- one-task and typed `launch` flows, including `/help` and `/health`
 - provider and API-key forwarding into daemon-backed runs
 - exported commander entrypoints via `buildProgram()` and `main()`
 
@@ -69,11 +69,11 @@ bun run animaos create agent helper -d "Research medical literature"
 `create agent` writes a launchable workspace (`anima.yaml`, an org chart, and a profile). It uses a configured remote provider when credentials are available and records `deterministic` otherwise; pass `-p openai`, `-p anthropic`, or another provider to choose one. Multi-agent teams are authored by hand in `anima.yaml`; `launch` runs them.
 
 ```bash
-# Single-shot plain-text launch
-bun run animaos launch --no-tui "your task"
+# One task
+bun run animaos launch "your task"
 
-# Interactive plain-text launch
-bun run animaos launch --no-tui
+# Type tasks one by one
+bun run animaos launch
 ```
 
 ## Test

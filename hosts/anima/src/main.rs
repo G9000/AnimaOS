@@ -5,6 +5,7 @@ mod cli;
 mod client;
 mod commands;
 mod config;
+mod doctor;
 mod paths;
 mod server_env;
 mod supervisor;
@@ -90,6 +91,7 @@ fn main() -> ExitCode {
             }
         },
         Some(Command::Status) => report_code(commands::status::status()),
+        Some(Command::Doctor { plain, still }) => report_code(doctor::doctor(plain, still)),
         Some(Command::Start) => report_code(commands::lifecycle::start()),
         Some(Command::Stop { now }) => report_action(Action::Stop, now),
         Some(Command::Restart { now }) => report_action(Action::Restart, now),

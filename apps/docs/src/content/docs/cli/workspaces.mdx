@@ -20,9 +20,7 @@ This page covers the workflow that starts on disk: scaffold an agent workspace (
   <Card title="Refine">
     Edit `anima.yaml`, agent profiles and optional seed memories before running.
   </Card>
-  <Card title="Launch">
-    Form a temporary agency with `animaos launch`, in the TUI or in plain text.
-  </Card>
+  <Card title="Launch">Form a temporary agency with `animaos launch`.</Card>
 </CardGrid>
 
 ## Create a Workspace
@@ -100,9 +98,8 @@ An old file with an `orchestrator` key and no `agents` is refused. There is no s
 ```bash
 cd medicine-helper
 
-animaos launch                          # TUI, interactive
-animaos launch "Summarize the latest research"   # TUI, one task
-animaos launch --no-tui "Summarize the latest research"   # plain text
+animaos launch                                   # type tasks one by one
+animaos launch "Summarize the latest research"   # one task
 ```
 
 ```bash
@@ -111,7 +108,7 @@ animaos launch -s round-robin "Draft and review the intro"    # take turns inste
 animaos launch --max-parallel 2 "Split the research"          # supervisor: two members at once
 ```
 
-See the [CLI overview](/cli/#animaos-launch) for flags (`-d, --dir`, `--no-tui`, `--lead`, `-s, --strategy`, `--max-parallel`).
+See the [CLI overview](/cli/#animaos-launch) for flags (`-d, --dir`, `--lead`, `-s, --strategy`, `--max-parallel`).
 
 How launch forms the temporary agency:
 
@@ -119,11 +116,11 @@ How launch forms the temporary agency:
 - `-s, --strategy` picks how the team works: `supervisor` (default; the lead hands out work), `dynamic` (the lead picks who speaks next) or `round-robin` (members take turns).
 - Each agent's model is its own `model`, otherwise the workspace `model`; its provider is its own `provider`, otherwise the workspace `provider`.
 - Each agent uses its selected provider’s daemon connection. Check the available connections with `animaos models`.
-- The team is formed on the first task and reused for the session. After an error, or after you save an agent in the TUI, the next task forms a fresh one. Saving in the TUI writes the agent back to `anima.yaml`; the team itself is never saved.
+- The team is formed on the first task and reused for the session. After an error the next task forms a fresh one. The team itself is never saved.
 
 <Aside type="tip">
-  Use `launch` when you want several agents on one task, saved history or the
-  TUI. Use [`run`](/cli/daemon/) for a one-off result without a workspace.
+  Use `launch` when you want several agents on one task or saved history. Use
+  [`run`](/cli/daemon/) for a one-off result without a workspace.
 </Aside>
 
 ## Seed Memories
@@ -153,10 +150,9 @@ Invalid files stop the launch with an error naming the agent and entry. Posting 
 
 ## Saved History
 
-Every task `launch` runs (TUI or plain text) is appended to `anima-history.json` in the workspace directory, keeping the newest 100 entries. In the TUI the same file backs `/history` and `/resume`, and `/clear` empties it. TUI runs also write the latest task and result to `anima-result.md`. See [History & Resume](/tui/history/).
+Every task `launch` runs is appended to `anima-history.json` in the workspace directory, keeping the newest 100 entries. Each entry holds the task, its result, whether it failed and when it ran.
 
 ## Where Next
 
 - [Daemon Commands](/cli/daemon/) for `run`, `chat`, `agents` and `assistant`.
 - [Providers & Environment](/cli/providers/) for provider setup.
-- [TUI Overview](/tui/) for the surface behind `launch`.

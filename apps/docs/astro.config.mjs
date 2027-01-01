@@ -117,13 +117,9 @@ export default defineConfig({
           ],
         },
         {
-          label: 'TUI',
+          label: 'Terminal check-up',
           collapsed: false,
-          items: [
-            { label: 'Overview', link: '/tui/' },
-            { label: 'Commands & States', link: '/tui/commands/' },
-            { label: 'History & Resume', link: '/tui/history/' },
-          ],
+          items: [{ label: 'anima doctor', link: '/doctor/' }],
         },
       ],
       customCss: ['./src/styles/custom.css'],

@@ -1,9 +1,5 @@
-import { Command } from 'commander';
-import { writeFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { Command, Option } from 'commander';
 import type { Interface } from 'node:readline';
-import { dump } from 'js-yaml';
 import {
   DAEMON_HEALTH_UNAVAILABLE_MESSAGE,
   DAEMON_RECOVERED_MESSAGE,
@@ -13,7 +9,6 @@ import {
   type SwarmConfig,
   type TaskResult,
 } from '@animaos/sdk';
-import type { IEventBus, TuiSessionApi } from '@animaos/tui';
 import {
   formAgency,
   loadWorkspace,
@@ -27,20 +22,7 @@ import {
 } from '../agency/seed-memory.js';
 import { createCliDaemonClient, type CliDaemonClient } from '../client.js';
 import type { AgencyConfig, AgentDefinition } from '../agency/types.js';
-import type { AgentProfile, ResultEntry } from '@animaos/tui';
-import {
-  emitLaunchTaskFailure,
-  emitLaunchTaskQueued,
-  emitLaunchTaskStart,
-  launchDisplayAgents,
-  relayLaunchSwarmEvent,
-} from './launch-events.js';
-import {
-  appendLaunchHistory,
-  clearLaunchHistory,
-  loadLaunchHistory,
-  saveLaunchHistory,
-} from './launch-history.js';
+import { appendLaunchHistory, type LaunchRecord } from './launch-history.js';
 import {
   extractResultText,
   getErrorMessage,
@@ -51,7 +33,6 @@ import {
 export interface LaunchOptions {
   dir: string;
   apiKey?: string;
-  tui: boolean;
   /** The agent that coordinates this launch only; default the first agent. */
   lead?: string;
   strategy?: string;
@@ -59,37 +40,15 @@ export interface LaunchOptions {
   maxParallelDelegations?: number;
 }
 
-interface DaemonTuiRuntime {
-  eventBus: IEventBus;
-  render: (element: any) => {
-    unmount: () => void;
-    waitUntilExit: () => Promise<unknown>;
-  };
-  createElement: (
-    component: unknown,
-    props: Record<string, unknown>,
-  ) => unknown;
-  App: unknown;
-}
-
 type LaunchDaemonClient = Pick<CliDaemonClient, 'swarms'> &
   Partial<Pick<CliDaemonClient, 'health'>> & {
     agents?: Pick<CliDaemonClient['agents'], 'get' | 'listSummaries'>;
     memories?: Pick<CliDaemonClient['memories'], 'create'>;
-    sessions?: Pick<
-      CliDaemonClient['sessions'],
-      'list' | 'create' | 'messages'
-    >;
-    runs?: Pick<CliDaemonClient['runs'], 'listForSession' | 'start' | 'stop'>;
-    events?: Pick<CliDaemonClient['events'], 'stream'>;
-    approvals?: Pick<CliDaemonClient['approvals'], 'list' | 'decide'>;
-    interactions?: Pick<CliDaemonClient['interactions'], 'list' | 'answer'>;
   };
 
 interface LaunchDeps {
   client?: LaunchDaemonClient;
   createReadline?: () => Pick<Interface, 'question' | 'close'>;
-  createDaemonTuiRuntime?: () => Promise<DaemonTuiRuntime>;
 }
 
 interface DaemonToolDescriptor {
@@ -587,16 +546,6 @@ async function getDaemonPreflightWarning(
   }
 }
 
-function createDaemonWarningPoller(
-  client: Partial<Pick<CliDaemonClient, 'health'>>,
-): (() => Promise<string | undefined>) | undefined {
-  if (!client.health) {
-    return undefined;
-  }
-
-  return () => getDaemonPreflightWarning(client);
-}
-
 function printPlainTextDaemonWarning(warning: string) {
   console.error('Warning:', warning);
 }
@@ -649,14 +598,6 @@ function agentDefToDaemonConfig(
   };
 }
 
-/** Saves profile edits back to the workspace file; the agency itself is never saved. */
-function saveWorkspace(dir: string, agency: AgencyConfig) {
-  writeFileSync(
-    join(dir, 'anima.yaml'),
-    dump(agency.workspace, { lineWidth: 120, noRefs: true }),
-  );
-}
-
 function buildDaemonSwarmConfig(agency: AgencyConfig): {
   swarmConfig: DaemonSwarmConfig;
   warnings: string[];
@@ -692,7 +633,7 @@ function resultText(result: TaskResult): string {
   return extractResultText(result) ?? JSON.stringify(result.data);
 }
 
-function historyEntry(task: string, result: TaskResult): ResultEntry {
+function historyEntry(task: string, result: TaskResult): LaunchRecord {
   return {
     id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     timestamp: Date.now(),
@@ -713,93 +654,6 @@ function printLaunchResult(result: TaskResult, setExitCodeOnError = false) {
     }
   }
   console.log(`\nDuration: ${result.durationMs}ms`);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-type TuiSessionClient = Required<
-  Pick<LaunchDaemonClient, 'agents' | 'sessions' | 'runs' | 'events'>
-> &
-  Pick<LaunchDaemonClient, 'approvals' | 'interactions'>;
-
-function requireTuiSessionClient(client: LaunchDaemonClient): TuiSessionClient {
-  const { agents, sessions, runs, events } = client;
-  if (!agents || !sessions || !runs || !events) {
-    const missing = [
-      !agents && 'agents',
-      !sessions && 'sessions',
-      !runs && 'runs',
-      !events && 'events',
-    ].filter((name): name is string => Boolean(name));
-    throw new Error(
-      `TUI launch requires these daemon clients: ${missing.join(', ')}.`,
-    );
-  }
-
-  return {
-    agents,
-    sessions,
-    runs,
-    events,
-    approvals: client.approvals,
-    interactions: client.interactions,
-  };
-}
-
-function createTuiSessionApi(client: TuiSessionClient): TuiSessionApi {
-  const { approvals, interactions } = client;
-  return {
-    review:
-      approvals && interactions
-        ? {
-            listPendingApprovals: async (signal) =>
-              (await approvals.list({ status: 'pending', signal })).approvals,
-            decideApproval: (id, input) => approvals.decide(id, input),
-            listClarifications: (agentId, sessionId, signal) =>
-              interactions.list(agentId, sessionId, { signal }),
-            answerClarification: (agentId, sessionId, id, input) =>
-              interactions.answer(agentId, sessionId, id, input),
-          }
-        : undefined,
-    listAgents: (signal) => client.agents.listSummaries({ signal }),
-    listSessions: (agentId, cursor, signal) =>
-      client.sessions.list(agentId, {
-        kind: 'chat',
-        archived: false,
-        includeHelpers: false,
-        cursor,
-        signal,
-      }),
-    createSession: (agentId, title) =>
-      client.sessions.create(agentId, { title }),
-    getMessages: (agentId, sessionId, before, signal) =>
-      client.sessions.messages(agentId, sessionId, { before, signal }),
-    listRuns: (agentId, sessionId, signal) =>
-      client.runs.listForSession(agentId, sessionId, { signal }),
-    startRun: (agentId, sessionId, input, idempotencyKey) =>
-      client.runs.start(agentId, sessionId, input, {
-        idempotencyKey,
-        signal: undefined,
-      }),
-    stopRun: (agentId, runId) => client.runs.stop(agentId, runId),
-    streamEvents: (agentId, signal) =>
-      client.events.stream(agentId, { signal }),
-  };
-}
-
-async function loadDaemonTuiRuntime(): Promise<DaemonTuiRuntime> {
-  const [{ render }, { default: React }, { App, EventBus }] = await Promise.all(
-    [import('ink'), import('react'), import('@animaos/tui')],
-  );
-
-  return {
-    eventBus: new EventBus() as IEventBus,
-    render,
-    createElement: React.createElement,
-    App,
-  };
 }
 
 async function executeDaemonLaunchCommand(
@@ -951,193 +805,6 @@ async function executeDaemonLaunchCommand(
   }
 }
 
-function toProfile(
-  a: AgentDefinition,
-  role: AgentProfile['role'],
-): AgentProfile {
-  return {
-    name: a.name,
-    role,
-    bio: a.bio,
-    lore: a.lore,
-    adjectives: a.adjectives,
-    topics: a.topics,
-    knowledge: a.knowledge,
-    style: a.style,
-    system: a.system,
-  };
-}
-
-async function executeDaemonTuiLaunchCommand(
-  task: string | undefined,
-  opts: LaunchOptions,
-  agency: AgencyConfig,
-  deps: LaunchDeps,
-): Promise<void> {
-  try {
-    const client = deps.client ?? createCliDaemonClient();
-    const tuiSessionClient = requireTuiSessionClient(client);
-    const seeds = loadSeedMemories(opts.dir, [agency.lead, ...agency.members]);
-    const swarmSession = createDaemonSwarmSession(
-      client,
-      agency,
-      async (swarm) => {
-        const result = await applySeedMemories(client, swarm, seeds);
-        reportSeedResult(result);
-      },
-    );
-    const tuiRuntime = deps.createDaemonTuiRuntime
-      ? await deps.createDaemonTuiRuntime()
-      : await loadDaemonTuiRuntime();
-    const bus = tuiRuntime.eventBus;
-    const sessionApi = createTuiSessionApi(tuiSessionClient);
-    const initialResults = loadLaunchHistory(opts.dir);
-    const preflightWarning = await getDaemonPreflightWarning(client);
-    const pollDaemonWarning = createDaemonWarningPoller(client);
-
-    const agentProfiles: AgentProfile[] = [
-      toProfile(agency.lead, 'lead'),
-      ...agency.members.map((agent) => toProfile(agent, 'member')),
-    ];
-
-    function onSaveAgent(profile: AgentProfile) {
-      // Lead and members are the workspace file's own agent records.
-      const { role: _role, ...fields } = profile;
-      const agent = agency.workspace.agents.find(
-        (candidate) => candidate.name === profile.name,
-      );
-      if (agent) Object.assign(agent, fields);
-      saveWorkspace(opts.dir, agency);
-      swarmSession.invalidate();
-    }
-
-    const runTask = async (input: string): Promise<TaskResult> => {
-      const displayAgents = launchDisplayAgents(agency);
-      let abortController: AbortController | undefined;
-      let subscription: Promise<void> | undefined;
-      let sawCompletion = false;
-      let subscriptionError: string | undefined;
-      let launchStarted = false;
-
-      try {
-        const swarm = await swarmSession.getSwarm();
-        abortController = new AbortController();
-        subscription = (async () => {
-          try {
-            for await (const event of client.swarms.subscribe(swarm.id, {
-              signal: abortController.signal,
-            })) {
-              await relayLaunchSwarmEvent(bus, displayAgents, event);
-              if (event.event === 'swarm:completed') {
-                sawCompletion = true;
-              }
-            }
-          } catch (error) {
-            if (!abortController?.signal.aborted) {
-              subscriptionError = getErrorMessage(error);
-            }
-          }
-        })();
-
-        await emitLaunchTaskStart(bus, displayAgents, input);
-        const execution = await client.swarms.run(swarm.id, { text: input });
-        const displayResult = toRuntimeTaskResult(execution.result);
-        await Promise.race([subscription, sleep(2000)]);
-        abortController.abort();
-        await subscription;
-
-        if (!sawCompletion) {
-          if (subscriptionError) {
-            console.error('Warning:', subscriptionError);
-          }
-          await relayLaunchSwarmEvent(bus, displayAgents, {
-            event: 'swarm:completed',
-            data: {
-              swarmId: swarm.id,
-              state: execution.swarm,
-              result: execution.result,
-            },
-          });
-        }
-
-        const text = resultText(displayResult);
-        appendLaunchHistory(opts.dir, historyEntry(input, displayResult));
-        // The task still succeeded if its saved copy cannot be written.
-        await writeFile(
-          join(opts.dir, 'anima-result.md'),
-          `# Task\n\n${input}\n\n# Result\n\n${text}\n`,
-        ).catch(() => undefined);
-        return displayResult;
-      } catch (error) {
-        swarmSession.invalidate();
-        abortController?.abort();
-        await subscription;
-        const message = getErrorMessage(error);
-        if (!launchStarted) {
-          await emitLaunchTaskQueued(bus, displayAgents, input);
-        }
-        await emitLaunchTaskFailure(bus, displayAgents, message);
-        return {
-          status: 'error',
-          error: message,
-          durationMs: 0,
-        };
-      }
-    };
-
-    if (!task) {
-      const element = tuiRuntime.createElement(tuiRuntime.App, {
-        eventBus: bus,
-        sessionApi,
-        strategy: agency.strategy,
-        interactive: true,
-        onTask: runTask,
-        agentProfiles,
-        onSaveAgent,
-        initialResults,
-        resumeLastResult: initialResults.length > 0,
-        onResultRecorded: () => undefined,
-        onHistoryUpdated: (entries: ResultEntry[]) =>
-          saveLaunchHistory(opts.dir, entries),
-        onClearHistory: () => clearLaunchHistory(opts.dir),
-        preflightWarning,
-        pollDaemonWarning,
-      });
-      tuiRuntime.render(element);
-      return;
-    }
-
-    const element = tuiRuntime.createElement(tuiRuntime.App, {
-      eventBus: bus,
-      sessionApi,
-      strategy: agency.strategy,
-      task,
-      onTask: runTask,
-      agentProfiles,
-      onSaveAgent,
-      initialResults,
-      onResultRecorded: () => undefined,
-      onHistoryUpdated: (entries: ResultEntry[]) =>
-        saveLaunchHistory(opts.dir, entries),
-      onClearHistory: () => clearLaunchHistory(opts.dir),
-      preflightWarning,
-      pollDaemonWarning,
-    });
-    const instance = tuiRuntime.render(element);
-
-    const result = await runTask(task);
-
-    if (result.status === 'error') {
-      process.exitCode = 1;
-    }
-
-    await instance.waitUntilExit();
-  } catch (error) {
-    console.error('Error:', getErrorMessage(error));
-    process.exitCode = 1;
-  }
-}
-
 export async function executeLaunchCommand(
   task: string | undefined,
   opts: LaunchOptions,
@@ -1165,28 +832,22 @@ export async function executeLaunchCommand(
     return;
   }
 
-  if (!opts.tui) {
-    await executeDaemonLaunchCommand(task, opts, agency, deps);
-    return;
-  }
-
-  await executeDaemonTuiLaunchCommand(task, opts, agency, deps);
+  await executeDaemonLaunchCommand(task, opts, agency, deps);
 }
 
 export const launchCommand = new Command('launch')
   .description(
     'Form a temporary agency from the agents in anima.yaml for one task; it dissolves when the launch ends',
   )
-  .argument(
-    '[task]',
-    'The task to execute (omit to open interactive TUI session)',
-  )
+  .argument('[task]', 'The task to execute (omit to type tasks one by one)')
   .option('-d, --dir <dir>', 'Directory containing anima.yaml', '.')
   .option(
     '--api-key <key>',
     'Unsupported for daemon runs. Connect the provider in Settings.',
   )
-  .option('--no-tui', 'Disable TUI, use plain text output')
+  .addOption(
+    new Option('--no-tui', 'No effect; older scripts still pass it').hideHelp(),
+  )
   .option(
     '--lead <name>',
     'Agent that coordinates this launch only (default: the first agent)',
