@@ -135,7 +135,8 @@ export function useHashRoute(): [HashRoute, Navigate] {
   );
   useEffect(() => {
     const update = () => {
-      if (!isViewerHash(window.location.hash)) setRoute(parseHashRoute(window.location.hash));
+      if (!isViewerHash(window.location.hash))
+        setRoute(parseHashRoute(window.location.hash));
     };
     window.addEventListener('hashchange', update);
     window.addEventListener('popstate', update);

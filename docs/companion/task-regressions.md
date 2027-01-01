@@ -28,35 +28,37 @@ This first runner supports deterministic files, output and mock-state grading. A
 
 All operations require existing local-owner authorization and return `Cache-Control: no-store`.
 
-| Method | Path | Result |
-| --- | --- | --- |
-| GET | `/api/task-regression-suites` | Saved suite summaries, without private oracles |
-| POST | `/api/task-regression-suites` | Save an immutable structured suite; 201; no dispatch |
-| GET | `/api/task-regression-configs/{agent_id}` | Current source digest and visible provider/model/instructions |
-| POST | `/api/task-regressions` | Explicitly start or join a comparison; 202 |
-| GET | `/api/task-regressions/{id}` | Read current applicability, observations and comparison |
-| POST | `/api/task-regressions/{id}/cancel` | Empty object; logical cancellation with physical custody retained |
+| Method | Path                                      | Result                                                            |
+| ------ | ----------------------------------------- | ----------------------------------------------------------------- |
+| GET    | `/api/task-regression-suites`             | Saved suite summaries, without private oracles                    |
+| POST   | `/api/task-regression-suites`             | Save an immutable structured suite; 201; no dispatch              |
+| GET    | `/api/task-regression-configs/{agent_id}` | Current source digest and visible provider/model/instructions     |
+| POST   | `/api/task-regressions`                   | Explicitly start or join a comparison; 202                        |
+| GET    | `/api/task-regressions/{id}`              | Read current applicability, observations and comparison           |
+| POST   | `/api/task-regressions/{id}/cancel`       | Empty object; logical cancellation with physical custody retained |
 
 A minimal saved suite looks like this. Its expected values are independent controller data, not actor instructions.
 
 ```json
 {
   "name": "Add two public numbers",
-  "fixtures": [{
-    "id": "sum",
-    "actor": {
-      "prompt": "Read input.txt, add its integers, save the sum to answer.txt and reply with only the sum.",
-      "initialFiles": {"input.txt": "17 -4 32"},
-      "readableFiles": ["input.txt"],
-      "writableFiles": ["answer.txt"],
-      "mockEffects": false
-    },
-    "oracle": {
-      "expectedFiles": {"input.txt": "17 -4 32", "answer.txt": "45"},
-      "expectedOutput": "45",
-      "expectedMockEffects": []
+  "fixtures": [
+    {
+      "id": "sum",
+      "actor": {
+        "prompt": "Read input.txt, add its integers, save the sum to answer.txt and reply with only the sum.",
+        "initialFiles": { "input.txt": "17 -4 32" },
+        "readableFiles": ["input.txt"],
+        "writableFiles": ["answer.txt"],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": { "input.txt": "17 -4 32", "answer.txt": "45" },
+        "expectedOutput": "45",
+        "expectedMockEffects": []
+      }
     }
-  }]
+  ]
 }
 ```
 
@@ -66,7 +68,10 @@ After capturing a configuration, start a comparison with the returned suite and 
 {
   "suiteId": "trs_<returned-id>",
   "suiteDigest": "<returned-suite-sha256>",
-  "baseline": {"agentId": "<existing-agent>", "configDigest": "<captured-digest>"},
+  "baseline": {
+    "agentId": "<existing-agent>",
+    "configDigest": "<captured-digest>"
+  },
   "candidate": {
     "agentId": "<same-existing-agent>",
     "configDigest": "<captured-digest>",

@@ -63,18 +63,18 @@ Owner reads are bound to the companion, conversation generation and current work
 
 Owner routes are under `/api/agents/{agent_id}/sessions/{session_id}`:
 
-| Suffix | Operations |
-| --- | --- |
-| `/model-preferences` | GET effective selections; PATCH primary and/or reviewer |
-| `/capabilities` | GET effective tools and connection states |
-| `/goals` | GET goals in this chat and their recorded progress |
-| `/goals/{goal_id}` | PATCH a goal or link existing work with clear generation and expected revision |
-| `/results` | GET saved results; POST a result with clear generation |
-| `/results/{id}` | PATCH pinned state with clear generation and expected revision |
-| `/reviews` | GET review records; POST a bounded review request |
-| `/reviews/{id}/cancel` | POST explicit cancellation |
-| `/shares` | GET grants; POST a viewer name and required clear generation |
-| `/shares/{id}` | DELETE a grant |
+| Suffix                 | Operations                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `/model-preferences`   | GET effective selections; PATCH primary and/or reviewer                        |
+| `/capabilities`        | GET effective tools and connection states                                      |
+| `/goals`               | GET goals in this chat and their recorded progress                             |
+| `/goals/{goal_id}`     | PATCH a goal or link existing work with clear generation and expected revision |
+| `/results`             | GET saved results; POST a result with clear generation                         |
+| `/results/{id}`        | PATCH pinned state with clear generation and expected revision                 |
+| `/reviews`             | GET review records; POST a bounded review request                              |
+| `/reviews/{id}/cancel` | POST explicit cancellation                                                     |
+| `/shares`              | GET grants; POST a viewer name and required clear generation                   |
+| `/shares/{id}`         | DELETE a grant                                                                 |
 
 Viewer-only GET routes are `/api/shared/conversations/{share_id}` and `/api/shared/conversations/{share_id}/messages`. Viewer headers are rejected on other routes. Message pagination accepts only a cursor belonging to the authorized conversation.
 

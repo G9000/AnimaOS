@@ -88,13 +88,11 @@ function CheckEditor({
             onChange(changeCheck(row, event.target.value as Check))
           }
         >
-          {Object.entries(CHECKS).map(
-            ([key, [label]]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ),
-          )}
+          {Object.entries(CHECKS).map(([key, [label]]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
         </select>
       </label>
       {'path' in row && (

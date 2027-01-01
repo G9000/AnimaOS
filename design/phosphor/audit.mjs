@@ -92,13 +92,7 @@ for (const page of settingsPages('agent')) {
 }
 compare(
   Object.keys(mappings.routes),
-  [
-    ...pages,
-    ...Object.keys(destinations),
-    'session',
-    'home',
-    'shared',
-  ],
+  [...pages, ...Object.keys(destinations), 'session', 'home', 'shared'],
   'route',
 );
 for (const [key, target] of Object.entries(mappings.routes)) {

@@ -66,16 +66,25 @@ test('the empty main chat offers only this agent’s recent conversations and ed
   fixture.assertClean();
 });
 
-test('short screens leave room for recent chats and keep all ten attachments reachable', async ({ page }) => {
+test('short screens leave room for recent chats and keep all ten attachments reachable', async ({
+  page,
+}) => {
   const state = createState();
   const main = { ...session('chat:short'), mainChat: true };
-  state.sessions = [main, recent('One', 1), recent('Two', 2), recent('Three', 3)];
+  state.sessions = [
+    main,
+    recent('One', 1),
+    recent('Two', 2),
+    recent('Three', 3),
+  ];
   state.messages[main.id] = [];
   const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
   await page.setViewportSize({ width: 568, height: 320 });
   await page.goto('/');
   const recentChats = page.getByRole('group', { name: 'Recent chats' });
-  await expect(recentChats.getByRole('button').first()).toBeInViewport({ ratio: 1 });
+  await expect(recentChats.getByRole('button').first()).toBeInViewport({
+    ratio: 1,
+  });
   const input = page.locator('[data-workspace-composer]');
   await input.fill('Please read these files.');
   await page.getByLabel('Choose attachments').setInputFiles(
@@ -183,26 +192,38 @@ test('both speakers share a reading column and the composer is one box that rest
   fixture.assertClean();
 });
 
-test('a narrow advanced composer keeps the full line and an editable starter across navigation', async ({ page }) => {
+test('a narrow advanced composer keeps the full line and an editable starter across navigation', async ({
+  page,
+}) => {
   const state = createState();
-  const chat = { ...session('chat:draft', 'Conversation'), mainChat: true, messageCount: 0 };
+  const chat = {
+    ...session('chat:draft', 'Conversation'),
+    mainChat: true,
+    messageCount: 0,
+  };
   state.sessions = [chat];
   state.messages[chat.id] = [];
   await installConsoleFixture(page, state, { chatSuite: {} });
   await page.setViewportSize({ width: 320, height: 610 });
   await page.goto('/#/you/chat');
-  await page.getByRole('switch', { name: /^Show Do, Plan and the model/ }).click();
+  await page
+    .getByRole('switch', { name: /^Show Do, Plan and the model/ })
+    .click();
   await page.getByRole('button', { name: 'Close settings' }).click();
   const field = page.getByPlaceholder('Message Anima…');
   await expect(field).toBeEditable();
   const bounds = await field.boundingBox();
   const add = page.getByRole('button', { name: 'Add', exact: true });
   expect(bounds!.width).toBeGreaterThan(240);
-  expect((await add.boundingBox())!.y).toBeGreaterThanOrEqual(bounds!.y + bounds!.height);
+  expect((await add.boundingBox())!.y).toBeGreaterThanOrEqual(
+    bounds!.y + bounds!.height,
+  );
   await page.getByRole('button', { name: /Plan my day/ }).click();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('Help me plan my day');
-  await expect(page.getByRole('group', { name: 'Conversation starters' })).toHaveCount(0);
+  await expect(
+    page.getByRole('group', { name: 'Conversation starters' }),
+  ).toHaveCount(0);
   await field.fill('My own version');
   await pickFromMenu(page, 'Memory');
   await page.getByRole('button', { name: 'Close settings' }).click();
@@ -210,12 +231,17 @@ test('a narrow advanced composer keeps the full line and an editable starter acr
   expect(state.runs).toHaveLength(0);
 });
 
-test('composer menus stay below the header and let the keyboard leave on a short screen', async ({ page }) => {
+test('composer menus stay below the header and let the keyboard leave on a short screen', async ({
+  page,
+}) => {
   const state = createState();
   const fixture = await installConsoleFixture(page, state, { chatSuite: {} });
   await page.setViewportSize({ width: 320, height: 360 });
   await page.addInitScript(() => {
-    localStorage.setItem('anima.appearance', JSON.stringify({ advancedInput: true }));
+    localStorage.setItem(
+      'anima.appearance',
+      JSON.stringify({ advancedInput: true }),
+    );
   });
   await page.goto('/');
   const input = page.getByPlaceholder('Message Anima…');
@@ -225,11 +251,15 @@ test('composer menus stay below the header and let the keyboard leave on a short
   const header = await page.locator('.scenic-topbar').boundingBox();
   const expectMenuBelowHeader = async () => {
     await expect(menu).toBeInViewport({ ratio: 1 });
-    expect((await menu.boundingBox())!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
+    expect((await menu.boundingBox())!.y).toBeGreaterThanOrEqual(
+      header!.y + header!.height,
+    );
   };
   const commands = page.getByRole('menuitem', { name: 'Commands' });
   await add.press('ArrowDown');
-  await expect(page.getByRole('menuitem', { name: 'Attach files' })).toBeFocused();
+  await expect(
+    page.getByRole('menuitem', { name: 'Attach files' }),
+  ).toBeFocused();
   await expectMenuBelowHeader();
   await page.keyboard.type('co');
   await expect(commands).toBeFocused();
@@ -244,19 +274,30 @@ test('composer menus stay below the header and let the keyboard leave on a short
   await expect(picker).toBeFocused();
   await expect(menu).toHaveCount(0);
   await picker.press('ArrowDown');
-  await expect(page.getByRole('menuitemradio', { name: /^Do\b/ })).toBeFocused();
+  await expect(
+    page.getByRole('menuitemradio', { name: /^Do\b/ }),
+  ).toBeFocused();
   await expectMenuBelowHeader();
   await page.keyboard.press('End');
-  const allModels = page.getByRole('menuitem', { name: /All models in Settings/ });
+  const allModels = page.getByRole('menuitem', {
+    name: /All models in Settings/,
+  });
   await expect(allModels).toBeFocused();
   await expect(allModels).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
   await expect(picker).toBeFocused();
   await input.fill('A longer draft. '.repeat(70));
-  await expect.poll(() => input.evaluate((el) => {
-    const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
-    return el.scrollHeight > el.clientHeight && el.clientHeight % lineHeight === 0;
-  })).toBe(true);
+  await expect
+    .poll(() =>
+      input.evaluate((el) => {
+        const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
+        return (
+          el.scrollHeight > el.clientHeight &&
+          el.clientHeight % lineHeight === 0
+        );
+      }),
+    )
+    .toBe(true);
   await page.setViewportSize({ width: 568, height: 320 });
   await input.fill('');
   await add.press('ArrowUp');
@@ -264,7 +305,9 @@ test('composer menus stay below the header and let the keyboard leave on a short
   await page.keyboard.press('Enter');
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('/');
-  await expect(page.getByRole('listbox', { name: 'Commands' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('listbox', { name: 'Commands' })).toBeInViewport({
+    ratio: 1,
+  });
   const send = page.getByRole('button', { name: 'Send', exact: true });
   await expect(add).toBeInViewport({ ratio: 1 });
   await expect(send).toBeInViewport({ ratio: 1 });
@@ -273,7 +316,9 @@ test('composer menus stay below the header and let the keyboard leave on a short
   await add.click();
   await page.getByRole('menuitem', { name: 'Success criteria' }).click();
   await page.getByRole('checkbox', { name: 'Check this result' }).check();
-  const acceptance = page.getByRole('checkbox', { name: 'Require my acceptance' });
+  const acceptance = page.getByRole('checkbox', {
+    name: 'Require my acceptance',
+  });
   await acceptance.focus();
   await expect(acceptance).toBeInViewport({ ratio: 1 });
   await expect(input).toBeInViewport({ ratio: 1 });
@@ -283,24 +328,39 @@ test('composer menus stay below the header and let the keyboard leave on a short
   fixture.assertClean();
 });
 
-test('resizing follows the latest turn only while the reader is at the bottom', async ({ page }) => {
+test('resizing follows the latest turn only while the reader is at the bottom', async ({
+  page,
+}) => {
   const state = createState();
-  const chat = { ...session('chat:resize', 'Conversation'), mainChat: true, messageCount: 12 };
+  const chat = {
+    ...session('chat:resize', 'Conversation'),
+    mainChat: true,
+    messageCount: 12,
+  };
   state.sessions = [chat];
   state.messages[chat.id] = Array.from({ length: 12 }, (_, index) => ({
-    id: 'reply-' + index, role: 'assistant' as const,
-    text: 'These notes take up more lines when the conversation gets narrower. '.repeat(3) + index,
-    attachments: [], metadata: {}, createdAtMs: Date.now() - 1000 * (12 - index),
+    id: 'reply-' + index,
+    role: 'assistant' as const,
+    text:
+      'These notes take up more lines when the conversation gets narrower. '.repeat(
+        3,
+      ) + index,
+    attachments: [],
+    metadata: {},
+    createdAtMs: Date.now() - 1000 * (12 - index),
   }));
   await installConsoleFixture(page, state, { chatSuite: {} });
   await page.goto('/');
   const messages = page.locator('.studio-message-scroller');
-  const gap = () => messages.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  const gap = () =>
+    messages.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
   await expect(page.locator('.chat-turn')).toHaveCount(12);
   await expect.poll(gap).toBeLessThan(2);
   await page.setViewportSize({ width: 320, height: 610 });
   await expect.poll(gap).toBeLessThan(2);
-  await messages.evaluate((el) => { el.scrollTop = 120; });
+  await messages.evaluate((el) => {
+    el.scrollTop = 120;
+  });
   const latest = page.getByRole('button', { name: /Jump to latest/ });
   await expect(latest).toBeVisible();
   await page.setViewportSize({ width: 390, height: 730 });
@@ -312,12 +372,22 @@ test('resizing follows the latest turn only while the reader is at the bottom', 
 
 test('assistant replies use the full conversation width', async ({ page }) => {
   const state = createState();
-  const chat = { ...session('chat:width', 'Conversation'), mainChat: true, messageCount: 1 };
+  const chat = {
+    ...session('chat:width', 'Conversation'),
+    mainChat: true,
+    messageCount: 1,
+  };
   state.sessions = [chat];
-  state.messages[chat.id] = [{
-    id: 'answer', role: 'assistant', text: 'A reply that can use the full conversation width.',
-    attachments: [], metadata: {}, createdAtMs: 1,
-  }];
+  state.messages[chat.id] = [
+    {
+      id: 'answer',
+      role: 'assistant',
+      text: 'A reply that can use the full conversation width.',
+      attachments: [],
+      metadata: {},
+      createdAtMs: 1,
+    },
+  ];
   await installConsoleFixture(page, state, { chatSuite: {} });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
@@ -330,9 +400,15 @@ test('assistant replies use the full conversation width', async ({ page }) => {
   expect(widths.reply).toBeCloseTo(widths.turn, 0);
 });
 
-test('the plus menu offers attachment and stays aligned with the composer', async ({ page }) => {
+test('the plus menu offers attachment and stays aligned with the composer', async ({
+  page,
+}) => {
   const state = createState();
-  const chat = { ...session('chat:options', 'Conversation'), mainChat: true, messageCount: 0 };
+  const chat = {
+    ...session('chat:options', 'Conversation'),
+    mainChat: true,
+    messageCount: 0,
+  };
   state.sessions = [chat];
   state.messages[chat.id] = [];
   await installConsoleFixture(page, state, { chatSuite: {} });
@@ -343,31 +419,62 @@ test('the plus menu offers attachment and stays aligned with the composer', asyn
   await expect(attach).toBeVisible();
   await expect(page.getByText('Spoken replies')).toHaveCount(0);
   await expect(page.getByText('Browser task')).toHaveCount(0);
-  const menu = await page.getByRole('menu').filter({ has: attach }).boundingBox();
+  const menu = await page
+    .getByRole('menu')
+    .filter({ has: attach })
+    .boundingBox();
   const button = await trigger.boundingBox();
   expect(Math.abs(menu!.x - button!.x)).toBeLessThan(24);
   const chooser = page.waitForEvent('filechooser');
   await attach.click();
-  await (await chooser).setFiles({ name: 'hello.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await (
+    await chooser
+  ).setFiles({
+    name: 'hello.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('hello'),
+  });
   // The fixture returns the stored attachment under its canonical name.
   const remove = page.getByRole('button', { name: 'Remove pixel.png' });
   await expect(remove).toBeVisible();
   await remove.click();
-  await expect(page.getByRole('list', { name: 'Message attachments' })).toHaveCount(0);
+  await expect(
+    page.getByRole('list', { name: 'Message attachments' }),
+  ).toHaveCount(0);
 });
-test('the chat continues behind a transparent navigation bar without a day label', async ({ page }) => {
+test('the chat continues behind a transparent navigation bar without a day label', async ({
+  page,
+}) => {
   const state = createState();
-  const chat = { ...session('chat:seamless', 'Conversation'), mainChat: true, messageCount: 1 };
+  const chat = {
+    ...session('chat:seamless', 'Conversation'),
+    mainChat: true,
+    messageCount: 1,
+  };
   state.sessions = [chat];
-  state.messages[chat.id] = [{
-    id: 'answer', role: 'assistant', text: 'A conversation reply.',
-    attachments: [], metadata: {}, createdAtMs: Date.now() - 86_400_000,
-  }];
+  state.messages[chat.id] = [
+    {
+      id: 'answer',
+      role: 'assistant',
+      text: 'A conversation reply.',
+      attachments: [],
+      metadata: {},
+      createdAtMs: Date.now() - 86_400_000,
+    },
+  ];
   await installConsoleFixture(page, state, { chatSuite: {} });
   await page.goto('/');
-  await expect(page.getByText('A conversation reply.', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('A conversation reply.', { exact: true }),
+  ).toBeVisible();
   const bar = page.locator('.scenic-topbar');
   await expect(bar.locator('.header-context-day')).toHaveCount(0);
-  expect(await bar.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-  expect(await page.locator('.studio-message-scroller').evaluate((element) => getComputedStyle(element).maskImage)).toBe('none');
+  expect(
+    await bar.evaluate((element) => getComputedStyle(element).backgroundColor),
+  ).toBe('rgba(0, 0, 0, 0)');
+  expect(
+    await page
+      .locator('.studio-message-scroller')
+      .evaluate((element) => getComputedStyle(element).maskImage),
+  ).toBe('none');
 });

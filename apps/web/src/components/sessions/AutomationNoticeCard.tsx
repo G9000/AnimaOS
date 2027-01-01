@@ -16,13 +16,7 @@ export function PendingGoalChecks({
   automations,
   onCancel,
 }: {
-  session: Pick<
-    Session,
-    | 'id'
-    | 'agentId'
-    | 'archived'
-    | 'clearGeneration'
-  >;
+  session: Pick<Session, 'id' | 'agentId' | 'archived' | 'clearGeneration'>;
   automations: readonly Automation[];
   onCancel?: (automation: Automation) => Promise<boolean>;
 }) {

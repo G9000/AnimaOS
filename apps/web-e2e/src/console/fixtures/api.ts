@@ -1012,7 +1012,11 @@ export async function installConsoleFixture(
             state: 'configured',
             models: [],
             suggestions: [
-              { id: 'gpt-4o', contextWindowTokens: 128000, reasoningEfforts: [] },
+              {
+                id: 'gpt-4o',
+                contextWindowTokens: 128000,
+                reasoningEfforts: [],
+              },
             ],
             checkedAtMs: null,
             expiresAtMs: null,
@@ -1086,7 +1090,8 @@ export async function installConsoleFixture(
           delegate: 'allow',
         },
       });
-    if (get && path === '/api/agents/archived') return json(route, { agents: [] });
+    if (get && path === '/api/agents/archived')
+      return json(route, { agents: [] });
     if (get && /^\/api\/agents\/[^/]+\/lifecycle$/.test(path))
       return json(route, {
         privateMemories: 0,

@@ -53,11 +53,7 @@ export interface SessionSidebarProps {
 
 type RowActions = Pick<
   SessionSidebarProps,
-  | 'onOpen'
-  | 'onRename'
-  | 'onArchive'
-  | 'onExport'
-  | 'onDelete'
+  'onOpen' | 'onRename' | 'onArchive' | 'onExport' | 'onDelete'
 >;
 
 function rowLabel(session: Session, participants: string | null): string {

@@ -10,11 +10,11 @@ With advanced input on, choose **Add (+) → Success criteria** to set up a chec
 
 The report shows each result, its supporting evidence and changes between attempts. These checks answer different questions.
 
-| Check                    | Evidence                                                                                                                                                                                                                               |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| File exists              | A bounded, permitted read of the current workspace file, including empty and binary files up to 4 MiB. The daemon records a digest of the bytes.                                                                                       |
-| Required text            | The exact public text appears in the reply or a UTF-8 workspace file.                                                                                                                                                                  |
-| Owner acceptance         | Only an explicit owner action can accept the displayed revision of a passing report.                                                                                                                                                   |
+| Check            | Evidence                                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| File exists      | A bounded, permitted read of the current workspace file, including empty and binary files up to 4 MiB. The daemon records a digest of the bytes. |
+| Required text    | The exact public text appears in the reply or a UTF-8 workspace file.                                                                            |
+| Owner acceptance | Only an explicit owner action can accept the displayed revision of a passing report.                                                             |
 
 The API also supports an exact file hash, a JSON value at a JSON Pointer and a quality rubric. Text and JSON expectations are public criteria and can guide corrections. Private regression expected answers remain inside the separate regression runner and never enter actor prompts, workspace files, quality judge input or correction feedback.
 

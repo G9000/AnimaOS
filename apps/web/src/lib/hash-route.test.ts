@@ -66,7 +66,10 @@ describe('hash routes', () => {
       '#/unknown',
       '#/you/look/more',
       '#/constructor',
-      '#/s/', '#/s/bad%20id', '#/s/%E0%A4%A']) {
+      '#/s/',
+      '#/s/bad%20id',
+      '#/s/%E0%A4%A',
+    ]) {
       expect(parseHashRoute(hash)).toEqual({ kind: 'home' });
     }
   });
@@ -158,13 +161,24 @@ describe('hash routes', () => {
   it('leaves viewer hashes to AppEntry and fences late owner navigation', () => {
     window.history.replaceState(null, '', '/#/s/chat%3Amain');
     const { result } = renderHook(() => useHashRoute());
-    for (const viewerHash of ['#/shared/share-11111111-2222-4333-8444-555555555555', '#/shared/invalid']) {
+    for (const viewerHash of [
+      '#/shared/share-11111111-2222-4333-8444-555555555555',
+      '#/shared/invalid',
+    ]) {
       act(() => {
         window.history.replaceState(null, '', `/${viewerHash}`);
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       });
-      expect(result.current[0]).toEqual({ kind: 'session', sessionId: 'chat:main' });
-      act(() => result.current[1]({ kind: 'session', sessionId: 'chat:late' }, { replace: true }));
+      expect(result.current[0]).toEqual({
+        kind: 'session',
+        sessionId: 'chat:main',
+      });
+      act(() =>
+        result.current[1](
+          { kind: 'session', sessionId: 'chat:late' },
+          { replace: true },
+        ),
+      );
       expect(window.location.hash).toBe(viewerHash);
     }
     act(() => {

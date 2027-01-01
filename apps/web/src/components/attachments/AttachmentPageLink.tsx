@@ -69,16 +69,9 @@ export function AttachmentPageLink({
   children: ReactNode;
 }) {
   const chat = useContext(ChatExportScope);
-  const scope = useRenderScope(
-    href,
-    chat?.agentId,
-    chat?.sessionId,
-  );
+  const scope = useRenderScope(href, chat?.agentId, chat?.sessionId);
   const target = attachmentPageTarget(href);
-  if (
-    !target ||
-    (chat && chat.agentId !== target.agentId)
-  ) {
+  if (!target || (chat && chat.agentId !== target.agentId)) {
     return <span>{children}</span>;
   }
   return (

@@ -142,15 +142,14 @@ it('proposes only saved-file and reply checks, regardless of file type', () => {
     ],
   });
   expect(outcomeDefinitionFromDraft(draft!)).toEqual({});
+  expect(suggestOutcome('Save input.csv as output.bin.')?.criteria).toEqual([
+    { id: 'saved', kind: 'file_exists', path: 'output.bin' },
+  ]);
+  expect(suggestOutcome('Export the chart to summary.pdf')?.criteria).toEqual([
+    { id: 'saved', kind: 'file_exists', path: 'summary.pdf' },
+  ]);
   expect(
-    suggestOutcome('Save input.csv as output.bin.')?.criteria,
-  ).toEqual([{ id: 'saved', kind: 'file_exists', path: 'output.bin' }]);
-  expect(
-    suggestOutcome('Export the chart to summary.pdf')?.criteria,
-  ).toEqual([{ id: 'saved', kind: 'file_exists', path: 'summary.pdf' }]);
-  expect(
-    suggestOutcome('Create summary.md from the data in input.xlsx')
-      ?.criteria,
+    suggestOutcome('Create summary.md from the data in input.xlsx')?.criteria,
   ).toEqual([{ id: 'saved', kind: 'file_exists', path: 'summary.md' }]);
   expect(suggestOutcome('Reply with “ Ready ”')?.criteria).toEqual([
     { id: 'reply', kind: 'response_text', contains: ' Ready ' },
