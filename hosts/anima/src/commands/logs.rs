@@ -42,7 +42,7 @@ pub fn logs(follow: bool) -> io::Result<ExitCode> {
 }
 
 /// The last `lines` lines of `text`.
-fn tail(text: &[u8], lines: usize) -> &[u8] {
+pub fn tail(text: &[u8], lines: usize) -> &[u8] {
     let body = text.strip_suffix(b"\n").unwrap_or(text);
     let newlines = body.iter().rposition({
         let mut seen = 0;

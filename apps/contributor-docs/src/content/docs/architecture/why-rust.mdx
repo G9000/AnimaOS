@@ -3,7 +3,7 @@ title: Why Rust?
 description: Why animaOS uses Rust for the engine and the host
 ---
 
-The engine and the host are Rust. The TypeScript packages (`sdk`, `cli`, `tui`, `ui`, `apps/web`) are clients. This page records the reasons and the costs. It makes no benchmark claims; where numbers matter, measure.
+The engine and the host are Rust. The TypeScript packages (`sdk`, `cli`, `ui`, `apps/web`) are clients. This page records the reasons and the costs. It makes no benchmark claims; where numbers matter, measure.
 
 ## Why the Engine Is Rust
 
@@ -31,11 +31,12 @@ Not every crate is I/O-free. `anima-model-adapters` makes HTTP calls with `reqwe
 | Layer                   | Language   | Reason                                                 |
 | ----------------------- | ---------- | ------------------------------------------------------ |
 | Engine and host         | Rust       | Single binary, long-lived process, explicit boundaries |
-| SDK, CLI, TUI           | TypeScript | Familiar async patterns, Ink for terminal UI           |
+| Terminal check-up       | Rust       | Part of the installed program, nothing extra to run    |
+| SDK, CLI                | TypeScript | Familiar async patterns                                |
 | Web console, playground | TypeScript | React ecosystem, Vite tooling                          |
 | Docs sites              | Astro      | Starlight                                              |
 
-The SDK owns the request/response types shared by the CLI, TUI and UI. A client in another language only needs the daemon's HTTP/SSE contract (`/openapi.json` on a running daemon).
+The SDK owns the request/response types shared by the CLI and UI. A client in another language only needs the daemon's HTTP/SSE contract (`/openapi.json` on a running daemon).
 
 ## Trade-offs
 

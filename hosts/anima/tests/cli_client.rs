@@ -292,6 +292,34 @@ fn status_not_running_exit_3() {
 }
 
 #[test]
+fn doctor_checks_a_running_server() {
+    let mut home = Home::new();
+    home.start_supervisor();
+    home.wait_for("a connector count", |status| {
+        status["connectors"].is_number()
+    });
+    let output = home.anima(&["doctor"]);
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{stdout}");
+    for name in ["Anima", "Model", "Memory", "Saving", "This month"] {
+        assert!(stdout.contains(name), "{name} is missing from\n{stdout}");
+    }
+    assert!(!stdout.contains('\u{1b}'), "{stdout}");
+}
+
+#[test]
+fn doctor_not_running_exit_3() {
+    let home = Home::new();
+    let output = home.anima(&["doctor", "--plain"]);
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        text(&output.stdout).contains("Anima is not running"),
+        "{}",
+        text(&output.stdout)
+    );
+}
+
+#[test]
 fn stop_command_reaches_stopped() {
     let mut home = Home::new();
     home.start_supervisor();
