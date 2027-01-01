@@ -30,6 +30,8 @@ export type ChatReviewStatus = 'running' | 'completed' | 'failed' | 'cancelled' 
 export interface ChatReview {
   id: string; requestId: string; sourceMessageId: string; sourceRunId: string | null;
   evidenceDigest: string; focus: string | null; reviewer: ResolvedChatModel | null;
+  /** The owner's agent that gave the opinion, when one did. */
+  reviewerAgent?: { id: string; name: string };
   status: ChatReviewStatus; createdAtMs: number; finishedAtMs: number | null;
   findings: string | null; error: string | null; evidenceLimited: boolean;
 }

@@ -14,6 +14,7 @@ use super::{
 const READ_TOOLS: &[&str] = &[
     "memory_share_status",
     "clarify",
+    crate::second_opinion::OFFER_TOOL,
     "search_tools",
     "describe_tool",
     "doctor_report",

@@ -10,7 +10,7 @@ const STATUS: Record<ChatReview['status'], string> = {
   interrupted: 'Interrupted',
 };
 
-/** Asks another model to check this reply; hidden while a review of it
+/** Asks a fresh reviewer to check this reply; hidden while a review of it
  *  runs (its note under the reply shows that instead). */
 export function SecondOpinionAction({
   messageId,
@@ -37,7 +37,7 @@ export function SecondOpinionAction({
   );
 }
 
-/** Another model's opinion of the reply above it. It cannot approve or run
+/** A fresh reviewer's opinion of the reply above it. It cannot approve or run
  *  anything; the owner reads it as advice. */
 export function SecondOpinionNote({
   review,
@@ -56,7 +56,9 @@ export function SecondOpinionNote({
         <strong>Second opinion</strong>
         {review.reviewer && (
           <span className="second-opinion-model">
-            {review.reviewer.provider} / {review.reviewer.model}
+            {review.reviewerAgent
+              ? review.reviewerAgent.name
+              : `${review.reviewer.provider} / ${review.reviewer.model}`}
           </span>
         )}
         <span className="second-opinion-status">{STATUS[review.status]}</span>

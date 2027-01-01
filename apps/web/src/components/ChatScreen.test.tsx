@@ -2600,7 +2600,7 @@ describe('Second opinion on a reply', () => {
   const reply: ChatMessage = {
     id: 'reply-1',
     role: 'Assistant',
-    content: { text: 'Use the blue plan.' },
+    content: { text: 'Use the blue plan.', metadata: { runId: 'run-1' } },
     created_at_ms: 2,
   };
   const review = {
@@ -2615,20 +2615,82 @@ describe('Second opinion on a reply', () => {
     finishedAtMs: 4,
     evidenceLimited: false,
   } as const;
-  const list = (secondOpinions: object) => (
+  const offer: ChatMessage = {
+    id: 'offer-1',
+    role: 'Assistant',
+    content: {
+      text: '',
+      metadata: {
+        runId: 'run-1',
+        toolCalls: [{ id: 'call-1', name: 'offer_second_opinion', args: {} }],
+      },
+    },
+    created_at_ms: 1,
+  };
+  const list = (secondOpinions: object, messages = [offer, reply]) => (
     <MessageList
-      agent={{ ...agent, messages: [reply] }}
+      agent={{ ...agent, messages }}
       sending={false}
       scrollerRef={{ current: null }}
       actions={{ secondOpinions } as never}
     />
   );
 
+  it('shows only on replies the agent marked, and only while switched on', () => {
+    const quiet = {
+      reviewFor: () => null,
+      request: vi.fn(),
+      cancel: vi.fn(),
+      busy: false,
+      error: null,
+    };
+    const button = () =>
+      screen.queryByRole('button', { name: 'Second opinion' });
+    const greeting: ChatMessage = {
+      id: 'reply-0',
+      role: 'Assistant',
+      content: { text: 'Good morning!', metadata: { runId: 'run-0' } },
+      created_at_ms: 0,
+    };
+    const view = render(list({ ...quiet, offers: true }, [greeting]));
+    expect(button()).not.toBeInTheDocument();
+    view.rerender(list({ ...quiet, offers: true }, [greeting, offer, reply]));
+    expect(screen.getAllByRole('button', { name: 'Second opinion' })).toHaveLength(1);
+    view.rerender(list({ ...quiet, offers: false }, [greeting, offer, reply]));
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it('keeps an opinion asked for with /review while switched off', () => {
+    render(
+      list(
+        {
+          offers: false,
+          reviewFor: () => ({
+            ...review,
+            reviewerAgent: { id: 'agent-2', name: 'Critic' },
+            status: 'completed',
+            findings: 'Looks right.',
+            error: null,
+          }),
+          request: vi.fn(),
+          cancel: vi.fn(),
+          busy: false,
+          error: null,
+        },
+        [reply],
+      ),
+    );
+    const note = screen.getByRole('region', { name: 'Second opinion' });
+    expect(note).toHaveTextContent('Critic');
+    expect(note).not.toHaveTextContent('claude-test');
+    expect(screen.getByRole('button', { name: 'Ask again' })).toBeEnabled();
+  });
+
   it('asks about that reply and shows the opinion under it', async () => {
     const user = userEvent.setup();
     const request = vi.fn();
     const view = render(
-      list({ reviewFor: () => null, request, cancel: vi.fn(), busy: false, error: null }),
+      list({ offers: true, reviewFor: () => null, request, cancel: vi.fn(), busy: false, error: null }),
     );
     await user.click(screen.getByRole('button', { name: 'Second opinion' }));
     expect(request).toHaveBeenCalledWith('reply-1');

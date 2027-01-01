@@ -197,6 +197,7 @@ const ChatTurn = memo(function ChatTurn({
   agentName = '',
   readAloud,
   secondOpinions,
+  worthChecking = false,
   streaming,
 }: {
   message: ChatMessage;
@@ -211,6 +212,8 @@ const ChatTurn = memo(function ChatTurn({
   readAloud?: ReadAloudController;
   /** Offered on the companion's saved replies. */
   secondOpinions?: SecondOpinions;
+  /** The agent marked this reply as worth checking. */
+  worthChecking?: boolean;
 }) {
   if (message.role !== 'User' && message.role !== 'Assistant') {
     return <EventPill message={message} />;
@@ -275,14 +278,17 @@ const ChatTurn = memo(function ChatTurn({
               saved={savedLookup?.(message.id) ?? null}
             />
           )}
-        {!isUser && secondOpinions && message.content.text.trim() !== '' && (
-          <SecondOpinionAction
-            messageId={message.id}
-            review={review}
-            busy={secondOpinions.busy}
-            onRequest={secondOpinions.request}
-          />
-        )}
+        {!isUser &&
+          secondOpinions &&
+          (review || (secondOpinions.offers && worthChecking)) &&
+          message.content.text.trim() !== '' && (
+            <SecondOpinionAction
+              messageId={message.id}
+              review={review}
+              busy={secondOpinions.busy}
+              onRequest={secondOpinions.request}
+            />
+          )}
       </MessageActions>
       {review && (
         <SecondOpinionNote review={review} onCancel={secondOpinions!.cancel} />
@@ -537,6 +543,7 @@ const TranscriptEntry = memo(function TranscriptEntry({
             agentName={agentName}
             readAloud={readAloud}
             secondOpinions={actions?.secondOpinions}
+            worthChecking={item.worthChecking}
           />
           {isAcceptedBudgetWrapupMessage(item.message) && (
             <div className="mt-2 max-w-[85%] rounded-xl border border-line bg-panel-2/90 px-4 py-3 text-sm text-ink-2">

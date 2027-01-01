@@ -209,9 +209,14 @@ export interface SessionViewProps {
   onAtBottomChange?: (atBottom: boolean) => void;
   /** Activity outside a historical window that refreshes its context estimate. */
   contextRefreshKey?: number | string;
-  /** Offers a second opinion on this chat's replies; `refreshKey` reads
+  /** Second opinions on this chat's replies: `offers` puts the button on
+   *  those the agent marked as worth checking; `refreshKey` reads
    *  its reviews again (one started with /review). */
-  secondOpinions?: { api: SecondOpinionApi; refreshKey?: unknown };
+  secondOpinions?: {
+    api: SecondOpinionApi;
+    refreshKey?: unknown;
+    offers?: boolean;
+  };
   controls?: Pick<
     ConversationControlProps,
     'onRevise' | 'onQueuePatch' | 'onCancel' | 'onOpenSource' | 'revising'
@@ -749,6 +754,7 @@ export function SessionView({
     session?.id ?? '',
     session?.clearGeneration ?? 0,
     secondOpinionOptions?.refreshKey,
+    secondOpinionOptions?.offers,
   );
   const transcriptActions = useMemo<TranscriptActions>(
     () => ({

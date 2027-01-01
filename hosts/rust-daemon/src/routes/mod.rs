@@ -71,6 +71,7 @@ mod provider_keys;
 mod run_recovery;
 mod runs;
 mod schedules;
+mod second_opinion;
 mod sessions;
 mod side_model;
 mod skill_evaluations;
@@ -334,6 +335,7 @@ use crate::runtime_model::provider_summaries_with_pool;
         usage::get_monthly_spend_limit, usage::put_monthly_spend_limit,
         side_model::get_side_model, side_model::put_side_model,
         owner_look::get_look, owner_look::put_look,
+        second_opinion::get_second_opinion, second_opinion::put_second_opinion,
         provider_keys::list_keys, provider_keys::add_key, provider_keys::remove_key, provider_keys::set_strategy,
         provider_keys::wake_key,
         system::begin_drain, system::drain_status, system::cancel_drain, system::shutdown,
@@ -1368,6 +1370,10 @@ fn router_with_services_with_policies_and_integrations(
         .route(
             "/api/settings/look",
             get(owner_look::get_look).put(owner_look::put_look),
+        )
+        .route(
+            "/api/settings/second-opinion",
+            get(second_opinion::get_second_opinion).put(second_opinion::put_second_opinion),
         )
         .route("/api/provider-keys", get(provider_keys::list_keys))
         .route(
@@ -3406,6 +3412,7 @@ mod tests {
     mod provider_checks;
     mod provider_keys;
     mod runs;
+    mod second_opinion;
     mod sessions;
     mod side_model;
     mod skills;
