@@ -33,6 +33,17 @@ const ESSENTIALS: &[&str] = &[
     "memory_search",
     "core_memory",
 ];
+/// Owner chat controls, on every request that may use them without discovery.
+const CHAT_CONTROLS: &[&str] = &[
+    "rename_chat",
+    "manage_chat_goal",
+    "compact_chat",
+    "export_chat",
+    "change_look",
+    "set_agent_talk",
+    "manage_mcp",
+    super::account_action::NAME,
+];
 const REFUSED: &str = "Run tool catalog authority changed or is unavailable";
 
 const CONTINUATION_GUIDANCE: &str = "Tool discovery is preparation. Use search_tools for a capability or describe_tool for an exact name. Selected schemas appear on the next call in this same run and usually stay for later messages in this chat. Search again only for a tool you cannot see. Continue the authorized task with the visible tools. If the user only asked to find or list tools, report without execution. Discovery grants no permission.";
@@ -566,7 +577,10 @@ impl RunToolCatalog {
             .hydrated
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        for name in names {
+        // Why: tools offered on every request need no place here.
+        for name in names.iter().filter(|name| {
+            !ESSENTIALS.contains(&name.as_str()) && !CHAT_CONTROLS.contains(&name.as_str())
+        }) {
             hydrated.retain(|current| current != name);
             hydrated.push_back(name.clone());
             while hydrated.len() > MAX_HYDRATED
@@ -836,18 +850,9 @@ impl RunToolCatalog {
         if self.entry_current(guard, "clear_main_chat").is_ok() {
             names.insert("clear_main_chat".into());
         }
-        for name in [
-            "rename_chat",
-            "manage_chat_goal",
-            "compact_chat",
-            "export_chat",
-            "change_look",
-            "set_agent_talk",
-            "manage_mcp",
-            super::account_action::NAME,
-        ] {
+        for name in CHAT_CONTROLS {
             if self.entry_current(guard, name).is_ok() {
-                names.insert(name.into());
+                names.insert((*name).into());
             }
         }
         if self.plan.waiting() {

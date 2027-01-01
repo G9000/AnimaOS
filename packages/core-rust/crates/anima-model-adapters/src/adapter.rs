@@ -63,9 +63,7 @@ pub(crate) fn openai_request_shape(
     base_url: &str,
     model: &str,
 ) -> OpenAiRequestShape {
-    let default_endpoint = base_url
-        .trim_end_matches('/')
-        .eq_ignore_ascii_case(definition.default_base_url.trim_end_matches('/'));
+    let default_endpoint = is_default_endpoint(definition, base_url);
     let self_hosted = !default_endpoint || matches!(definition.id, "vllm" | "ollama");
     OpenAiRequestShape {
         stream_usage: self_hosted || matches!(definition.id, "openai" | "deepseek"),
@@ -76,6 +74,12 @@ pub(crate) fn openai_request_shape(
             && is_openai_reasoning_model(model),
         changing_system_last: definition.id == "openai" && default_endpoint,
     }
+}
+
+fn is_default_endpoint(definition: &ProviderDefinition, base_url: &str) -> bool {
+    base_url
+        .trim_end_matches('/')
+        .eq_ignore_ascii_case(definition.default_base_url.trim_end_matches('/'))
 }
 
 /// OpenAI's reasoning model ids: `o1*`, `o3*`, `o4*`, and `gpt-5*` except the
@@ -252,6 +256,7 @@ impl ProviderModelAdapter {
         credential: CallCredential,
         config: &AgentConfig,
         request: &ModelGenerateRequest,
+        reuse: bool,
     ) -> Result<(ModelGenerateResponse, bool), String> {
         let api_key = self.key_required(&credential, "ANTHROPIC_API_KEY", "anthropic")?;
         let response = self
@@ -260,7 +265,7 @@ impl ProviderModelAdapter {
             .header("content-type", "application/json")
             .header("x-api-key", api_key)
             .header("anthropic-version", ANTHROPIC_API_VERSION)
-            .json(&build_anthropic_body(config, request)?)
+            .json(&build_anthropic_body(config, request, reuse)?)
             .send()
             .await
             .map_err(|error| transport_error("Anthropic", "request", error))?;
@@ -392,6 +397,7 @@ impl ProviderModelAdapter {
         config: &AgentConfig,
         request: &ModelGenerateRequest,
         sink: &dyn ModelStreamSink,
+        reuse: bool,
     ) -> Result<(), String> {
         let api_key = self.key_required(&credential, "ANTHROPIC_API_KEY", "anthropic")?;
         let mut retried = false;
@@ -403,7 +409,7 @@ impl ProviderModelAdapter {
             let result = attempt
                 .bounded(async {
                     let sink: &dyn ModelStreamSink = &observed;
-                    let mut body = build_anthropic_body(config, request)?;
+                    let mut body = build_anthropic_body(config, request, reuse)?;
                     body["stream"] = serde_json::Value::Bool(true);
                     let response = self
                         .stream_client
@@ -794,7 +800,11 @@ impl ProviderModelAdapter {
     ) -> Result<(ModelGenerateResponse, bool), String> {
         let definition = &entry.definition;
         match entry.kind {
-            ProviderKind::Anthropic => self.generate_anthropic(credential, config, request).await,
+            ProviderKind::Anthropic => {
+                let reuse = is_default_endpoint(definition, &credential.base_url);
+                self.generate_anthropic(credential, config, request, reuse)
+                    .await
+            }
             ProviderKind::Google => self.generate_google(credential, config, request).await,
             ProviderKind::OpenAiCompatible => {
                 if definition.requires_key {
@@ -869,7 +879,8 @@ impl ProviderModelAdapter {
         let definition = &entry.definition;
         match entry.kind {
             ProviderKind::Anthropic => {
-                self.stream_anthropic(credential, config, request, sink)
+                let reuse = is_default_endpoint(definition, &credential.base_url);
+                self.stream_anthropic(credential, config, request, sink, reuse)
                     .await
             }
             ProviderKind::Google => self.stream_google(credential, config, request, sink).await,

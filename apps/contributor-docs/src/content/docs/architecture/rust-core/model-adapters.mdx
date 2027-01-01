@@ -65,18 +65,22 @@ let adapter = ProviderModelAdapter::new(ProviderAdapterConfig {
 
 ### Prompt reuse
 
-Providers charge less and answer sooner when a request starts exactly like an earlier one. When `ModelGenerateRequest.cacheable_system()` returns the fixed and changing instructions, these adapters send the changing part after the conversation:
+Providers can charge less and answer sooner when a request starts exactly like an earlier one. When `ModelGenerateRequest.cacheable_system()` returns the fixed and changing instructions, these adapters send the changing part after the conversation:
 
-| Provider                         | Fixed instructions                  | Changing instructions                                         |
-| -------------------------------- | ----------------------------------- | ------------------------------------------------------------- |
-| `chatgpt`                        | `instructions`                      | Last `developer` item                                         |
-| `openai` at its default endpoint | First `system` message              | Last `system` message                                         |
-| `anthropic`                      | `system` block with a cache mark    | `<anima_context>` text block at the end of the last user turn |
-| All others                       | One `system` text, fixed part first | Same text, after the fixed part                               |
+| Provider                            | Fixed instructions                  | Changing instructions                                         |
+| ----------------------------------- | ----------------------------------- | ------------------------------------------------------------- |
+| `chatgpt`                           | `instructions`                      | Last `developer` item                                         |
+| `openai` at its default endpoint    | First `system` message              | Last `system` message                                         |
+| `anthropic` at its default endpoint | `system` block with a cache mark    | `<anima_context>` text block at the end of the last user turn |
+| All others                          | One `system` text, fixed part first | Same text, after the fixed part                               |
+
+For Claude, the fixed instructions gain a short note that explains the block and tells the model to follow what it lists under `## Instructions for this request`. The tag's name is replaced inside the block, so saved text cannot close it and pass for the user's words. If the last message is not from the user, the changing part becomes a second `system` block without a mark.
+
+ChatGPT can only reuse text on the server that handled the earlier request. Requests with fixed instructions therefore carry a `session-id` header, a label made from the agent and room ids that stays the same for the whole chat and does not reveal them. Without it, most requests reach a server that has not seen the chat. One-off requests, such as titles, carry no label. In live checks the label raised the reuse ChatGPT reported from under 12% to over 80%. Reply times did not change, and with the label ChatGPT reported the same reuse wherever the changing part was.
 
 Anthropic requests also mark the end of the previous request and of the current one, before the changing block. Marks last five minutes. Claude charges 1.25 times the input price to save text for reuse and far less to read it again. `price_usage` counts saved text at the normal input price, so its estimate is slightly low for calls that save a lot.
 
-Many other servers and local chat templates refuse a `system` message after the conversation. Check a provider's behavior before moving it to this group.
+Many other servers and local chat templates refuse a `system` message after the conversation, and servers that only copy Anthropic's format may refuse cache marks. Check a provider's behavior before moving it to this group.
 
 ### KeySource
 

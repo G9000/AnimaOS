@@ -733,6 +733,62 @@ async fn stream_completion_reuses_connection_with_fresh_subscription_credentials
 }
 
 #[tokio::test]
+async fn every_request_of_a_chat_carries_the_same_private_label() {
+    use anima_core::execution_limits::{ExecutionContext, ExecutionLimits, ModelCallContext};
+    use axum::{http::HeaderMap, routing::post};
+    let labels = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let seen = labels.clone();
+    let handler = move |headers: HeaderMap| async move {
+        let label = headers.get("session-id");
+        seen.lock()
+            .unwrap()
+            .push(label.map(|value| value.to_str().unwrap().to_owned()));
+        completed_sse()
+    };
+    let (endpoint, task) = server(axum::Router::new().route("/responses", post(handler))).await;
+    let mut adapter = ChatGptResponsesAdapter::new("fake".into(), "account".into()).unwrap();
+    adapter.endpoint = endpoint;
+    let in_room = |room: &str| {
+        let mut request = request();
+        request.stable_system_len = Some(request.system.len());
+        request.messages[0].room_id = room.into();
+        request
+    };
+    let first = in_room("telegram:100200300");
+    adapter.generate(&config(), &first).await.unwrap();
+    let execution = ExecutionContext::ephemeral(
+        "label-run".into(),
+        ExecutionLimits::default(),
+        anima_core::CancelSignal::new(),
+    )
+    .unwrap();
+    let mut later = first.clone();
+    later.system.push_str(" It is noon.");
+    later.messages.push(first.messages[0].clone());
+    adapter
+        .generate_controlled(
+            &config(),
+            &later,
+            &ModelCallContext::new(execution, "second".into()),
+        )
+        .await
+        .unwrap();
+    adapter
+        .generate(&config(), &in_room("telegram:400500600"))
+        .await
+        .unwrap();
+    adapter.generate(&config(), &request()).await.unwrap();
+    task.abort();
+
+    let labels = labels.lock().unwrap();
+    let label = labels[0].as_deref().unwrap();
+    assert!(!label.contains("100200300") && !label.contains(&first.messages[0].agent_id));
+    assert_eq!(labels[1].as_deref(), Some(label));
+    assert!(labels[2].as_deref().is_some_and(|other| other != label));
+    assert_eq!(labels[3], None);
+}
+
+#[tokio::test]
 async fn subscription_http_uses_only_subscription_auth_and_normalizes_stream() {
     use axum::{http::HeaderMap, routing::post, Json};
     let (endpoint, task) = server(axum::Router::new().route("/responses", post(|headers: HeaderMap, Json(body): Json<Value>| async move {

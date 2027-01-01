@@ -86,6 +86,90 @@ async fn a_chat_recalls_found_described_and_called_tools_only() {
 }
 
 #[tokio::test]
+async fn a_recalled_tool_still_needs_current_permission() {
+    use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};
+    let used = [called("use", "write_file", serde_json::json!({}))];
+    let request = anima_core::ToolCall {
+        id: "again".into(),
+        name: "write_file".into(),
+        args: BTreeMap::new(),
+    };
+    let (state, agent, run, catalog) = fixture(&["write_file", "grep"]).await;
+    catalog.recall_from_chat(&used);
+    assert!(catalog.visible_tool_names().contains("write_file"));
+    state.write().await.approvals.set_policy(
+        &agent.id,
+        ApprovalPolicy::default().with(RiskClass::Write, PolicyAction::Deny),
+    );
+    assert!(!catalog.visible_tool_names().contains("write_file"));
+
+    let (state, agent, run_only, mut catalog) = fixture(&["write_file", "grep"]).await;
+    catalog.recall_from_chat(&used);
+    Arc::get_mut(&mut catalog)
+        .unwrap()
+        .prepare_owner(&*state.read().await, "Use only grep for this task");
+    assert!(!catalog.visible_tool_names().contains("write_file"));
+    assert!(catalog
+        .check_call(&agent, &run_only, &request)
+        .await
+        .is_err());
+    assert_ne!(run.run_id, run_only.run_id);
+}
+
+#[tokio::test]
+async fn the_next_message_starts_with_the_tools_the_last_one_ended_with() {
+    let names = [
+        "calculate",
+        "read_file",
+        "write_file",
+        "glob",
+        "grep",
+        "list_dir",
+        "edit_file",
+        "todo_write",
+        "memory_add",
+    ];
+    let (_state, agent, run, last) = fixture(&names).await;
+    let mut chat = Vec::new();
+    for (step, name) in names.iter().enumerate() {
+        if step == names.len() - 1 {
+            chat.push(called("use", names[0], serde_json::json!({})));
+        }
+        last.describe(&agent, &run, name).await.unwrap();
+        chat.push(called(
+            name,
+            "describe_tool",
+            serde_json::json!({"name":name}),
+        ));
+    }
+    let (_state, _, _, next) = fixture(&names).await;
+    next.recall_from_chat(&chat);
+    assert_eq!(next.visible_tool_names(), last.visible_tool_names());
+    assert!(!next.visible_tool_names().contains(names[0]));
+}
+
+#[tokio::test]
+async fn controls_offered_on_every_request_take_no_place() {
+    let names = [
+        "calculate",
+        "read_file",
+        "write_file",
+        "glob",
+        "grep",
+        "list_dir",
+        "edit_file",
+        "todo_write",
+        "manage_chat_goal",
+        "rename_chat",
+    ];
+    let (_state, _, _, catalog) = fixture(&names).await;
+    catalog.recall_from_chat(&names.map(|name| called(name, name, serde_json::json!({}))));
+    for name in &names[..8] {
+        assert!(catalog.visible_tool_names().contains(*name), "{name}");
+    }
+}
+
+#[tokio::test]
 async fn recall_keeps_the_most_recent_tools_within_the_usual_limit() {
     let names = [
         "calculate",

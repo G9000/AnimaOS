@@ -15,6 +15,7 @@ use anima_core::{
 use async_trait::async_trait;
 use futures::StreamExt;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, OnceLock},
@@ -81,6 +82,34 @@ impl ChatGptResponsesAdapter {
         ChatGptTransport::default().with_credentials(access_token, account_id)
     }
 
+    async fn send(
+        &self,
+        request: &ModelGenerateRequest,
+        body: &Value,
+    ) -> Result<reqwest::Response, String> {
+        let mut post = self
+            .client
+            .post(&self.endpoint)
+            .bearer_auth(self.token.as_str())
+            .header("chatgpt-account-id", &self.account_id)
+            .header("originator", "anima")
+            .header("User-Agent", "anima/0.1.0")
+            .header("OpenAI-Beta", "responses=experimental")
+            .header("accept", "text/event-stream");
+        if let Some(label) = session_label(request) {
+            post = post.header("session-id", label);
+        }
+        let response = post
+            .json(body)
+            .send()
+            .await
+            .map_err(|_| "ChatGPT request failed or timed out".to_owned())?;
+        if let Some(limits) = &self.limits {
+            limits.observe("chatgpt", &response);
+        }
+        Ok(response)
+    }
+
     async fn request(
         &self,
         config: &AgentConfig,
@@ -98,22 +127,7 @@ impl ChatGptResponsesAdapter {
             .unwrap_or(1);
         let mut attempt = 0;
         loop {
-            let response = self
-                .client
-                .post(&self.endpoint)
-                .bearer_auth(self.token.as_str())
-                .header("chatgpt-account-id", &self.account_id)
-                .header("originator", "anima")
-                .header("User-Agent", "anima/0.1.0")
-                .header("OpenAI-Beta", "responses=experimental")
-                .header("accept", "text/event-stream")
-                .json(&body)
-                .send()
-                .await
-                .map_err(|_| "ChatGPT request failed or timed out".to_owned())?;
-            if let Some(limits) = &self.limits {
-                limits.observe("chatgpt", &response);
-            }
+            let response = self.send(request, &body).await?;
             if response.status().is_success() {
                 return Ok(response);
             }
@@ -174,22 +188,7 @@ impl ModelAdapter for ChatGptResponsesAdapter {
             let result = attempt
                 .bounded(async {
                     let body = request_body(config, &attempt.request)?;
-                    let response = self
-                        .client
-                        .post(&self.endpoint)
-                        .bearer_auth(self.token.as_str())
-                        .header("chatgpt-account-id", &self.account_id)
-                        .header("originator", "anima")
-                        .header("User-Agent", "anima/0.1.0")
-                        .header("OpenAI-Beta", "responses=experimental")
-                        .header("accept", "text/event-stream")
-                        .json(&body)
-                        .send()
-                        .await
-                        .map_err(|_| "ChatGPT request failed or timed out".to_owned())?;
-                    if let Some(limits) = &self.limits {
-                        limits.observe("chatgpt", &response);
-                    }
+                    let response = self.send(&attempt.request, &body).await?;
                     if !response.status().is_success() {
                         let failure = http_failure(response).await;
                         retryable = failure.retryable;
@@ -283,6 +282,15 @@ impl ModelStreamSink for FinalSink {
         }
         Ok(())
     }
+}
+
+/// Keeps the requests of one chat on the ChatGPT server that saw the last one, the
+/// only place its text can be reused. The chat's own ids are never sent.
+fn session_label(request: &ModelGenerateRequest) -> Option<String> {
+    request.cacheable_system()?;
+    let message = request.messages.first()?;
+    let chat = format!("{}/{}", message.agent_id, message.room_id);
+    Some(format!("{:x}", Sha256::digest(chat)))
 }
 
 pub(crate) fn request_body(

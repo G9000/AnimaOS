@@ -79,6 +79,7 @@ async fn an_opening_and_the_turn_after_it_are_valid_for_both_provider_styles() {
         let anthropic = crate::anthropic::build_anthropic_body(
             &config("anthropic", "claude-sonnet-4-5"),
             request,
+            true,
         )
         .unwrap();
         let openai = crate::openai_compatible::build_openai_compatible_body(

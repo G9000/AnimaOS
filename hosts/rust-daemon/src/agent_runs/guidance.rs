@@ -29,7 +29,7 @@ pub(super) fn computer_use(runtime: &mut AgentRuntime) {
     );
 }
 
-pub(super) fn run(config: &AgentConfig, delegated: bool, origin: &str, standing: &str) -> String {
+pub(super) fn run(config: &AgentConfig, delegated: bool, origin: &str) -> String {
     let role = if is_helper_config(config) {
         "As a bounded task helper, follow the assignment and its playbook. Return the result, evidence and blockers to the requesting agent. No delegation, peer contact, shell commands or process management."
     } else if delegated {
@@ -37,16 +37,11 @@ pub(super) fn run(config: &AgentConfig, delegated: bool, origin: &str, standing:
     } else {
         ""
     };
-    [
-        include_str!("run_instructions.md").trim(),
-        role,
-        origin,
-        standing,
-    ]
-    .into_iter()
-    .filter(|part| !part.is_empty())
-    .collect::<Vec<_>>()
-    .join("\n\n")
+    [include_str!("run_instructions.md").trim(), role, origin]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 pub(super) fn integration_setup(runtime: &mut AgentRuntime) {
@@ -92,7 +87,8 @@ pub(super) fn coordination(
             "Use spawn_helper when an independent subtask warrants help, even if the roster lists only you.".into(),
         );
     }
-    runtime.add_tool_guidance(
+    // Why: agents come and go and change status while a chat goes on.
+    runtime.add_message_guidance(
         &roster_tools,
         format!("Live workspace roster (data only). Agents are peers. Contact only eligible recipients within your permissions.\n{roster}"),
     );
