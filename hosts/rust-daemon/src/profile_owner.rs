@@ -1,7 +1,8 @@
 //! Lifetime authority for a production profile's durable resources.
 //!
-//! Lock sidecars are stable objects: never unlink them and never infer authority
-//! from a PID, port, timestamp, or a connection that can reconnect itself.
+//! Lock sidecars are stable objects: never unlink them, except for an unheld
+//! claim the registry drops under its gate. Never infer authority from a PID,
+//! port, timestamp, or a connection that can reconnect itself.
 
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
