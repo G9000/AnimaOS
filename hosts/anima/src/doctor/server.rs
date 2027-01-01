@@ -1,6 +1,7 @@
 //! Does what the screen asks for: reads the running server as its owner, and
 //! the supervisor when there is none.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::time::Duration;
 
@@ -19,6 +20,7 @@ use crate::client::SupervisorClient;
 use crate::commands::{lifecycle, logs, open};
 use crate::config::Config;
 use crate::paths::AnimaPaths;
+use crate::server_env::effective_port;
 use crate::supervisor::ServerState;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -28,6 +30,8 @@ const TEST_TIMEOUT: Duration = Duration::from_secs(90);
 /// How many lines of the last log are read when Anima is stopped.
 const ENDING_LINES: usize = 400;
 const ENDING_SHOWN: usize = 6;
+/// The most log lines one answer holds.
+const LOG_LINES: usize = 1000;
 
 /// Why a request had no usable answer.
 #[derive(Debug, PartialEq, Eq)]
@@ -45,10 +49,12 @@ pub struct Server {
     base: String,
     /// The owner's key to the server; empty when there is none to read.
     key: String,
+    /// The key every request needs when the server was started with one.
+    api_key: Option<String>,
 }
 
 impl Server {
-    pub fn new(paths: AnimaPaths, cfg: Config) -> io::Result<Self> {
+    pub fn new(paths: AnimaPaths, cfg: Config, env: &BTreeMap<String, String>) -> io::Result<Self> {
         let http = Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(READ_TIMEOUT)
@@ -56,10 +62,14 @@ impl Server {
             .build()
             .map_err(io::Error::other)?;
         Ok(Self {
-            base: format!("http://127.0.0.1:{}", cfg.port),
+            base: format!("http://127.0.0.1:{}", effective_port(&cfg, env)),
             key: std::fs::read_to_string(&paths.admin_token)
                 .map(|key| key.trim().to_string())
                 .unwrap_or_default(),
+            api_key: env
+                .get("ANIMAOS_RS_API_KEY")
+                .map(|key| key.trim().to_string())
+                .filter(|key| !key.is_empty()),
             paths,
             cfg,
             http,
@@ -140,6 +150,9 @@ impl Server {
             .request(method, format!("{}{path}", self.base))
             .bearer_auth(&self.key)
             .timeout(timeout);
+        if let Some(key) = &self.api_key {
+            request = request.header("x-api-key", key);
+        }
         if let Some(body) = &body {
             request = request.json(body);
         }
@@ -326,12 +339,12 @@ impl Server {
 
     fn log(&self, after: u64, problems: bool) -> Result<(Vec<LogLine>, u64), Miss> {
         let level = if problems { "warn" } else { "info" };
-        let mut path = format!("/api/logs?level={level}&limit=1000");
+        let mut path = format!("/api/logs?level={level}&limit={LOG_LINES}");
         if after > 0 {
             path.push_str(&format!("&after={after}"));
         }
         let answer: Value = self.get(&path)?;
-        let newest = answer["newestSeq"].as_u64().unwrap_or(after);
+        let newest = read_to(&answer).unwrap_or(after);
         Ok((list(&answer, "lines"), newest))
     }
 
@@ -398,6 +411,15 @@ fn list<T: DeserializeOwned>(answer: &Value, key: &str) -> Vec<T> {
         .collect()
 }
 
+/// The last log line an answer covers. A full answer may have left later
+/// lines out, so the next one goes on from its last line.
+fn read_to(answer: &Value) -> Option<u64> {
+    let lines = answer["lines"].as_array()?;
+    let last = lines.last().filter(|_| lines.len() >= LOG_LINES);
+    last.map_or(&answer["newestSeq"], |line| &line["seq"])
+        .as_u64()
+}
+
 /// An id as one part of a path.
 fn part(id: &str) -> String {
     id.bytes()
@@ -429,6 +451,10 @@ mod tests {
         let body = axum::body::to_bytes(body, 10_000).await.unwrap();
         let path = parts.uri.path_and_query().unwrap().to_string();
         let line = format!("{} {path} {}", parts.method, String::from_utf8_lossy(&body));
+        if let Some(key) = parts.headers.get("x-api-key") {
+            let key = format!("x-api-key {}", key.to_str().unwrap());
+            heard.lock().unwrap().push(key);
+        }
         heard.lock().unwrap().push(line.trim().to_string());
         if parts
             .headers
@@ -471,6 +497,10 @@ mod tests {
 
     /// A server to talk to, with this key on the computer.
     fn home(key: &str) -> Home {
+        home_with(key, &[])
+    }
+
+    fn home_with(key: &str, env: &[(&str, &str)]) -> Home {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let listener = runtime
             .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
@@ -486,7 +516,16 @@ mod tests {
         paths.ensure().unwrap();
         std::fs::write(&paths.admin_token, format!("{key}\n")).unwrap();
         Home {
-            server: Server::new(paths, config(port)).unwrap(),
+            server: Server::new(
+                paths,
+                // The environment says where the server really is.
+                config(1),
+                &env.iter()
+                    .map(|(name, value)| (name.to_string(), value.to_string()))
+                    .chain([("ANIMAOS_RS_PORT".to_string(), port.to_string())])
+                    .collect(),
+            )
+            .unwrap(),
             heard,
             _runtime: runtime,
             _dir: dir,
@@ -526,7 +565,7 @@ mod tests {
         let home = home("old");
         assert!(matches!(home.server.look(), Look::Locked));
         let paths = AnimaPaths::from_home(home._dir.path());
-        let server = Server::new(paths, config(1)).unwrap();
+        let server = Server::new(paths, config(1), &BTreeMap::new()).unwrap();
         assert!(matches!(server.look(), Look::Off(None)));
     }
 
@@ -593,6 +632,24 @@ mod tests {
             heard.last().unwrap(),
             r#"PATCH /api/agents/a1/schedules/s1 {"enabled":false}"#
         );
+    }
+
+    #[test]
+    fn a_server_with_its_own_key_gets_it_too() {
+        let home = home_with("good", &[("ANIMAOS_RS_API_KEY", " door ")]);
+        assert!(matches!(home.server.look(), Look::Seen(_)));
+        assert_eq!(home.heard.lock().unwrap()[0], "x-api-key door");
+    }
+
+    #[test]
+    fn a_full_page_of_the_log_goes_on_from_its_last_line() {
+        let page = |lines: usize| {
+            let lines = (1..=lines).map(|seq| json!({"seq": seq}));
+            json!({"lines": lines.collect::<Vec<_>>(), "newestSeq": 5_000})
+        };
+        assert_eq!(read_to(&page(LOG_LINES)), Some(1_000));
+        assert_eq!(read_to(&page(2)), Some(5_000));
+        assert_eq!(read_to(&page(0)), Some(5_000));
     }
 
     #[test]

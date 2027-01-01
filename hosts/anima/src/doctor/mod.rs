@@ -38,7 +38,7 @@ const NEEDS_YOU: u8 = 1;
 
 pub fn doctor(plain: bool, still: bool) -> io::Result<ExitCode> {
     let (paths, cfg) = crate::commands::load()?;
-    let server = Server::new(paths, cfg)?;
+    let server = Server::new(paths, cfg, &std::env::vars().collect())?;
     if plain || !io::stdout().is_terminal() || !io::stdin().is_terminal() {
         return print(&server);
     }
