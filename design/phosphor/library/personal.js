@@ -86,11 +86,17 @@
   const script = 'Ask Lumen whether they can include a recycled paper sample.';
   const voiceWave = () =>
     `<div class="ph-sound">${art('voice', 'Still voice wave')}<canvas aria-hidden="true" hidden></canvas></div>`;
+  // Talking happens in the message box, with the chat still in view.
   const listen = (mode) =>
-    shell(
-      `<div class="ph-voice">${status(mode === 'voice' ? 'Listening · Voice preview' : 'Speaking · Voice preview', 'accent')}${voiceWave()}${intro(mode === 'voice' ? '“' + script + '”' : '“Lumen Press can deliver by Friday. The total is RM 840.”')}${actions(quiet('Cancel', 'conversation'), ib('Play voice wave', '!wave', 'play', 'wave-play'), mode === 'voice' ? primary('Use text', 'voice-approval', 'check') : primary('Stop reading', 'conversation', 'stop'))}${note('Visual preview only · Microphone and audio are off')}</div>`,
-      'Field guide',
-    );
+    chat(seed, {
+      state: mode === 'voice' ? 'listening' : 'speaking',
+      status: status(
+        mode === 'voice' ? 'Listening' : 'Reading aloud',
+        'accent',
+      ),
+      draft:
+        mode === 'voice' ? script : 'Lumen saves RM 120 including delivery.',
+    });
   const previewVoice = () => b('Preview', '!voice-preview', 'play');
   const installedVoice = (engine, model, voices) =>
     select(engine + ' voice', voices) +
@@ -145,7 +151,6 @@
         list(
           ['image', 'Agent image', 'Change or remove the image', '', 'avatar'],
           ['smile', 'Personality', 'Balanced · Everyday tone', '', 'balanced'],
-          ['speaker', 'Voice', 'Ming · Local · Emma', '', 'voice-settings'],
           [
             'book',
             'Workspace instructions',
@@ -164,27 +169,35 @@
         save(),
     );
   add({
+    'live-call': () =>
+      `<div class="ph-voice ph-live">
+        <div class="ph-live-head">${phPatterns.brand()} Live <time>00:12</time>${quiet('Show chat', 'conversation', 'chat')}</div>
+        ${art('presence', '', 'ph-live-orb')}
+        <div class="ph-live-share" hidden>${intro('Friday’s delivery', 'Lumen Press · 500 copies · RM 840')}</div>
+        <h3>Listening</h3>
+        ${note('Preview only. The microphone, camera and screen capture are off.')}
+        ${actions(
+          b('Mute', '!live-mic', 'mic'),
+          b('Camera', '!live-camera', 'eye'),
+          b('Share screen', '!live-screen', 'computer'),
+          b('End Talk', 'conversation', 'hang-up', 'danger'),
+        )}
+      </div>`,
     voice: () => listen('voice'),
     speaking: () => listen('speaking'),
     'voice-approval': () =>
-      chat(
-        user(script) +
-          reply(
-            'Here’s the message I heard.',
-            box(
-              row('mail', 'To Lumen Press', 'quotes@lumen.example') +
-                p(
-                  'Could you include a recycled paper sample with the field guide order?',
-                ) +
-                actions(
-                  quiet('Cancel', 'conversation'),
-                  b('Edit', 'mail-review', 'pencil'),
-                  primary('Approve draft', '!approved', 'check'),
-                ),
-            ),
+      chat(user(script) + reply('I heard you. Here’s the email.'), {
+        status: status('Waiting for your OK', 'warn'),
+        ask: phPatterns.asking(
+          'Send this email?',
+          'To quotes@lumen.example',
+          phPatterns.letter(
+            'Could you include a recycled paper sample with the field guide order?',
           ),
-        { status: status('Needs you', 'warn') },
-      ),
+          primary('Send email', 'mail-sent'),
+          quiet('Don’t send', 'conversation'),
+        ),
+      }),
     'voice-blocked': () =>
       chat(seed, {
         extra: notice(

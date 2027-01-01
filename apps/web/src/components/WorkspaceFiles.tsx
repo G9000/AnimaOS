@@ -32,17 +32,13 @@ function fileIcon(name: string): PhosphorIconName {
   return 'doc';
 }
 
-/** The newest files a closed list shows. */
 const RECENT = 5;
 
-/** The workspace folder's files: the newest few, or all of them with a
- *  search. A file opens in place, read only. */
 export function WorkspaceFiles({
   online,
   onUse,
 }: {
   online: boolean;
-  /** Puts the file into the message being written. */
   onUse?: (file: WorkspaceFileEntry) => Promise<void> | void;
 }) {
   const [all, setAll] = useState(false);

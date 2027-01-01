@@ -405,6 +405,7 @@ mod tests {
             serde_json::from_value(serde_json::json!({"name":"fixture","model":"fixture"}))
                 .unwrap();
         let request = ModelGenerateRequest {
+            stable_system_len: None,
             system: "test".into(),
             messages: vec![],
             temperature: None,
@@ -448,6 +449,7 @@ mod tests {
             serde_json::from_value(serde_json::json!({"name":"fixture","model":"fixture"}))
                 .unwrap();
         let request = ModelGenerateRequest {
+            stable_system_len: None,
             system: "test".into(),
             messages: vec![],
             temperature: None,

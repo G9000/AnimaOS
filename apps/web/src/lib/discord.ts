@@ -78,7 +78,7 @@ export function discordCanReply(connector: DiscordConnector | null): boolean {
   );
 }
 
-/** Only static, locally written messages reach setup UI, never provider bodies. */
+// Why: provider error text must never reach the screen.
 export function safeDiscordError(error: unknown): string {
   const body =
     typeof error === 'object' && error !== null && 'body' in error
@@ -88,7 +88,6 @@ export function safeDiscordError(error: unknown): string {
     typeof body === 'object' && body !== null && 'code' in body
       ? body.code
       : null;
-  // Never render backend/provider text, even for recognized error codes.
   switch (code) {
     case 'discord_channel_already_connected':
       return 'This channel is already connected to this agent. Open the existing connection or select a different channel.';

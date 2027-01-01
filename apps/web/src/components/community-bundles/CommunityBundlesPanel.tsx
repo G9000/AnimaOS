@@ -91,7 +91,6 @@ export function CommunityBundlesPanel({
   onGrantsChanged?: (names: string[]) => void | Promise<void>;
   onBusyChanged?: (busy: boolean) => void;
   onPermissionsUncertain?: () => void;
-  /** How many bundles are installed. */
   onInstalled?: (count: number) => void;
   api?: CommunityBundlesOwnerApi;
 }) {
@@ -225,7 +224,6 @@ export function CommunityBundlesPanel({
       generation.current += 1;
       readGeneration.current += 1;
     };
-    // Every read, review and mutation is fenced by the selected owner.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId, api, lifetime.token]);
 
@@ -291,7 +289,6 @@ export function CommunityBundlesPanel({
         locked.current = false;
         setBusy(false);
       }
-      // Parent fencing survives unmount, navigation and unknown removal results.
       if (lifetime.matches(lifetime.token)) onBusyChanged?.(false);
     }
   }

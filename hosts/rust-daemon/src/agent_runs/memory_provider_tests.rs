@@ -49,18 +49,6 @@ async fn memory_provider_additive_offline_keeps_native_memory_without_uploading_
     assert!(fake.turns.lock().unwrap().is_empty());
     assert!(fake.recall_requests.lock().unwrap().is_empty());
     assert!(fake.writes.lock().unwrap().is_empty());
-    let memory = coordinator.state.read().await.memory_handle();
-    assert!(
-        !memory
-            .read()
-            .await
-            .get_recent(anima_memory::RecentMemoryOptions {
-                agent_id: Some(agent),
-                ..Default::default()
-            })
-            .is_empty(),
-        "native task-result capture must remain active"
-    );
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -128,13 +116,13 @@ async fn a_short_reply_does_not_hide_the_owner_turn_and_is_never_recalled_as_kno
         .unwrap();
     let memory = coordinator.state.read().await.memory_handle();
     let saved = memory.read().await.snapshot();
-    assert!(saved.memories.iter().all(|m| m.importance == 0.25));
+    assert!(saved.memories.is_empty(), "replies are never copied");
     let request = coordinator_model.requests().last().unwrap().clone();
     assert!(!request.system.contains("excerpt="), "{}", request.system);
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_private_turn_skips_native_history_copies_review_and_provider_sync() {
+async fn a_private_turn_skips_local_memory_review_and_provider_sync() {
     let fake = Arc::new(FakeProvider::new("fake"));
     let _active = inject(fake.clone());
     let model = ScriptedModel::new(vec![
@@ -163,7 +151,7 @@ async fn a_private_turn_skips_native_history_copies_review_and_provider_sync() {
     let learning = coordinator.state.read().await.learning.snapshot();
     assert_eq!(learning.conversation_counts.get(&agent), Some(&1));
     assert_eq!(learning.conversation_turns[&agent].len(), 1);
-    assert_eq!(memory.read().await.size(), 1);
+    assert_eq!(memory.read().await.size(), 0, "replies are never copied");
     let turns = fake.turns.lock().unwrap();
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0].user_text, "I prefer kilometres");
@@ -222,7 +210,7 @@ async fn workspace_context_offline_companion_does_not_sync_or_write_local_memory
                 ..Default::default()
             })
             .is_empty(),
-        "offline fallback must not persist TaskResult memories"
+        "offline fallback must not persist local memories"
     );
     let learning = coordinator.state.read().await.learning.snapshot();
     assert!(!learning.conversation_turns.contains_key(&agent));

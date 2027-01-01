@@ -33,19 +33,15 @@ import { invisibleNote, revealInvisible } from '../../lib/skills';
 export interface AutomationDraft {
   name: string;
   prompt: string;
-  /** Null while editing: the schedule stays as it is. */
   trigger: AutomationTrigger | null;
   activeHours: ActiveHours | null;
   deliveryHours: ActiveHours | null;
-  /** Null on edits that preserve the exact saved recipient. */
   target: AutomationTarget | null;
 }
 
 export interface AutomationEditorProps {
-  /** Null for a new automation. */
   automation: Automation | null;
   destinations?: readonly AutomationDestination[];
-  /** True when the daemon took it. */
   onSave: (draft: AutomationDraft) => Promise<boolean>;
   onCancel: () => void;
 }
@@ -62,9 +58,6 @@ function zoneOf(automation: Automation | null): string {
   return automation?.activeHours?.timeZone ?? localTimeZone();
 }
 
-/** Create or edit an automation (spec §15.4): a plain-language schedule or
- *  a cron expression, the daemon's preview of the next runs, active hours,
- *  and where it runs. */
 export function AutomationEditor({
   automation,
   destinations = NO_DESTINATIONS,
@@ -177,14 +170,13 @@ export function AutomationEditor({
     return () => controller.abort();
   }, [previewKey]);
 
-  // The daemon refuses the worst invisible characters; the owner is told
-  // about the rest in what they are about to save.
+  // Why: the daemon refuses the worst invisible
+  // characters; the owner is warned about the rest.
   const hiddenNote = invisibleNote(
     revealInvisible(name).count + revealInvisible(prompt).count,
   );
   const keepsSchedule =
     automation !== null && !eventMode && !cronMode && trigger === null;
-  // A new schedule is saved only once the daemon has shown its next runs.
   const previewed =
     preview !== null && preview.key === previewKey && 'runs' in preview;
   const canSave =

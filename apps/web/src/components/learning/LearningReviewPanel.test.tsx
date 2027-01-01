@@ -93,7 +93,6 @@ function apiMock(
 
 const LESSON = 'Keep a source citation with future summaries.';
 
-/** Opens the row that starts with this title. */
 async function openRow(
   user: ReturnType<typeof userEvent.setup>,
   title: string | RegExp = LESSON,
@@ -219,7 +218,6 @@ describe('LearningReviewPanel', () => {
     expect(
       await screen.findByText(/Keep or discard it in Skills/),
     ).toBeVisible();
-    // The skill is where it is decided now, so it is not asked twice.
     expect(screen.queryByRole('button', { name: 'Got it' })).toBeNull();
     await user.click(
       screen.getByRole('button', { name: 'Look at the skill' }),
@@ -413,7 +411,6 @@ describe('LearningReviewPanel', () => {
         'review-running',
       ),
     );
-    // Stopped with nothing found, it goes with the others that found nothing.
     expect(
       await screen.findByRole('button', { name: 'Show 1 that found nothing' }),
     ).toBeVisible();
@@ -750,7 +747,6 @@ describe('LearningReviewPanel', () => {
         'Not saved: Agent notes is full (2,500/2,500 chars). Replace or remove an entry first.',
       ),
     ).toBeVisible();
-    // A core edit is not advice and never becomes a skill draft.
     expect(
       screen.queryByRole('button', { name: 'Make it a skill' }),
     ).toBeNull();

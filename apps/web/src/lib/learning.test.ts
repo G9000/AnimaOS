@@ -47,7 +47,6 @@ describe('a lesson in words', () => {
         }),
       ),
     ).toBe('Check listings');
-    // A suggested change that never became a skill is still only advice.
     expect(proposalTitle(proposal({ ...skill, skillDraftId: null }))).toBe(
       'Check that a listing is open first.',
     );

@@ -459,6 +459,14 @@ const phosphor = {
       'cancel run generation',
     ],
     [
+      'hang-up',
+      'Hang up',
+      16,
+      'End Talk',
+      'End a voice call and release the microphone and shared screen.',
+      'live voice call stop disconnect',
+    ],
+    [
       'speaker',
       'Listen',
       16,

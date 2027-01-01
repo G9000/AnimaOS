@@ -52,14 +52,13 @@ export function newCustomTools(): string[] {
   return [...OPERATE_TOOLS, 'browser_navigate', 'browser_observe'];
 }
 
-/** The optional Python runtime depends on shell access in Custom. */
+// Why: the optional Python runtime needs shell access.
 export const PROGRAMMATIC_TOOL_ACCESS = {
   name: 'execute_code',
   label: 'Allow programmatic tool chains',
   requires: 'bash',
 } as const;
 
-/** Workflow creation and inspection are one explicit chat permission. */
 export const WORKFLOW_TOOL_ACCESS = {
   tools: ['create_workflow', 'list_workflows'],
   label: 'Allow workflows in chat',
@@ -77,8 +76,6 @@ export const BACKGROUND_HELPER_TOOL_ACCESS = {
   label: 'Allow background helpers',
 } as const;
 
-/** Agents stand alone; the owner lets one talk with other agents that also
- *  have this on. */
 export const AGENT_TALK_TOOL_ACCESS = {
   tools: [
     'list_workspace_agents',
@@ -233,7 +230,6 @@ export function deriveAccessProfile(
   return 'custom';
 }
 
-/** The oldest companion opens by default. The system Steward requires an explicit choice. */
 export function selectDefaultAgent(
   agents: readonly AgentDetail[],
 ): AgentDetail | null {

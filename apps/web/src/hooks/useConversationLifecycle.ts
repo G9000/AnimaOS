@@ -3,7 +3,6 @@ import type { Session, SessionMessage } from '@animaos/sdk';
 import { importLegacyCheckins } from '../lib/checkins';
 import { daemon } from '../lib/daemon-api';
 import { sessionKey } from '../lib/session-groups';
-/** Browser migration and read receipts scoped to the visible conversation. */
 export function useConversationLifecycle({
   agentId,
   activeSession,
@@ -44,8 +43,6 @@ export function useConversationLifecycle({
     };
   }, [agentId, setLegacyMigrationError]);
 
-  // Opening an unread session marks it read up to its newest message, but
-  // not while a page hides it.
   const markedReadRef = useRef(new Map<string, number>());
   useEffect(() => {
     if (conversationHidden || !activeSession?.unread || messages.length === 0)

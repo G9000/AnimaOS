@@ -14,7 +14,6 @@ export interface ToolResultReader {
     options?: { signal?: AbortSignal },
   ): Promise<Blob>;
 }
-/** A reserved first-line projection survives the transcript's 2 KiB preview. */
 export function savedToolResultId(result: string | null): string | null {
   return (
     result?.match(

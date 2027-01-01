@@ -43,7 +43,7 @@ function layout(
 
 async function findFrame() {
   await waitFor(() => expect(document.querySelector('iframe')).not.toBeNull());
-  // Simulated frame messages must arrive after React attaches its bridge listener.
+  // Why: frame messages must arrive after React attaches the listener.
   await act(async () => {});
   return document.querySelector('iframe')!;
 }

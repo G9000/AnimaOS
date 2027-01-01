@@ -17,7 +17,7 @@ export interface WorkspaceDevPlan {
   processes: ManagedProcessDefinition[];
 }
 
-export type DevSurface = 'app' | 'docs' | 'game' | 'playground' | 'all';
+export type DevSurface = 'app' | 'docs' | 'game' | 'all';
 
 export interface WorkspaceDevPlanOptions {
   surface?: DevSurface;
@@ -46,8 +46,7 @@ export function buildWorkspaceDevPlan(
   const host = getHostDefinition(hostName);
 
   const surface = options.surface ?? 'app';
-  const assistant =
-    surface === 'app' || surface === 'playground' || surface === 'all';
+  const assistant = surface === 'app' || surface === 'all';
   const processes: ManagedProcessDefinition[] = [];
 
   if (assistant && !options.reuseExistingHost) {
@@ -68,14 +67,6 @@ export function buildWorkspaceDevPlan(
       name: '@animaos/web',
       command: 'bun',
       args: ['run', '--filter', '@animaos/web', 'dev'],
-      env: browserEnv,
-    });
-  }
-  if (surface === 'playground' || surface === 'all') {
-    processes.push({
-      name: '@animaos/playground',
-      command: 'bun',
-      args: ['run', '--filter', '@animaos/playground', 'dev'],
       env: browserEnv,
     });
   }
@@ -107,13 +98,12 @@ function parseSurface(argv: string[]): DevSurface {
   const flags = [
     ['--docs', 'docs'],
     ['--game', 'game'],
-    ['--playground', 'playground'],
     ['--all', 'all'],
   ] as const;
   const selected = flags.filter(([flag]) => argv.includes(flag));
   if (selected.length > 1) {
     throw new Error(
-      'Choose one development service: --docs, --game, --playground or --all.',
+      'Choose one development service: --docs, --game or --all.',
     );
   }
   return selected[0]?.[1] ?? 'app';
@@ -125,7 +115,7 @@ export async function run(argv: string[]): Promise<void> {
   const host = getHostDefinition(hostName);
   if (surface === 'docs' || surface === 'game') {
     if (argv.includes('--console')) {
-      throw new Error('--console requires the app or playground development service.');
+      throw new Error('--console requires the app development service.');
     }
     await runManagedProcesses(
       buildWorkspaceDevPlan(hostName, { surface }).processes,
@@ -161,12 +151,8 @@ export async function run(argv: string[]): Promise<void> {
         'Set ANIMA_LOCAL_ADMIN_TOKEN_FILE to its matching token file, or stop the running daemon with its launcher before starting bun dev.',
     );
   }
-  const consoleOrigin = surface === 'playground'
-    ? 'http://localhost:4201'
-    : 'http://localhost:4200';
-  const refreshCommand = surface === 'playground'
-    ? 'bun dev --playground --console'
-    : 'bun dev --console';
+  const consoleOrigin = 'http://localhost:4200';
+  const refreshCommand = 'bun dev --console';
   const showConsole = async () => {
     if (!argv.includes('--no-open')) {
       console.log('Opening your approved Anima console…');

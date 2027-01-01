@@ -22,7 +22,6 @@ interface StatusRead {
   promise: Promise<void>;
 }
 
-/** Separate native Discord state; stale responses cannot cross owner selections. */
 export function useDiscordIntegrations(
   agentId: string | null,
   active = false,
@@ -71,8 +70,7 @@ export function useDiscordIntegrations(
       )
         return;
       const generation = lifetime.current;
-      // Share current reads. Mutations invalidate older reads; wait for one
-      // to settle before the required post-mutation read, never overlap them.
+      // Why: wait for an older read to settle before the one a change requires.
       while (statusRead.current?.generation === generation) {
         const previous = statusRead.current;
         await previous.promise;
@@ -187,8 +185,8 @@ export function useDiscordIntegrations(
         ) {
           inFlight.current = false;
           setBusy(null);
-          // Failed requests may still commit lifecycle changes. Keep their
-          // safe error while refreshing authoritative state.
+          // Why: a failed request may still have
+          // changed something, so read the real state.
           await readStatus(true);
         }
       }

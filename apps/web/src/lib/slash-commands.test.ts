@@ -161,7 +161,6 @@ describe('runSlashCommand', () => {
       '/help takes no text.',
     );
     expect(help).not.toHaveBeenCalled();
-    // Still runs with no text at all.
     expect(
       runSlashCommand(parseSlashCommand('/new')!, { new: newChat }),
     ).toBeNull();

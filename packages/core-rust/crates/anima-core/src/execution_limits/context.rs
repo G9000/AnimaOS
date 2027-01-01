@@ -1014,6 +1014,7 @@ mod tests {
     }
     fn request() -> ModelGenerateRequest {
         ModelGenerateRequest {
+            stable_system_len: None,
             system: "test".into(),
             messages: vec![],
             temperature: None,

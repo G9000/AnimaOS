@@ -104,7 +104,6 @@ describe('single companion experience', () => {
       'Work',
     );
     await user.keyboard('{Enter}');
-    // The message box stays under the page, with what was typed in it.
     expect(
       screen.getByRole('heading', { name: 'Work', level: 2 }),
     ).toBeVisible();

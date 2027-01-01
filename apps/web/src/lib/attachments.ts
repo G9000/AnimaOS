@@ -70,7 +70,6 @@ export interface AttachmentDraft {
   status: 'uploading' | 'ready' | 'error';
   progress: number | null;
   attachment?: UploadedAttachment;
-  /** A saved reference whose server display metadata is unavailable. */
   savedAttachmentId?: string;
   error?: string;
 }
@@ -136,7 +135,7 @@ export function classifyAttachmentFile(
   | { kind: UploadedAttachment['kind']; error?: never }
   | { error: string; kind?: never } {
   if (!file.size) return { error: ATTACHMENT_ERRORS.empty };
-  // Match the daemon's basename and trailing-dot/space normalization.
+  // Why: the daemon trims names the same way.
   const leaf =
     file.name
       .split(/[\\/]/)
@@ -154,7 +153,6 @@ export function classifyAttachmentFile(
           ? 'audio'
           : null;
   if (!kind) return { error: ATTACHMENT_ERRORS.unsupported };
-  // The host validates the actual WAV container, PCM format and duration.
   const max =
     (kind === 'image' ? 10 : kind === 'text' ? 1 : kind === 'audio' ? 4 : 25) *
     1024 *
@@ -171,7 +169,7 @@ export function validAttachmentId(value: unknown): value is string {
   );
 }
 
-/** Copies only bounded public fields: recovery never persists bytes or blob URLs. */
+// Why: saved recovery data must never include file contents or blob URLs.
 export function attachmentMetadata(value: unknown): UploadedAttachment | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const item = value as Record<string, unknown>;

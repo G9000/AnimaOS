@@ -27,21 +27,17 @@ export interface LogsPageProps {
 type LevelChoice = LogLevel | 'all';
 type CopyState = 'copied' | 'failed' | null;
 
-/** "At least" levels the owner can pick: everything, warnings and worse, or
- *  errors only. */
 const LEVEL_CHOICES: readonly { id: LevelChoice; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'warn', label: 'Warnings' },
   { id: 'error', label: 'Errors' },
 ];
 
-/** The log region counts as "at the bottom" within this many pixels. */
 const STICK_SLACK_PX = 24;
 
 const heldNote = (count: number) =>
   `${count} new ${count === 1 ? 'line' : 'lines'} held`;
 
-/** Spec §15.4: what the daemon is saying. Every line renders as text. */
 export function LogsPage({ online }: LogsPageProps) {
   const [level, setLevel] = useState<LevelChoice>('all');
   const [draft, setDraft] = useState('');
@@ -57,7 +53,6 @@ export function LogsPage({ online }: LogsPageProps) {
   const region = useRef<HTMLDivElement>(null);
   const stuck = useRef(true);
 
-  // Follow the newest line until the owner scrolls up.
   useLayoutEffect(() => {
     const element = region.current;
     if (element && stuck.current && !paused) {

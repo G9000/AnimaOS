@@ -68,7 +68,6 @@ describe('PersonalityEditor', () => {
       saved.content,
     );
     expect(screen.getByText('Workspace personality')).toBeVisible();
-    // No Guided mode: there is one editor, not tabs.
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
     fireEvent.change(document(), {
       target: { value: saved.content.replace('Curious.', 'Curious and adventurous.') },

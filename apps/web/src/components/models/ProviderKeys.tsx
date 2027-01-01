@@ -28,7 +28,6 @@ function errorText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
 
-/** A clock time, with the day when it is not today. */
 export function restTime(ms: number, now: number = Date.now()): string {
   const at = new Date(ms);
   const time = at.toLocaleTimeString([], {
@@ -49,26 +48,18 @@ export function keyStatus(key: ProviderKey): string {
   return key.lastError ? `${until} · ${key.lastError}` : until;
 }
 
-/** "2 keys · 1 resting", or "1 key · Ready". */
 function poolSummary(pool: ProviderKeysView): string {
   const count = `${pool.keys.length} ${pool.keys.length === 1 ? 'key' : 'keys'}`;
   const resting = pool.keys.filter((key) => key.status === 'resting').length;
   return resting > 0 ? `${count} · ${resting} resting` : `${count} · Ready`;
 }
 
-/**
- * The provider key pool (spec 2026-10-19): add and remove keys, see which
- * ones are resting and why, wake one early ("Try now", for example after
- * topping up credit), and pick how a provider takes turns. Keys come
- * back masked and are never shown whole.
- */
 export function ProviderKeys({
   providers,
   onChanged,
   disabled = false,
 }: {
   providers: readonly DaemonProvider[] | null;
-  /** Keys changed: whoever shows `configured` reads the providers again. */
   onChanged?: () => void | Promise<void>;
   disabled?: boolean;
 }) {
@@ -86,7 +77,6 @@ export function ProviderKeys({
   }, []);
 
   useEffect(() => {
-    // State updates follow the awaited provider-key response.
     // eslint-disable-next-line react/set-state-in-effect
     void load();
   }, [load]);
@@ -134,7 +124,6 @@ export function ProviderKeys({
       providers?.find((p) => p.id === pool.id)?.requiresKey !== false,
   );
   const connected = shown.filter((pool) => pool.keys.length > 0);
-  // A new provider is the likelier choice, so those come first.
   const addable = [
     ...shown.filter((pool) => pool.keys.length === 0),
     ...connected,
@@ -187,7 +176,6 @@ export function ProviderKeys({
                 title={label(pool.id)}
                 description={poolSummary(pool)}
                 control={
-                  // Taking turns only means something with two keys.
                   pool.keys.length > 1 && (
                     <select
                       aria-label={`How ${label(pool.id)} picks a key`}

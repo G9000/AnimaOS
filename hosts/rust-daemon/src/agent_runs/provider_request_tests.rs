@@ -315,6 +315,7 @@ async fn m48_provider_request_real_zero_tool_route_diagnostic() {
     settings.timeout_ms = Some(20_000);
     settings.max_tokens = Some(2048);
     let request = ModelGenerateRequest {
+        stable_system_len: None,
         system: "Reply with exactly M48_ROUTE_OK. Do not call tools.".into(),
         messages: vec![Message {
             id: "m48-route-message".into(),

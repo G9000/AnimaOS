@@ -4,9 +4,7 @@ import type { LogLine as LogLineData } from '@animaos/sdk';
 import { LOG_LEVEL_LABELS, formatLogTime } from '../../lib/logs';
 import { RevealedText } from '../memory/RevealedText';
 
-/** One daemon log line. The target and message can carry text a model or
- *  provider wrote, so both render as text through `RevealedText`; hidden
- *  characters show as markers (spec §14). Never markup. */
+// Why: a model or provider may have written this, so it is shown only as text.
 export const LogLine = memo(function LogLine({ line }: { line: LogLineData }) {
   return (
     <div className="system-log-row" data-level={line.level}>
@@ -14,7 +12,6 @@ export const LogLine = memo(function LogLine({ line }: { line: LogLineData }) {
       <span className={`system-log-level system-log-level-${line.level}`}>
         {LOG_LEVEL_LABELS[line.level] ?? line.level}
       </span>
-      {/* One line; the full logger name shows on hover. */}
       <span className="system-log-target-cell" title={line.target}>
         <RevealedText text={line.target} className="system-log-target" />
       </span>

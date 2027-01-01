@@ -34,7 +34,6 @@ function mockDaemon(initial: AgentAutonomy = FREE) {
   return save;
 }
 
-/** The parts of the Permissions page that read and set autonomy. */
 function AutonomyCard({
   agentId,
   revision,

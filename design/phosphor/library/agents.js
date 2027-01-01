@@ -29,7 +29,6 @@
     disclosure,
     page,
     chips,
-    turn,
     user,
     reply,
     chat,
@@ -42,7 +41,7 @@
     settings('skills', name, body, subtitle);
   const skillTabs = (id) =>
     tabs(id, [
-      ['Skills', 'skills'],
+      ['Saved', 'skills'],
       ['Learning', 'learning'],
       ['Checks', 'regression'],
     ]);
@@ -167,17 +166,16 @@
       ),
     'first-helper': () =>
       chat(
-        turn(
+        phPatterns.said(
           'Scout',
-          intro(
-            'I’ll check the print quotes.',
-            'I can read the two PDFs in Field guide. You’ll review the comparison before anyone is contacted.',
+          p(
+            'I’ll check the print quotes. I can read the two PDFs in Field guide, and you’ll see the comparison before anyone is contacted.',
           ) + actions(link('Review my access', 'helper-profile', 'secure')),
           '9:38 am',
         ),
         {
           draft: 'Which quote includes delivery?',
-          status: status('Scout', 'accent'),
+          status: 'You’re talking to Scout',
         },
       ),
     'helper-profile': () =>

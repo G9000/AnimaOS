@@ -52,7 +52,6 @@ function sameText(id: string, overrides: Partial<Run> = {}): Run {
   });
 }
 
-/** The run the daemon made of the steer: it carries the steer's key. */
 function ownRun(id: string, overrides: Partial<Run> = {}): Run {
   return sameText(id, { idempotencyKey: 'key-1', ...overrides });
 }
@@ -68,11 +67,6 @@ function steerMessage(): SessionMessage {
   };
 }
 
-/**
- * The hook with the reads it could start counted: `reads.history` and
- * `reads.ledger` are the reads begun so far (history's `readsStarted`, the
- * ledger's `started`), which a test moves as the page would.
- */
 function setup(initial: Partial<SessionPendingOptions>) {
   const reads = { history: 1, ledger: 1 };
   const settle = vi.fn();
@@ -114,7 +108,6 @@ function setup(initial: Partial<SessionPendingOptions>) {
   };
 }
 
-/** A steer seen in flight, then joined to `run_7`. */
 function steered() {
   const view = setup({ sends: [send()], runs: [emptyLiveRun(joined())] });
   view.rerender({ sends: [steering], runs: [emptyLiveRun(joined())] });
@@ -201,7 +194,6 @@ describe('useSessionPending', () => {
 
   it('keeps a steer whose run the stream no longer shows', () => {
     const { result, rerender, settle } = steered();
-    // A reconnect's snapshot replaced the stream's runs.
     rerender({ sends: [steering], runs: [] });
     expect(result.current.map((item) => item.status)).toEqual(['steering']);
     expect(settle).not.toHaveBeenCalled();
@@ -219,7 +211,6 @@ describe('useSessionPending', () => {
 
   it('never takes another message with the same text for the steer’s own run', () => {
     const view = steered();
-    // Sent after the steer, with the same words, under a key of its own.
     const other = sameText('run_8', {
       idempotencyKey: 'key-2',
       createdAtMs: 20,
@@ -255,7 +246,6 @@ describe('useSessionPending', () => {
     const { result, rerender, settle } = setup({ sends: [queued] });
     expect(result.current.map((item) => item.key)).toEqual(['k-q']);
 
-    // The stream announced its run before the daemon's answer arrived.
     const run = runFixture('run_q', {
       sessionId: 'room-7',
       idempotencyKey: 'k-q',
@@ -263,18 +253,15 @@ describe('useSessionPending', () => {
     });
     rerender({ sends: [queued], runs: [emptyLiveRun(run)] });
     expect(result.current).toEqual([]);
-    // Only hidden: the queue settles it once its answer arrives.
     expect(settle).not.toHaveBeenCalled();
   });
 
   it('recovers a failed reply’s steer after an applied history read and a landed ledger read, both begun after the failure', () => {
     const view = steered();
     view.rerender({ sends: [steering], runs: failedRuns });
-    // One read of each is asked for; nothing else is started.
     expect(view.refreshMessages).toHaveBeenCalledTimes(1);
     expect(view.refreshRuns).toHaveBeenCalledTimes(1);
 
-    // History's read (read 2) applied; the ledger's has not landed.
     view.rerender({ sends: [steering], runs: failedRuns, appliedRead: 2 });
     expect(view.onRecover).not.toHaveBeenCalled();
     expect(view.refreshRuns).toHaveBeenCalledTimes(1);
@@ -296,7 +283,6 @@ describe('useSessionPending', () => {
     view.rerender({ sends: [steering], runs: failedRuns });
     view.reads.ledger = 2;
     const landed = view.ledger(2);
-    // History's reads fail, whatever starts them (polls, events).
     for (let poll = 0; poll < 10; poll += 1) {
       view.reads.history += 1;
       view.rerender({ sends: [steering], runs: failedRuns, ledger: landed });
@@ -317,11 +303,9 @@ describe('useSessionPending', () => {
   it('asks the ledger again at most once per applied history read until one lands', () => {
     const view = steered();
     view.rerender({ sends: [steering], runs: failedRuns });
-    // History's own read (read 2) applies, but the ledger's read failed.
     view.rerender({ sends: [steering], runs: failedRuns, appliedRead: 2 });
     expect(view.refreshRuns).toHaveBeenCalledTimes(1);
 
-    // The next poll's read (read 3) applies: one more ledger read.
     view.reads.history = 3;
     view.rerender({ sends: [steering], runs: failedRuns, appliedRead: 3 });
     view.rerender({ sends: [steering], runs: failedRuns, appliedRead: 3 });
@@ -342,8 +326,6 @@ describe('useSessionPending', () => {
     const view = steered();
     view.rerender({ sends: [steering], runs: failedRuns });
     view.rerender({ sends: [steering], runs: failedRuns, appliedRead: 2 });
-    // The daemon announces the steer's `failed_before_start` run after a
-    // second save; the ledger read has it.
     const own = ownRun('run_8', {
       status: 'interrupted',
       createdAtMs: 20,
@@ -370,8 +352,6 @@ describe('useSessionPending', () => {
       appliedRead: 0,
     });
 
-    // Back in room-7 its history and ledger are read afresh: the reads
-    // that landed before are not enough, nor the reset, empty page.
     view.reads.ledger = 3;
     view.rerender({
       sends: [steering],

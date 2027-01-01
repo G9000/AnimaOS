@@ -239,8 +239,6 @@ describe('GoogleDriveCard', () => {
     expect(
       await screen.findByRole('link', { name: 'Finish Google consent' }),
     ).toHaveAttribute('href', oldUrl);
-    // A denial/expiry leaves durable Pairing intact; refreshing cannot
-    // establish that the retained provider URL is still usable.
     await user.click(
       screen.getByRole('button', { name: 'Refresh Drive status' }),
     );

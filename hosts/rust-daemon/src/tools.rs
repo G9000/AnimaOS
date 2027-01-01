@@ -93,6 +93,7 @@ pub(crate) fn requires_host_execution(name: &str) -> bool {
                 | "acp_prompt"
         )
 }
+pub(crate) use memory::is_reply_copy;
 pub(crate) use process::{
     background_process_count, new_shared_process_manager_with_limit, SharedProcessManager,
     DEFAULT_MAX_BACKGROUND_PROCESSES,

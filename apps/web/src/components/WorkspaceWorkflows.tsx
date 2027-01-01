@@ -23,7 +23,6 @@ import { GoalTimeline } from './GoalTimeline';
 import { notifyGoalChange, useGoalActivity } from '../hooks/useGoalActivity';
 
 const buttonClass = 'studio-tool-button disabled:opacity-50';
-// Work stays open alongside the mounted chat; owner changes must refresh both.
 const workflowChanges = new EventTarget();
 const notifyWorkflowChange = (agentId: string) => {
   workflowChanges.dispatchEvent(new CustomEvent('change', { detail: agentId }));
@@ -72,7 +71,6 @@ function save(key: string, value: unknown) {
     if (value === null) sessionStorage.removeItem(key);
     else sessionStorage.setItem(key, JSON.stringify(value));
   } catch {
-    /* In-memory exact replay still works when browser storage is unavailable. */
   }
 }
 function definitionError(draft: WorkflowInput): string | null {
@@ -363,7 +361,6 @@ export function WorkflowAgentView({
     ];
     edit({ steps });
   };
-  // A card is made again with every step it takes; it stays open meanwhile.
   const [openIds, setOpenIds] = useState<readonly string[]>([]);
   const validation = definitionError(draft);
   const error =
@@ -687,7 +684,6 @@ function WorkflowCard({
   workflow: WorkflowRun;
   goal?: ChatGoal;
   disabled: boolean;
-  /** One opening row of the Automations page, not a card in the chat. */
   asRow: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;

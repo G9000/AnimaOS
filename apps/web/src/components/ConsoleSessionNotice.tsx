@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { LAUNCH_CODE_SPENT_WARNING, type ConsoleSessionClaim } from '../lib/console-session';
 import { ErrorBanner } from './ui-bits';
 
-/** Once the gate verifies access, only a reused link still needs attention. */
 export function ConsoleSessionNotice({
   claim,
 }: {

@@ -269,7 +269,6 @@ it('fp02 suppresses all connector reads and actions while offline, including the
         epoch={1}
       />,
     );
-    // Nothing is known offline, so no service is offered.
     expect(screen.queryByRole('button', { name: 'Refresh Gmail' })).toBeNull();
     expect(screen.getByText(/^Offline\. Reconnect/)).toBeVisible();
     await act(async () => {
@@ -486,8 +485,6 @@ it('shows mail services with honest OAuth setup state', async () => {
   ])
     expect(row(name)).toBeVisible();
   await waitFor(() => {
-    // The two OAuth app cards still say what setup is missing; every
-    // connection reads simply as not connected.
     expect(screen.getAllByText('Not set up')).toHaveLength(2);
     expect(screen.getAllByText('Not connected')).toHaveLength(5);
   });
@@ -498,7 +495,6 @@ it('M43_owner_connectors_expose_the_external_tools_review_section', async () => 
   render(<ConnectorsView agentId="main" telegram={null} />);
 
   expect(row('Tool servers')).toBeInTheDocument();
-  // With no servers saved, the add form is the section.
   expect(
     await screen.findByRole('textbox', { name: 'Connection label' }),
   ).toBeVisible();
@@ -652,8 +648,6 @@ it('ignores an old account response after the main agent changes', async () => {
   view.rerender(<ConnectorsView agentId="new" telegram={null} />);
   resolve({ configured: true, connector });
   await waitFor(() => {
-    // The two OAuth app cards still say what setup is missing; every
-    // connection reads simply as not connected.
     expect(screen.getAllByText('Not set up')).toHaveLength(2);
     expect(screen.getAllByText('Not connected')).toHaveLength(5);
   });
@@ -1098,7 +1092,6 @@ it('puts what is connected first and what can be added below, in a fixed order',
       'Bundles',
     ]),
   );
-  // It names the part of Google that works.
   expect(
     row('Google').querySelector('summary .sk-row-value'),
   ).toHaveTextContent(/^Gmail$/);
@@ -1224,7 +1217,6 @@ it('explains where to get credentials, opened until the provider is set up', asy
   expect(
     google.getByText(/Redirect URIs list just below this guide/),
   ).toBeInTheDocument();
-  // Already set up: the how-to stays folded away.
   expect(
     microsoft.getByText('Get these from Microsoft Entra').closest('details'),
   ).toHaveProperty('open', false);

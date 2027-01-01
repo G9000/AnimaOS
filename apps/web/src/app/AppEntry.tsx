@@ -21,7 +21,7 @@ const subscribe = (notify: () => void) => {
 };
 const currentHash = () => window.location.hash;
 
-/** A viewer route mounts no owner bootstrap, transport, tool UI or console claim. */
+// Why: a viewer route must not mount owner sign-in, transport or tool UI.
 export function AppEntry() {
   const hash = useSyncExternalStore(subscribe, currentHash, () => '');
   useEffect(() => { if (isViewerHash(hash)) clearOwnerApiKey(); }, [hash]);

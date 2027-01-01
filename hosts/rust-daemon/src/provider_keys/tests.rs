@@ -107,6 +107,7 @@ async fn usage_limits_are_scoped_to_the_last_picked_key_and_never_persist() {
     }))
     .unwrap();
     let request = ModelGenerateRequest {
+        stable_system_len: None,
         system: String::new(),
         messages: vec![],
         temperature: None,

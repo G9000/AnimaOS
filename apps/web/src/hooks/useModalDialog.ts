@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
 
-/** Mount in the browser's modal layer and restore the opener on unmount. */
 export function useModalDialog() {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {

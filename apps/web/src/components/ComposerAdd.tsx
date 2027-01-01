@@ -8,8 +8,6 @@ import {
 } from '@ui-sdk/react/menu';
 import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
 
-/** One thing the owner can add or start from the composer. The + menu and
- *  the / list both show these, so they never drift apart. */
 export interface ComposerAction {
   id: string;
   icon: PhosphorIconName;
@@ -26,7 +24,6 @@ export function ComposerAdd({
   fileInput,
 }: {
   actions: readonly ComposerAction[];
-  /** The box the menu lines up with. */
   anchor?: HTMLElement | null;
   attachments?: { disabled: boolean; onAdd(files: readonly File[]): void };
   fileInput: RefObject<HTMLInputElement | null>;
@@ -34,8 +31,6 @@ export function ComposerAdd({
   const [room, setRoom] = useState<number>();
   if (!actions.length) return null;
 
-  // The larger space beside the box, so the menu fits the side it opens on
-  // and never covers the header.
   const measure = () => {
     if (!anchor) return;
     const box = anchor.getBoundingClientRect();
@@ -85,7 +80,6 @@ export function ComposerAdd({
               <MenuItemIcon>
                 <PhosphorIcon name={action.icon} />
               </MenuItemIcon>
-              {/* ui-sdk names an item by its text, so CSS draws the detail. */}
               <span data-detail={action.detail}>
                 <strong>{action.label}</strong>
               </span>

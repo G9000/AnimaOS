@@ -61,7 +61,6 @@ describe('reminderState', () => {
     expect(reminderState(again, { firedAtMs: FIRED + 15 * 60_000 })).toBe(
       'due',
     );
-    // A fired time a few seconds off is still the same firing.
     expect(
       reminderState(reminder({ lastFiredAtMs: FIRED + 4_000 }), card),
     ).toBe('due');
@@ -118,8 +117,6 @@ describe('groupAutomations', () => {
       doneLate,
       upcomingSoon,
     ]);
-    // The two that fired at FIRED are the latest activity; the done ones
-    // follow by when they were marked done.
     expect(groups.done.map((item) => item.id)).toEqual([
       'waiting',
       'snoozed',

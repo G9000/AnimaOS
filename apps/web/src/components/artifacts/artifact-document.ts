@@ -31,7 +31,8 @@ export function workspaceArtifactPath(
   return path;
 }
 
-/** Preview storage belongs to one file, never to the console's credentials. */
+// Why: preview storage belongs to one file and
+// must never reach the console's credentials.
 export function storageSnapshot(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > MAX_STORAGE_BYTES)
     return null;
@@ -62,8 +63,8 @@ export function artifactDocument(
 ): string {
   const policy =
     "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-  // Install a file-specific Storage implementation before the artifact's scripts.
-  // The opaque frame cannot read the console's cookies, DOM, or local storage.
+  // Why: the opaque frame cannot use real storage,
+  // so this runs before the artifact's scripts.
   const bootstrap = `<script>(()=>{const entries=new Map(${scriptValue(JSON.parse(storageSnapshot(snapshot) ?? '[]'))});const nonce=${scriptValue(nonce)};const notify=()=>parent.postMessage({type:'anima-artifact-storage',nonce,snapshot:JSON.stringify([...entries])},'*');addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();parent.postMessage({type:'anima-artifact-close',nonce},'*')}});const storage={get length(){return entries.size},key(i){return [...entries.keys()][i]??null},getItem(k){return entries.get(String(k))??null},setItem(k,v){entries.set(String(k),String(v));notify()},removeItem(k){entries.delete(String(k));notify()},clear(){entries.clear();notify()}};Object.defineProperty(window,'localStorage',{value:storage});})();</script>`;
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${bootstrap}${source}`;
 }
@@ -77,8 +78,8 @@ export function artifactWindowDocument(
     .replaceAll('&', '&amp;')
     .replaceAll('"', '&quot;')
     .replaceAll('<', '&lt;');
-  // A trusted parent policy also blocks navigation of the executable child.
-  // The child's own CSP cannot stop it navigating itself to a remote page.
+  // Why: the child's own policy cannot stop
+  // it navigating itself to a remote page.
   const policy =
     "default-src 'none'; frame-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
   const receive =

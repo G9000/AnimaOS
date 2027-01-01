@@ -1,0 +1,169 @@
+/* Today: where the design stands. Drawn from gold.js by today.js. */
+.gold :is(ul, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gold h3 {
+  font-size: 19px;
+}
+.gold-latest {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+  gap: clamp(28px, 4vw, 56px);
+  align-items: start;
+}
+#gold-shots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 14px;
+}
+/* With an odd number, the first one is shown large. */
+#gold-shots a:first-child:nth-last-child(odd) {
+  grid-column: 1 / -1;
+}
+#gold-shots img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ph-line);
+  border-radius: var(--ph-radius);
+  transition: border-color var(--ph-move);
+}
+#gold-shots a:is(:hover, :focus-visible) img {
+  border-color: var(--ph-tint-edge);
+}
+#gold-shots span {
+  display: block;
+  padding-top: 9px;
+  color: var(--ph-sub);
+  font-size: 14px;
+}
+.gold-side > p {
+  margin-top: 8px;
+}
+#gold-play {
+  display: inline-flex;
+  margin: 20px 0 38px;
+}
+.gold-list :is(strong, span, time) {
+  display: block;
+}
+.gold-list strong {
+  color: var(--ph-ink);
+  font-weight: 540;
+}
+.gold-list span {
+  margin-top: 3px;
+  color: var(--ph-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.gold-list :is(li, a) + :is(li, a) {
+  margin-top: 18px;
+}
+.gold-side .gold-list {
+  margin-top: 16px;
+}
+.gold-side h3:last-of-type {
+  margin-top: 34px;
+}
+.gold-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: 24px clamp(28px, 4vw, 56px);
+  margin-top: 44px;
+  padding-top: 26px;
+  border-top: 1px solid var(--ph-line);
+}
+.gold-block > div p {
+  margin-top: 6px;
+  font-size: 14px;
+}
+.gold-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px clamp(24px, 3vw, 44px);
+}
+.gold-two.gold-list > * + :is(li, a) {
+  margin-top: 0;
+}
+#gold-next a {
+  text-decoration: underline;
+  text-decoration-color: var(--ph-edge-strong);
+  text-underline-offset: 4px;
+}
+#gold-next a:hover,
+#gold-more a:hover strong {
+  color: var(--ph-focus);
+}
+#gold-decisions li {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  column-gap: 20px;
+}
+#gold-decisions time {
+  grid-row: span 2;
+  color: var(--ph-muted);
+  font-size: 14px;
+}
+#gold-areas li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.25fr);
+  gap: 20px;
+  align-items: center;
+  min-height: 38px;
+}
+#gold-areas a {
+  color: var(--ph-ink);
+}
+#gold-areas a:hover {
+  color: var(--ph-focus);
+}
+#gold-areas span {
+  color: var(--ph-muted);
+  font-size: 14px;
+}
+.gold-bar {
+  display: flex;
+  height: 8px;
+  border: 1px solid var(--ph-line-strong);
+}
+.gold-bar .approved {
+  background: var(--ph-pink);
+}
+/* Dots for what is drawn and not yet approved. */
+.gold-bar .waiting {
+  background: radial-gradient(circle, var(--ph-pink) 1px, transparent 1.2px) 0
+    0 / 4px 6px;
+}
+#scene-status {
+  margin-top: 3px;
+  color: var(--ph-muted);
+  font-size: 13px;
+}
+#scene-status[data-state='approved'] {
+  color: var(--ph-success);
+}
+#scene-status a {
+  color: var(--ph-focus);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 900px) {
+  .gold-latest,
+  .gold-block {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gold-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #gold-areas li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 16px;
+    padding-block: 8px;
+  }
+  #gold-areas span {
+    grid-column: 1 / -1;
+  }
+}

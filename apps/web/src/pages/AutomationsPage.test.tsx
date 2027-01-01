@@ -64,7 +64,6 @@ function renderPage(
   return { onShowInChat, onFocusHandled, unmount };
 }
 
-/** The switch on an automation's row. */
 const turnOn = (name: string) => screen.getByRole('switch', { name });
 
 const agentMade = automationFixture('schedule-1', {
@@ -123,8 +122,8 @@ function expectNoAutomationMutation(view: AutomationsView) {
 }
 
 beforeEach(() => {
-  // Settled only by the tests that read them, so no update lands after a
-  // test ends.
+  // Why: settled only by tests that read it,
+  // so nothing updates after a test ends.
   vi.spyOn(daemon, 'previewAutomation').mockReturnValue(new Promise(() => {}));
   vi.spyOn(daemon, 'automationHistory').mockReturnValue(new Promise(() => {}));
 });
@@ -361,7 +360,6 @@ describe('AutomationsPage', () => {
     expect(within(row).getByText(AGENT_CREATED_NOTE)).toBeInTheDocument();
     expect(settingsRow('Heartbeat')).toHaveTextContent('Paused');
     expect(turnOn('Heartbeat')).not.toBeChecked();
-    // A check-in that exists is not offered again.
     expect(
       screen.queryByRole('switch', { name: 'Check in now and then' }),
     ).toBeNull();
@@ -370,8 +368,7 @@ describe('AutomationsPage', () => {
 
   it('shows invisible characters of a companion-written name and prompt as markers', async () => {
     const user = userEvent.setup();
-    // U+202E (direction override) and U+200B (zero width space), built from
-    // code points so no invisible character sits in this file.
+    // Why: built from code points so no invisible character sits in this file.
     const override = String.fromCodePoint(0x202e);
     const zeroWidth = String.fromCodePoint(0x200b);
     const sneaky = automationFixture('schedule-3', {
@@ -533,7 +530,6 @@ describe('AutomationsPage', () => {
       within(form).getByRole('button', { name: 'Save changes' }),
     );
 
-    // The target and schedule were not touched, so neither is sent.
     expect(view.update).toHaveBeenCalledWith(agentMade, {
       name: '<b>Stretch</b>',
       prompt: 'Stand up',
@@ -651,7 +647,6 @@ describe('AutomationsPage', () => {
     const when = within(form).getByLabelText('When');
     await user.type(within(form).getByLabelText('Prompt'), 'Check');
     await user.type(when, 'every hour');
-    // The preview is still loading.
     expect(create()).toBeDisabled();
 
     preview.mockRejectedValue(new DaemonHttpError(400, { error: 'Too soon' }));

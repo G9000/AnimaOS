@@ -36,7 +36,6 @@ import { MemoryPage } from './MemoryPage';
 
 const ZWSP = String.fromCodePoint(0x200b);
 const HIDDEN_MARKER = '⟨U+200B⟩';
-// A tag character is one the daemon refuses; a zero-width space is not.
 const TAG_A = String.fromCodePoint(0xe0041);
 const TAG_MARKER = '⟨U+E0041⟩';
 const HIDDEN_REFUSAL =
@@ -162,7 +161,6 @@ describe('MemoryPage: M78 context freshness', () => {
       expectNoEditableRows();
       expectReadBatches(1);
 
-      // The same agent and epoch must still have a new online context.
       page.rerender(
         <MemoryPage agentId="agent-main" agentName="Nova" online epoch={1} />,
       );
@@ -409,7 +407,6 @@ describe('MemoryPage: memories', () => {
         .getAllByRole('listitem')
         .map((item) => item.querySelector('.sk-row-title')?.textContent)
         .filter(Boolean);
-    // Newest first by default.
     expect(order()).toEqual(['Alpha', 'Charlie', 'Bravo']);
 
     await user.selectOptions(
@@ -459,7 +456,6 @@ describe('MemoryPage: memories', () => {
     expect(await screen.findByText('Recent one')).toBeVisible();
     expect(box).toHaveFocus();
 
-    // Submitting nothing is the recent list too.
     await user.type(box, 'tea{Enter}');
     await screen.findByText('Likes tea');
     await user.clear(box);
@@ -1160,7 +1156,6 @@ describe('MemoryPage: About you', () => {
 
     await screen.findByText('Lisbon');
     const about = within(part('Saved facts')).getAllByRole('listitem');
-    // Preferences come first.
     expect(about[0]).toHaveTextContent('Prefers short answers');
     expect(about[0]).toHaveTextContent('communication preference');
     const told = about[1];
@@ -1231,7 +1226,6 @@ describe('MemoryPage: About you', () => {
 
     await user.click(screen.getByRole('button', { name: 'Forget' }));
     vi.mocked(daemon.listFacts).mockResolvedValue([]);
-    // The confirm row's Forget is the button next to Keep.
     const confirm = screen.getByRole('group', { name: 'Confirm' });
     await user.click(within(confirm).getByRole('button', { name: 'Forget' }));
     await waitFor(() => expect(daemon.deleteFact).toHaveBeenCalledWith('f1'));
@@ -1317,7 +1311,6 @@ describe('MemoryPage: People & things', () => {
     const connections = screen.getByRole('list', { name: 'Connections' });
     expect(connections).toHaveTextContent('You → Ada · knows');
     expect(within(connections).getByText('Met in 2020')).toBeVisible();
-    // Deleting the user entity is soft, and the page says so.
     expect(
       screen.getByText(
         'Your companion adds this again when it learns about you.',
@@ -1360,7 +1353,6 @@ describe('MemoryPage: People & things', () => {
     );
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(refusal);
-    // The message sits beside the entity, not in a second alert.
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(alert.closest('li')).toHaveTextContent('Helper');
   });

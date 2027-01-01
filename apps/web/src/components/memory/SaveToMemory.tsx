@@ -17,8 +17,6 @@ type State =
   | { kind: 'saved'; shortened: boolean }
   | { kind: 'failed'; message: string };
 
-/** A message's Save to memory button, next to Copy (spec §15.2). A message
- *  already saved shows it as saved after a remount, through `saved`. */
 export function SaveToMemory({
   message,
   save,

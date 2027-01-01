@@ -180,6 +180,7 @@ impl AgentRunCoordinator {
             ..config
         };
         let request = anima_core::ModelGenerateRequest {
+            stable_system_len: None,
             system: smart_check_system(&policy),
             messages: vec![anima_core::Message {
                 id: "smart-check".into(),

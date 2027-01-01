@@ -7,7 +7,6 @@ import {
 
 import { COMPANION_UNREACHABLE } from './approvals';
 
-/** Memories read at once (the daemon's recent and search limit). */
 export const MEMORY_PAGE_LIMIT = 200;
 
 export const MEMORY_TYPES = [
@@ -24,8 +23,6 @@ export const MEMORY_TYPE_LABELS: Record<MemoryType, string> = {
   reflection: 'Reflection',
 };
 
-/** 'relevance' keeps the daemon's order and is offered only while a search
- *  is active. */
 export type MemorySort = 'relevance' | 'newest' | 'oldest' | 'importance';
 
 export const MEMORY_SORT_LABELS: Record<MemorySort, string> = {
@@ -35,7 +32,6 @@ export const MEMORY_SORT_LABELS: Record<MemorySort, string> = {
   importance: 'Most important',
 };
 
-/** A search hit carries its score. */
 export type MemoryEntry = Memory & { score?: number };
 
 export function filterByType(
@@ -47,7 +43,6 @@ export function filterByType(
     : list.filter((memory) => memory.type === type);
 }
 
-/** Stable; ties newest first; 'relevance' returns the list as given. */
 export function sortMemories(
   list: readonly MemoryEntry[],
   sort: MemorySort,
@@ -70,7 +65,6 @@ export function sortMemories(
   }
 }
 
-/** Split on commas, trim, drop empties, keep each tag once. */
 export function parseTagInput(text: string): string[] {
   const tags = text
     .split(',')
@@ -83,8 +77,6 @@ export function formatTags(tags: readonly string[] | null | undefined): string {
   return tags ? tags.join(', ') : '';
 }
 
-/** The core memory block a memory belongs to ("About you" or "Agent notes"),
- *  or null for an ordinary memory. Core entries change only in that panel. */
 export function coreBlockLabel(
   tags: readonly string[] | null | undefined,
 ): 'About you' | 'Agent notes' | null {
@@ -103,7 +95,6 @@ export function humanizePredicate(predicate: string): string {
   return predicate.replace(/_/g, ' ');
 }
 
-/** The predicate as words, and the value, else the object's name. */
 export function describeFact(fact: MemoryFact): {
   label: string;
   value: string;
@@ -114,7 +105,6 @@ export function describeFact(fact: MemoryFact): {
   };
 }
 
-/** Preference facts apart from everything else the companion knows. */
 export function groupFacts(facts: readonly MemoryFact[]): {
   preferences: MemoryFact[];
   about: MemoryFact[];
@@ -130,11 +120,7 @@ export function groupFacts(facts: readonly MemoryFact[]): {
   return { preferences, about };
 }
 
-/** Removes what the daemon refuses in memory text (it mirrors the daemon's
- *  `is_smuggling_character`): Unicode tag characters, bidirectional
- *  embeddings, overrides and isolates, and supplementary variation
- *  selectors. Zero-width joiners and spaces stay, so emoji sequences and
- *  joined scripts survive. */
+// Why: joiners and zero-width spaces stay so emoji and joined scripts survive.
 export function stripInvisible(text: string): string {
   return text.replace(
     // eslint-disable-next-line no-misleading-character-class -- Strip these Unicode formatting code points individually, including tags and variation selectors.
@@ -143,8 +129,6 @@ export function stripInvisible(text: string): string {
   );
 }
 
-/** The daemon's own refusals are owner-readable; anything else is a network
- *  failure. */
 export function memoryErrorMessage(error: unknown): {
   message: string;
   status: number | null;
@@ -159,7 +143,6 @@ export const MEMORY_EMPTY =
 export const MEMORY_SEARCH_EMPTY = 'No memories match that search.';
 export const FACTS_EMPTY =
   'Nothing about you is saved yet. Tell your companion what matters to you.';
-/** Shown under a filled "About you" block when no separate facts exist. */
 export const MEMORY_GONE = 'That memory is already gone.';
 export const FACT_GONE = 'That fact is already gone.';
 export const ENTITY_GONE = 'That is already gone.';

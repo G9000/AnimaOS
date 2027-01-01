@@ -1,0 +1,606 @@
+/* Setup: the question on the left, live windows on the right. */
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--ph-canvas);
+}
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ph-ink);
+  color-scheme: dark;
+  font: var(--ph-body);
+}
+[hidden] {
+  display: none !important;
+}
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 4px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+img {
+  display: block;
+  flex: none;
+}
+strong {
+  display: block;
+  font: 570 17px/1.4 var(--ph-sans);
+}
+small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ph-muted);
+  font: 400 14.5px/1.45 var(--ph-sans);
+}
+#app {
+  container-type: size;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ph-canvas);
+}
+#dots {
+  position: absolute;
+  top: 0;
+  left: 0;
+  image-rendering: pixelated;
+}
+
+/* The question */
+.talk {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.talk > * {
+  pointer-events: auto;
+}
+.word {
+  position: absolute;
+  top: 5.2%;
+  left: 6.5%;
+}
+.word,
+#say {
+  animation: rise 0.5s 0.25s both cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.word img {
+  height: auto;
+}
+#say {
+  position: absolute;
+  top: 50%;
+  left: 6.5%;
+  width: min(480px, 41%);
+  translate: 0 -50%;
+  transition: opacity 0.14s;
+}
+.turning #say {
+  opacity: 0;
+  pointer-events: none;
+}
+#ask {
+  margin-bottom: 34px;
+  font: 560 48px/1.12 var(--ph-sans);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+#ask:focus {
+  outline: none;
+}
+#ask b {
+  display: inline-block;
+  font-weight: inherit;
+  animation: word 0.45s both;
+}
+#note {
+  margin: -18px 0 26px;
+  color: var(--ph-sub);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+#more {
+  margin-top: 14px;
+  padding-left: 2px;
+  color: var(--ph-muted);
+  font-size: 14.5px;
+}
+#more button {
+  min-height: 32px;
+  margin-left: 8px;
+  color: var(--ph-sub);
+  text-decoration: underline;
+  text-decoration-color: var(--ph-edge-strong);
+  text-underline-offset: 5px;
+}
+#more button:hover {
+  color: var(--ph-tint-ink);
+  text-decoration-color: currentColor;
+}
+
+/* The answers. One thin frame slides to the answer in hand and dots flow to its
+   arrow. No square handles here: those belong to the windows. */
+#answers {
+  position: relative;
+}
+#answers button {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  height: 74px;
+  padding: 0 24px 0 20px;
+  animation: rise 0.35s both cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation-delay: calc(var(--wait) + var(--r) * 70ms);
+}
+#answers button > span {
+  min-width: 0;
+}
+#answers button:not(.on) strong {
+  color: var(--ph-sub);
+}
+#answers small {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slide {
+  position: absolute;
+  inset: 0 0 50%;
+  border: 1px solid var(--ph-pink);
+  pointer-events: none;
+  transition: translate 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* One answer fills the frame. */
+#answers button:only-of-type {
+  z-index: 0;
+}
+#answers:has(button:only-of-type) .slide {
+  bottom: 0;
+}
+.lead {
+  width: 36px;
+  height: 36px;
+  transition: opacity var(--ph-move);
+}
+#answers button:not(.on) .lead {
+  opacity: 0.5;
+}
+.go {
+  width: 36px;
+  height: 36px;
+  margin-left: auto;
+  padding: 10px;
+  border-radius: 2px;
+  background: #000;
+  opacity: 0;
+  transition:
+    opacity var(--ph-move),
+    translate var(--ph-move);
+}
+.on .go {
+  opacity: 1;
+  translate: 5px 0;
+}
+
+/* A sign-in code, a key, or the owner's own words */
+.plain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--ph-edge);
+  border-radius: var(--ph-radius);
+  font: var(--ph-button);
+  white-space: nowrap;
+}
+.plain:hover {
+  border-color: var(--ph-edge-strong);
+}
+.plain:disabled {
+  border-color: var(--ph-line);
+  background: none;
+  color: var(--ph-muted);
+  cursor: default;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+[data-panel='code'] {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  margin-bottom: 26px;
+}
+#code {
+  color: var(--ph-tint-ink);
+  font: 500 34px/1.3 var(--ph-mono);
+  letter-spacing: 0.06em;
+}
+[data-panel='key'] {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+[data-panel='key'] span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ph-muted);
+  font-size: 14.5px;
+}
+:is(#provider, #key, #mine) {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--ph-edge);
+  border-radius: var(--ph-radius);
+  background: var(--ph-glass);
+  color: var(--ph-ink);
+  font: 400 15px/1.55 var(--ph-sans);
+}
+:is(#provider, #key) {
+  height: 46px;
+  padding: 0 12px;
+}
+#provider option {
+  background: #000;
+}
+#mine {
+  height: 172px;
+  padding: 14px 16px;
+  resize: none;
+}
+#mine::placeholder {
+  color: var(--ph-placeholder);
+}
+:is(#provider, #key, #mine):focus {
+  border-color: var(--ph-focus);
+  outline: none;
+}
+#try {
+  margin-left: auto;
+}
+#use:enabled {
+  border-color: var(--ph-tint-edge);
+  background: var(--ph-tint);
+  color: var(--ph-tint-ink);
+}
+#use:enabled:hover {
+  background: var(--ph-tint-hover);
+}
+
+/* Back, and how many questions are left */
+.corner {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  color: var(--ph-muted);
+  font: 460 14.5px/1.4 var(--ph-sans);
+  transition:
+    opacity 0.2s,
+    color var(--ph-move);
+}
+.corner.off {
+  opacity: 0;
+  pointer-events: none;
+}
+#back {
+  bottom: 4.4%;
+  left: 6.5%;
+}
+#back:hover {
+  color: var(--ph-ink);
+}
+#left {
+  top: 4.6%;
+  right: 40px;
+  margin-top: -10px;
+}
+
+/* The windows. setup.js places them, and people can drag them. */
+.win {
+  position: absolute;
+  border: 1px solid var(--ph-action-pressed);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.win.held {
+  cursor: grabbing;
+}
+.win > i {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--ph-action-pressed);
+  background: #000;
+  transition: background var(--ph-move);
+}
+.win > i:nth-of-type(odd) {
+  left: -4px;
+}
+.win > i:nth-of-type(even) {
+  right: -4px;
+}
+.win > i:nth-of-type(-n + 2) {
+  top: -4px;
+}
+.win > i:nth-of-type(n + 3) {
+  bottom: -4px;
+}
+.win:hover > i,
+.held > i {
+  background: var(--ph-pink);
+}
+#main.pale,
+#main.pale > i {
+  border-color: #b9b2b7;
+}
+#main.pale:hover > i {
+  background: var(--ph-ink);
+}
+/* Dashed: nothing is chosen yet, or nothing holds Anima in. */
+#main.open {
+  border-style: dashed;
+}
+.wait > * {
+  visibility: hidden;
+}
+.tag,
+.cap,
+#card > * {
+  animation: show 0.5s both;
+}
+.tag {
+  position: absolute;
+  inset: 14px 14px auto;
+  color: var(--ph-sub);
+  font: var(--ph-code);
+  font-size: 12.5px;
+}
+.tag :is(b, span) {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 1px 6px;
+  background: #000;
+}
+.tag b {
+  color: var(--ph-pink);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.tag b::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  background: currentColor;
+}
+.cap {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  width: max-content;
+  max-width: min(100%, 260px);
+  color: var(--ph-muted);
+  font: 400 14px/1.5 var(--ph-sans);
+  text-wrap: balance;
+}
+.pale .cap,
+#near .cap {
+  display: flex;
+  max-width: none;
+  margin-left: -6px;
+}
+#near .cap {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.cap code {
+  padding: 2px 6px;
+  background: #000;
+  color: var(--ph-sub);
+  font: var(--ph-code);
+}
+.cap .hot {
+  color: var(--ph-pink);
+  letter-spacing: 0.04em;
+}
+.cap .ink {
+  color: var(--ph-ink);
+}
+#card {
+  width: 236px;
+  padding: 15px 17px 16px;
+  border-color: var(--ph-edge);
+  border-radius: var(--ph-radius);
+  background: var(--ph-pane);
+  backdrop-filter: var(--ph-blur);
+}
+#card:is(:hover, .held) {
+  border-color: var(--ph-edge-strong);
+}
+#card p {
+  color: var(--ph-muted);
+  font: 400 13.5px/1.4 var(--ph-sans);
+}
+#card p:not(:first-child) {
+  margin-top: 12px;
+}
+#card strong {
+  margin-top: 3px;
+  font: 500 14px/1.45 var(--ph-mono);
+}
+
+/* A short exchange, to hear how Anima would talk */
+#card.chat {
+  width: 330px;
+}
+#card.wide {
+  width: 290px;
+}
+#card.chat p:not(:first-child) {
+  margin-top: 14px;
+}
+#card.chat strong {
+  font: 400 15px/1.5 var(--ph-sans);
+}
+
+/* A stand-in for the computer's own folder window, and the prompt to copy */
+:is(#shade, #sheet) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 62%);
+}
+:is(#chooser, #paper) {
+  width: 440px;
+  padding: 22px;
+  border: 1px solid var(--ph-edge);
+  border-radius: var(--ph-radius);
+  background: var(--ph-pane);
+  backdrop-filter: var(--ph-blur);
+}
+#paper {
+  width: 620px;
+}
+#prompt {
+  max-height: min(380px, 52cqh);
+  margin: 16px 0;
+  padding: 14px 16px;
+  overflow: auto;
+  border: 1px solid var(--ph-line);
+  color: var(--ph-sub);
+  font: 400 14px/1.55 var(--ph-sans);
+  white-space: pre-wrap;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ph-line-strong) transparent;
+}
+#folders {
+  margin: 16px -10px 12px;
+}
+#folders button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 10px;
+  border-radius: var(--ph-radius);
+}
+#folders button:hover {
+  background: var(--ph-glass-hover);
+}
+#cancel {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--ph-edge);
+  border-radius: var(--ph-radius);
+  font: var(--ph-button);
+}
+#cancel:hover {
+  border-color: var(--ph-edge-strong);
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 0 20px;
+  border-top: 1px solid var(--ph-line);
+}
+footer :is(button, a) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--ph-radius);
+  color: var(--ph-sub);
+  font: 510 14px/1.4 var(--ph-sans);
+  text-decoration: none;
+  white-space: nowrap;
+}
+footer :is(button, a):hover {
+  color: var(--ph-focus);
+}
+footer [aria-pressed='true'] {
+  border-color: var(--ph-tint-edge);
+  background: var(--ph-tint);
+  color: var(--ph-tint-ink);
+}
+#again {
+  margin-left: auto;
+}
+
+@container (max-height: 680px) {
+  #ask {
+    margin-bottom: 24px;
+    font-size: 40px;
+  }
+  #note {
+    margin: -14px 0 16px;
+    font-size: 15px;
+  }
+  #more {
+    margin-top: 6px;
+  }
+  #mine {
+    height: 140px;
+  }
+}
+@keyframes word {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes show {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

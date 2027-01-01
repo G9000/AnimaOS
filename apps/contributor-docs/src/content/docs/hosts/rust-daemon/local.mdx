@@ -7,7 +7,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 ## Pick the Right Entry Point
 
-- `bun dev` or `bun dev --host rust` for the normal workspace loop. `rust` is the only host key. It runs `tools/workspace-dev`, which starts the daemon on `127.0.0.1:8080` plus the web console, playground, public docs and contributor docs. If a daemon already answers on `http://127.0.0.1:8080/api/health`, it reuses it and starts only the other surfaces.
+- `bun dev` or `bun dev --host rust` for the normal workspace loop. `rust` is the only host key. It runs `tools/workspace-dev`, which starts the daemon on `127.0.0.1:8080` plus the web console, public docs and contributor docs. If a daemon already answers on `http://127.0.0.1:8080/api/health`, it reuses it and starts only the other surfaces.
 - `bun run --filter rust-daemon dev` (or `bun run daemon`) when you only need the daemon process. Both build through `tools/workspace-dev/src/rust-daemon-dev.ts`: `cargo build -p anima-daemon --bin anima-daemon`, optional macOS re-signing, then run the binary.
 - `cargo run -p anima-daemon` for the raw process without the development wrapper. It uses only the environment you give it.
 

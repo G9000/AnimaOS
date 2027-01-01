@@ -34,7 +34,6 @@ import {
 } from '../lib/slash-commands';
 import { isOwnerWritten, type HelperTarget } from '../lib/transcript';
 
-/** The chat state a send or command changes. */
 export interface CommandChatPatch {
   draft?: string;
   error?: string | null;
@@ -45,24 +44,15 @@ export interface CommandChatPatch {
 }
 
 export interface SessionCommandOptions {
-  /** The companion: a route to its own sessions names no agent. */
   companionId: string | null;
-  /** A message can go now (the companion is ready, the daemon online and
-   *  current, nothing resetting); read when it is sent. */
   canSend: () => boolean;
-  /** The route's session, or null for a new chat. */
   routeSessionId: string | null;
-  /** Changes for every visible route, including pages that retain this chat. */
   navigationScope?: string;
-  /** Its record, once known: a send needs the session's kind. */
   session: Session | null;
-  /** The open conversation's chat state key. */
   chatKey: string | null;
   draft: string;
   plan?: boolean;
-  /** A reviewed retry is always a fresh literal message, even if it begins with /. */
   literalDraft?: boolean;
-  /** A restored message; sent again unchanged, it keeps its key. */
   resend: {
     text: string;
     idempotencyKey: string;
@@ -72,18 +62,13 @@ export interface SessionCommandOptions {
     outcome?: OutcomeDefinition;
   } | null;
   attachments?: readonly UploadedAttachment[];
-  /** Saved IDs whose display metadata is unavailable (manual run recovery). */
   attachmentIds?: readonly string[];
   attachmentsBlocked?: boolean;
   clearAttachments?: () => void;
-  /** A Telegram session's connector is there to carry replies. */
   telegramReady: boolean;
   discordReady?: boolean;
-  /** The open session's reply in progress. */
   activeRun: Run | null;
   updateChat: (key: string, patch: CommandChatPatch) => void;
-  /** Starts a new chat with its first message (spec §3.3), sent with
-   *  `skill` when it is a `/skill` message. */
   startChat: (
     text: string,
     skill?: string,
@@ -102,29 +87,20 @@ export interface SessionCommandOptions {
     capturedPlan?: boolean,
     capturedBrowserSelection?: BrowserSelection | null,
   ) => void;
-  /** The commands the composer offers: the built-ins and the skills. */
   slashCommands: readonly SlashCommand[];
-  /** Reads the open session's ledger again. */
   refreshRuns: () => void;
   refreshMessages?: () => void;
-  /** Shows (or clears) the composer's error. */
   setError: (message: string | null) => void;
   navigate: Navigate;
-  /** The sidebar's sessions, which a fresh record replaces. */
   listedSessions: readonly Session[];
   upsertSession: (session: Session) => void;
   setKnownSession: Dispatch<SetStateAction<Session | null>>;
   newChat: () => void;
-  /** Opens the command menu (`/help`). */
   showCommands: () => void;
   search: (words: string) => void;
-  /** Opens or updates the current chat's model preference (`/model`). */
   chooseModel: (argument?: string) => void;
-  /** `/tools`: this agent's tools, in Settings. */
   openTools?: () => void;
-  /** `/review [focus]`: a second opinion on the latest reply. */
   review?: (focus?: string) => void;
-  /** `/share`: who may read this chat. */
   share?: () => void;
   rename: (session: Session, title: string) => Promise<boolean>;
   archive: (session: Session, archived: boolean) => Promise<boolean>;
@@ -132,16 +108,10 @@ export interface SessionCommandOptions {
 }
 
 export interface SessionCommands {
-  /** Sends the draft, or `text` (a command picked from the menu), as a
-   *  queued message; a slash command runs instead. */
   send: (text?: string, outcome?: OutcomeDefinition | null) => void;
-  /** Steers the draft into the reply in progress (⌘/Ctrl+Enter). */
   steer: () => void;
-  /** Stops a run (spec §4.6): the reply in progress, or a queued message. */
   stopRun: (run: Pick<Run, 'agentId' | 'id'>) => Promise<void>;
-  /** Moves a queued message into the reply in progress. */
   steerQueued: (run: Run) => Promise<void>;
-  /** Folds earlier turns into the session summary (spec §5.4). */
   compactSession: (
     session: Session,
     input?: SessionCompactInput,
@@ -152,23 +122,11 @@ export interface SessionCommands {
   ) => Promise<void>;
   updateQueuedRun: (run: Run, patch: SessionQueuedRunPatch) => Promise<boolean>;
   revising: boolean;
-  /** Sends a failed or interrupted run's message again, as a new message;
-   *  false when it cannot go from the open session or the owner did not
-   *  write it. */
   sendAgain: (run: Run) => boolean;
-  /** Opens a session, another agent's (a helper's) by its agent. */
   openTarget: (target: HelperTarget) => void;
-  /** A manual Compact is in flight (spec §15.2, S3b-C): the trimmed
-   *  divider's button disables and shows "Compacting…" meanwhile. */
   compacting: boolean;
 }
 
-/**
- * What the composer and the transcript do in the open session (spec §4.2,
- * §4.6, §5.4, §15.3): send, steer, and slash commands, stop, compact, send
- * again, and open another session. The callbacks keep their identity and
- * read the newest options when called.
- */
 export function useSessionCommands(
   options: SessionCommandOptions,
 ): SessionCommands {
@@ -184,7 +142,6 @@ export function useSessionCommands(
     };
   }, []);
   const commands = useMemo(() => {
-    /** A fresh record replaces the listed or known copy. */
     const adoptSession = (session: Session) => {
       const { listedSessions, upsertSession, setKnownSession } = latest.current;
       const key = sessionKey(session);
@@ -281,7 +238,6 @@ export function useSessionCommands(
     ) => {
       setCompacting(true);
       try {
-        // The summary itself arrives with `session.updated`.
         adoptSession(
           await (input && Object.keys(input).length
             ? daemon.compactSession(session.agentId, session.id, input)
@@ -394,7 +350,6 @@ export function useSessionCommands(
       }
     };
 
-    /** The commands the composer runs itself (spec §15.3). */
     const handlers = (): SlashCommandHandlers => {
       const current = latest.current;
       const result: SlashCommandHandlers = {
@@ -500,7 +455,8 @@ export function useSessionCommands(
         );
         return;
       }
-      // Null explicitly declines recovered checks. An omitted choice only reuses an exact input.
+      // Why: null declines recovered checks; leaving
+      // it out reuses them only for the same text.
       const outcome =
         selectedOutcome === null ? undefined : (selectedOutcome ?? recovered);
       if (
@@ -528,10 +484,9 @@ export function useSessionCommands(
         current.literalDraft || recovered
           ? null
           : parseSlashCommand(text, current.slashCommands);
-      // An unchanged recovered input already was a message, including API text
-      // that looks like a local command. Preserve its identity before normalization.
+      // Why: recovered text was already sent as a
+      // message, even if it looks like a command.
       const command = exactReplay ? null : parsed;
-      // A skill is a message: the whole text goes, with its skill (spec §15.3).
       const restored =
         current.resend?.outcome || outcome
           ? exactReplay
@@ -560,7 +515,6 @@ export function useSessionCommands(
         }
         current.updateChat(key, { draft: '', error: null });
         const problem = runSlashCommand(command, handlers());
-        // A command that cannot run here says why and stays in the composer.
         if (problem) current.updateChat(key, { draft: text, error: problem });
         return;
       }
@@ -577,7 +531,6 @@ export function useSessionCommands(
         return;
       }
       const { session, activeRun, chatKey } = current;
-      // Until its record loads, the session's kind is unknown.
       if (!session || !chatKey) return;
       if (session.kind === 'telegram' && skill) {
         current.updateChat(chatKey, {
@@ -597,7 +550,8 @@ export function useSessionCommands(
       if (session.kind === 'telegram' && !current.telegramReady) return;
       if (session.kind === 'discord' && !current.discordReady) return;
       if (outcome || recovered) submitted.add(current);
-      // A restored message sent unchanged keeps its key; anything else is new.
+      // Why: an unchanged restored message keeps
+      // its key so it cannot be sent twice.
       const idempotencyKey =
         restored && current.resend
           ? current.resend.idempotencyKey
@@ -609,7 +563,7 @@ export function useSessionCommands(
         ...(current.literalDraft ? { literalDraft: false } : {}),
         delivery: null,
       });
-      // A skill message never steers (the daemon refuses it).
+      // Why: the daemon refuses to steer with a skill.
       const sendMode =
         mode === 'steer' &&
         !parsed?.command.turn &&

@@ -76,7 +76,7 @@ export function attachmentPaste(
   };
   for (const item of Array.from(event.clipboardData.items))
     if (item.kind === 'file') add(item.getAsFile());
-  // items and files are alternative representations of the same clipboard.
+  // Why: items and files describe the same clipboard content.
   if (files.length === 0)
     for (const file of Array.from(event.clipboardData.files)) add(file);
   if (files.length === 0) return;

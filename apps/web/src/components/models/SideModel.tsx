@@ -19,10 +19,6 @@ function errorText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
 
-/**
- * The model for small background tasks (spec 2026-10-19): titles, summaries,
- * the smart check and task reviews. Empty means each agent's own model.
- */
 export function SideModel({
   providers,
   disabled = false,
@@ -73,7 +69,6 @@ export function SideModel({
   const listed = (providers ?? [])
     .map((p) => p.id)
     .filter((id) => !isMockProvider(id));
-  // The saved choice keeps showing, even an unlisted or mock one.
   const ids = listed.concat(
     provider && !listed.includes(provider) ? [provider] : [],
   );

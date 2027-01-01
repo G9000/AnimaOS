@@ -1,7 +1,6 @@
 import type { ChatModelPreference, ChatReasoningEffort } from '@animaos/sdk';
 
 const efforts = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-/** The server still validates provider/model capabilities and connection state. */
 export function parseChatModelCommand(argument: string): ChatModelPreference | null {
   const words = argument.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return null;

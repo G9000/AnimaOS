@@ -1,39 +1,58 @@
 ---
 title: animaOS Contributor Docs
-description: Internal documentation for animaOS contributors and maintainers
+description: How Anima is built, and how to change it safely
 template: splash
 hero:
-  tagline: Internal documentation for animaOS contributors and maintainers
+  title: See how Anima works inside
+  tagline: The engine, the daemon and the app around them. Start with one picture, then go as deep as you need.
   actions:
-    - text: Get Started
-      link: /overview/
-      icon: right-arrow
+    - text: How a turn works
+      link: /architecture/rust-core/agent-loop/
       variant: primary
-    - text: Rust Core
-      link: /architecture/rust-core/
-      icon: open-book
+    - text: Set up your machine
+      link: /workflow/dev/
       variant: secondary
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import Directory from '../../components/Directory.astro';
 
-## Explore
-
-<CardGrid stagger>
-  <Card title="Architecture" icon="seti:rust">
-    Monorepo layout, the Rust crates under `packages/core-rust`, and how the
-    TypeScript client surfaces sit on top of the daemon.
-  </Card>
-  <Card title="Rust Daemon" icon="seti:json">
-    `hosts/rust-daemon`: the Axum HTTP/SSE host, its persistence, runs and
-    sessions, approvals, connectors and coding-app tools.
-  </Card>
-  <Card title="Packaged Anima" icon="seti:shell">
-    `hosts/anima`: the installable supervisor, tray, updater and embedded
-    console that wrap the daemon.
-  </Card>
-  <Card title="Workflow" icon="seti:git">
-    Dev setup, workspace commands, testing and the checks to run before you
-    push.
-  </Card>
-</CardGrid>
+<Directory
+  items={[
+    {
+      icon: 'workflow',
+      title: 'Rust core',
+      href: '/architecture/rust-core/',
+      text: 'The agent loop, memory, schedules and model providers, as reusable libraries.',
+    },
+    {
+      icon: 'secure',
+      title: 'Crash safety',
+      href: '/architecture/rust-core/crash-safety/',
+      text: 'What is saved during a turn and what happens after a restart.',
+    },
+    {
+      icon: 'computer',
+      title: 'Rust daemon',
+      href: '/hosts/rust-daemon/',
+      text: 'The program that runs agents: chats, approvals, connections, storage and the API.',
+    },
+    {
+      icon: 'rocket',
+      title: 'Packaged Anima',
+      href: '/packaged-anima/',
+      text: 'The installable app around the daemon, with its tray icon and updater.',
+    },
+    {
+      icon: 'folder',
+      title: 'Repository map',
+      href: '/architecture/monorepo/',
+      text: 'What lives where, and which package owns which job.',
+    },
+    {
+      icon: 'terminal',
+      title: 'Daily workflow',
+      href: '/workflow/playbook/',
+      text: 'Run it locally, test a change and know which checks to run.',
+    },
+  ]}
+/>

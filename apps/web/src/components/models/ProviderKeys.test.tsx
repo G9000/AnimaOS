@@ -84,11 +84,9 @@ describe('ProviderKeys', () => {
       key: 'sk-proj-secret-value-abcd',
     });
     expect(await screen.findByText('sk-pro…abcd')).toBeVisible();
-    // The key is cleared from the field and never shown back.
     expect(input).toHaveValue('');
     expect(screen.queryByText(/sk-proj-secret-value-abcd/)).toBeNull();
 
-    // The environment key is read-only; the added one can be removed.
     expect(
       screen.queryByRole('button', { name: 'Remove key sk-env…0000' }),
     ).toBeNull();
@@ -127,7 +125,6 @@ describe('ProviderKeys', () => {
     expect(resting).toBeVisible();
     const row = resting.closest('li') as HTMLElement;
     expect(within(row).getByText('sk-two…beef')).toBeVisible();
-    // The other key is ready.
     expect(screen.getByText('Ready')).toBeVisible();
     expect(
       screen.getByText(
@@ -244,7 +241,6 @@ describe('ProviderKeys', () => {
     });
     expect(within(listed).getByText('OpenAI')).toBeVisible();
     expect(screen.getByText('1 key · Ready')).toBeVisible();
-    // One key: nothing to take turns between.
     expect(screen.queryByLabelText('How OpenAI picks a key')).toBeNull();
     expect(within(listed).queryByText('Anthropic')).toBeNull();
     const picker = screen.getByLabelText('Provider for the new key');

@@ -93,7 +93,6 @@ export function WorkspaceDashboard({
         void load();
       }, 30_000);
     }
-    // State changes only after all awaited dashboard requests settle.
     // eslint-disable-next-line react/set-state-in-effect
     void load();
     return () => {

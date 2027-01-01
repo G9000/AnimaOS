@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
-// jsdom does not lay out popovers or implement the browser animation APIs.
+// Why: jsdom has no popovers or animation APIs.
 if (typeof document !== 'undefined') {
   HTMLElement.prototype.showPopover ??= () => undefined;
   HTMLElement.prototype.hidePopover ??= () => undefined;

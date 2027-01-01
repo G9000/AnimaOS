@@ -77,13 +77,6 @@
         "vitest": "^5.0.5",
       },
     },
-    "apps/playground": {
-      "name": "@animaos/playground",
-      "version": "0.0.1",
-      "dependencies": {
-        "@animaos/sdk": "workspace:*",
-      },
-    },
     "apps/web": {
       "name": "@animaos/web",
       "version": "0.0.1",
@@ -189,8 +182,6 @@
     "@animaos/docs": ["@animaos/docs@workspace:apps/docs"],
 
     "@animaos/landing": ["@animaos/landing@workspace:apps/landing"],
-
-    "@animaos/playground": ["@animaos/playground@workspace:apps/playground"],
 
     "@animaos/sdk": ["@animaos/sdk@workspace:packages/sdk"],
 

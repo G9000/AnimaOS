@@ -84,7 +84,7 @@ pub trait Provider: Send + Sync {
 }
 ```
 
-The runtime calls providers in descending priority order and preserves registration order for ties. It reuses their text for the rest of the run unless a provider opts into `refresh_each_model_request()`.
+The runtime calls providers in descending priority order and preserves registration order for ties. It reuses their text for the rest of the run unless a provider opts into `refresh_each_model_request()`. Text that stays the same between messages can opt into `stable_between_messages()`, which places it with the fixed instructions so a model provider can reuse the conversation after it.
 
 ### `Evaluator`
 

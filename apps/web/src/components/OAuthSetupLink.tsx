@@ -2,23 +2,15 @@ import { createContext, useContext } from 'react';
 
 export type OAuthProvider = 'google' | 'microsoft';
 
-/** Opens the page's OAuth app setup at one provider's fields. Null outside a
- *  connections page. */
 export const OAuthSetupContext = createContext<
   ((provider: OAuthProvider) => void) | null
 >(null);
 
-/**
- * What a service says when its provider has no app credentials yet, with a
- * button that takes the owner to them: it opens the sign-in setup and puts
- * the cursor in that provider's first field.
- */
 export function OAuthSetupLink({
   provider,
   lead,
 }: {
   provider: OAuthProvider;
-  /** Replaces the default sentence when a service needs more said. */
   lead?: string;
 }) {
   const open = useContext(OAuthSetupContext);

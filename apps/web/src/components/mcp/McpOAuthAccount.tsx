@@ -33,7 +33,7 @@ function safeAuthorizationUrl(raw: string, resource: string): boolean {
   }
 }
 
-/** Account credentials and callback codes stay in the daemon. Only owner status is polled here. */
+// Why: account credentials and callback codes stay in the daemon.
 export function McpOAuthAccount({
   connection,
   api,
@@ -110,7 +110,7 @@ export function McpOAuthAccount({
         );
       }
     }
-    // After start, leave time for the browser action before the first poll.
+    // Why: leave time for the browser sign-in before the first poll.
     if (attempt) timer = setTimeout(() => void read(), 2000);
     else void read();
     return () => {
@@ -133,8 +133,8 @@ export function McpOAuthAccount({
   async function start() {
     const token = current.current;
     await runAction(async () => {
-      // Open during the owner's click so browsers can preserve user activation.
-      // Remove the opener before sending the tab to a provider-controlled page.
+      // Why: opening during the click avoids popup
+      // blocking; the provider must not get an opener.
       let popup: Window | null = null;
       try {
         popup = window.open('about:blank', '_blank');
@@ -146,7 +146,6 @@ export function McpOAuthAccount({
           popup.document.head.append(referrer);
         }
       } catch {
-        /* The explicit link below also works with popup blocking. */
         popup?.close();
         popup = null;
       }

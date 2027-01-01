@@ -136,7 +136,6 @@ export function LearningReviewPanel({
         setError(errorMessage(cause));
     }
   };
-  // A skill kept or discarded above settles the lesson it came from.
   const refreshRef = useLatest(refreshReviews);
   useEffect(
     () => onLearningReviewsChanged(
@@ -230,7 +229,6 @@ export function LearningReviewPanel({
     }
   };
 
-  /** Opening a review reads it again, so a decision has its latest version. */
   const readReview = async (reviewId: string) => {
     if (!api || busyRef.current) return;
     const requestGeneration = generation.current;
@@ -300,7 +298,6 @@ export function LearningReviewPanel({
         How it learns
       </h3>
       {free ? (
-        // Working on its own includes this, so there is nothing to switch.
         <p className="sk-note">
           It looks back after longer tasks and keeps what it learns. You can
           undo a lesson in the chat, and turn off a skill in this list.
@@ -374,8 +371,6 @@ export function LearningReviewPanel({
                   }
                   onOpenSkills={onOpenSkills}
                 >
-                  {/* A memory edit, or a lesson from a whole conversation, is
-                      not tied to one task and cannot become a skill. */}
                   {!proposal.coreEdit &&
                   !proposal.skillDraftId &&
                   proposal.decision === 'pending' &&
@@ -428,7 +423,6 @@ export function LearningReviewPanel({
   );
 }
 
-/** "Waits for you · after a task · Dec 9, 06:58". */
 function ReviewStanding({ review }: { review: LearningReview }) {
   const waiting = waitsForOwner(review);
   const outcome = waiting
@@ -455,7 +449,6 @@ function ReviewStanding({ review }: { review: LearningReview }) {
   );
 }
 
-/** One thing it learned: what, why, where it stands, and what can be done. */
 function Lesson({
   proposal,
   titled,
@@ -465,7 +458,6 @@ function Lesson({
   children,
 }: {
   proposal: LearningProposal;
-  /** The row's title, which is not said twice. */
   titled: string;
   disabled: boolean;
   onDecide: (decision: LearningDecision) => void;
@@ -495,7 +487,6 @@ function Lesson({
         </p>
       )}
       {skill && pending ? (
-        // Decided where its steps can be read, not twice.
         <div className="learning-lesson-actions">
           <span className="sk-note">
             It wrote a skill from this. Keep or discard it in Skills.
@@ -531,7 +522,6 @@ function Lesson({
   );
 }
 
-/** What the review read and what it cost, for whoever wants to check. */
 function Evidence({ review }: { review: LearningReview }) {
   return (
     <details className="sk-disclosure">

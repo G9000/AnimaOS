@@ -1,5 +1,3 @@
-/** A tool's name as a person would say it: `search_tools` → "Search tools".
- *  The raw name stays available as a tooltip where it is shown. */
 export function toolLabel(name: string): string {
   if (/^(remember|memory_(?:store|write|remember))/i.test(name))
     return 'Remembered';

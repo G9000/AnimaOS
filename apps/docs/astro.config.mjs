@@ -35,8 +35,10 @@ export default defineConfig({
       description:
         'Rust core, TypeScript SDK, CLI and terminal UI documentation',
       logo: {
-        src: './src/assets/anima-mark.svg',
-        replacesTitle: false,
+        dark: './src/assets/anima-wordmark-dark.svg',
+        light: './src/assets/anima-wordmark-light.svg',
+        alt: 'Anima docs',
+        replacesTitle: true,
       },
       social: [
         {

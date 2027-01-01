@@ -164,6 +164,7 @@ impl MaintenanceService {
         });
         let config = crate::learning::shadow_config(&source_config);
         let request = ModelGenerateRequest {
+            stable_system_len: None,
             system: PROMPT.into(),
             messages: vec![Message {
                 id: uuid::Uuid::new_v4().to_string(),

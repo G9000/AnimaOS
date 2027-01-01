@@ -147,6 +147,7 @@ pub(crate) async fn handle_generate_profile(
         fallbacks: Vec::new(),
     };
     let model_request = ModelGenerateRequest {
+        stable_system_len: None,
         system: PROFILE_SYSTEM.into(),
         messages: vec![Message {
             id: String::new(),

@@ -25,21 +25,13 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   return shader;
 }
 
-/**
- * anima's presence: the pixel orb from design/shaders/presence.glsl, drawn
- * with WebGL. Energy and colour change with what anima is doing. Without
- * WebGL it uses a static pixel mark. Reduced motion holds the frame still.
- */
 export interface HaloPortrait {
-  /** Image the orb dissolves into. */
   src: string;
-  /** 0 is the orb, 1 is the portrait. */
   reveal: number;
   zoom?: number;
   cx?: number;
   cy?: number;
   contrast?: number;
-  /** 1 fades the portrait out at the orb's edge; 0 fills the whole frame. */
   mask?: number;
 }
 
@@ -59,7 +51,6 @@ export function HaloOrb({
 }: {
   accent?: string;
   core?: string;
-  /** A second colour mixed lightly into the orb's edge. */
   accent2?: string;
   mix?: number;
   zoom?: number;
@@ -100,7 +91,6 @@ export function HaloOrb({
       gl = null;
     }
     if (!canvas || !gl) {
-      // Canvas context availability is known only after browser initialization.
       // eslint-disable-next-line react/set-state-in-effect
       setFallback(true);
       return;
@@ -109,7 +99,6 @@ export function HaloOrb({
     const fs = compile(gl, gl.FRAGMENT_SHADER, PRESENCE_FRAGMENT);
     const program = gl.createProgram();
     if (!vs || !fs || !program) {
-      // WebGL compilation is an external capability check after mount.
       // eslint-disable-next-line react/set-state-in-effect
       setFallback(true);
       return;
@@ -118,7 +107,6 @@ export function HaloOrb({
     gl.attachShader(program, fs);
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      // The linked WebGL program determines whether the DOM needs a fallback.
       // eslint-disable-next-line react/set-state-in-effect
       setFallback(true);
       return;
@@ -157,8 +145,6 @@ export function HaloOrb({
       imgMask: at('u_img_mask'),
     };
 
-    // The portrait is one texture, uploaded once it has loaded. Until then
-    // the reveal stays at zero and the orb draws on its own.
     const texture = gl.createTexture();
     let imageSize: [number, number] = [1, 1];
     let imageReady = false;
@@ -213,8 +199,8 @@ export function HaloOrb({
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const width = Math.round(canvas.clientWidth * ratio);
       const height = Math.round(canvas.clientHeight * ratio);
-      // The conversation stays mounted behind Settings and Projects. Its
-      // orbs can wait for the resize notification when it becomes visible.
+      // Why: the chat stays mounted while hidden,
+      // so its orb waits to be resized when visible.
       if (observer && (!width || !height)) return;
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
@@ -222,7 +208,6 @@ export function HaloOrb({
       }
       const u = uniforms.current;
       const still = u.reduceMotion || systemMotion?.matches;
-      // Energy eases toward its target so state changes feel alive, not abrupt.
       smoothed += (u.energy - smoothed) * 0.06;
       gl!.viewport(0, 0, width, height);
       gl!.clearColor(0, 0, 0, 0);
@@ -280,7 +265,6 @@ export function HaloOrb({
     };
   }, [uniforms]);
 
-  // A still frame must update with the preview and resume when motion returns.
   useEffect(() => {
     canvasRef.current?.dispatchEvent(new Event('halo-redraw'));
   }, [

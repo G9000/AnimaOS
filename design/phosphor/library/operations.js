@@ -38,7 +38,6 @@
     shell,
     page,
     chips,
-    turn,
     user,
     reply,
     chat,
@@ -357,7 +356,7 @@
       ),
     due: () =>
       chat(
-        turn('Reminder', reminderCard(), '3:00 pm') +
+        phPatterns.away(reminderCard(), '3:00 pm', 'Reminder') +
           reply(
             'Lumen offered 120 gsm uncoated paper. Would you like to review the reply?',
             actions(link('Review draft', 'mail-review', 'mail')),
@@ -384,8 +383,7 @@
       ),
     weekly: () =>
       chat(
-        turn(
-          'anima',
+        phPatterns.away(
           intro(
             'Field guide · Weekly report',
             '14–18 December · Friday, 4:00 pm',
@@ -404,6 +402,7 @@
               quiet('Edit schedule', 'automation-edit', 'calendar'),
             ),
           '4:00 pm',
+          'Every Friday',
         ),
       ),
     'report-toast': () =>

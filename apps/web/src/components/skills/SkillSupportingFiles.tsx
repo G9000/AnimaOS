@@ -7,7 +7,7 @@ export function supportingFileBytes(file: SkillSupportingFile): number {
     : new TextEncoder().encode(file.content).length;
 }
 
-/** Scripts stay literal text; binary content is never embedded or executed. */
+// Why: scripts stay literal text, and binary content is never embedded or run.
 export function SkillSupportingFiles({
   files = [],
 }: {

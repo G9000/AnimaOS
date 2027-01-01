@@ -2,31 +2,7 @@
 use super::*;
 
 pub(crate) fn cached_multilingual(directory: &std::path::Path) -> MemoryEmbeddingRuntime {
-    use fastembed::{InitOptionsUserDefined, Pooling, TokenizerFiles, UserDefinedEmbeddingModel};
-    let read = |name: &str| std::fs::read(directory.join(name)).expect("explicit cached E5 asset");
-    let model = UserDefinedEmbeddingModel::new(
-        read("onnx/model.onnx"),
-        TokenizerFiles {
-            tokenizer_file: read("tokenizer.json"),
-            config_file: read("config.json"),
-            special_tokens_map_file: read("special_tokens_map.json"),
-            tokenizer_config_file: read("tokenizer_config.json"),
-        },
-    )
-    .with_pooling(Pooling::Mean);
-    let options = InitOptionsUserDefined::new()
-        .with_environment(anima_model_adapters::onnx_environment().unwrap());
-    let model = TextEmbedding::try_new_from_user_defined(model, options)
-        .expect("offline cached multilingual E5 model");
-    MemoryEmbeddingRuntime::from_provider(MemoryEmbeddingProvider::FastEmbed(
-        FastEmbedMemoryEmbedder {
-            project_session: uuid::Uuid::new_v4().to_string(),
-            model_name: DEFAULT_FASTEMBED_MODEL.into(),
-            dimension: 384,
-            prompt_style: FastEmbedPromptStyle::E5,
-            model: Arc::new(Mutex::new(model)),
-        },
-    ))
+    offline_project_runtime(directory).expect("offline cached multilingual E5 model")
 }
 
 #[derive(Deserialize)]
@@ -82,6 +58,62 @@ fn recall_profiles_have_valid_targets_and_balanced_controls() {
         }
     }
     assert_eq!(counts, [64, 64]);
+}
+
+/// Notes saved with the full model are searched with the shrunk one.
+#[test]
+#[ignore = "requires ANIMA_TEST_E5_SNAPSHOT with local model files, no downloads"]
+fn the_shrunk_e5_model_reads_text_like_the_full_one() {
+    let source = std::env::var_os("ANIMA_TEST_E5_SNAPSHOT").expect("local E5 snapshot");
+    let source = std::path::Path::new(&source);
+    let cache = tempfile::tempdir().unwrap();
+    let mut config = FastEmbedEmbeddingConfig::from_env(None, None).unwrap();
+    config.cache_dir = Some(cache.path().into());
+    let repository = cache.path().join("models--intfloat--multilingual-e5-small");
+    let download = repository.join("snapshots/one");
+    std::fs::create_dir_all(download.join("onnx")).unwrap();
+    std::fs::create_dir(repository.join("refs")).unwrap();
+    std::fs::write(repository.join("refs/main"), "one").unwrap();
+    for file in [
+        "onnx/model.onnx",
+        "tokenizer.json",
+        "config.json",
+        "special_tokens_map.json",
+        "tokenizer_config.json",
+    ] {
+        std::fs::copy(source.join(file), download.join(file)).unwrap();
+    }
+    let original = download.join("onnx/model.onnx");
+    let options = || {
+        fastembed::InitOptionsUserDefined::new()
+            .with_environment(anima_model_adapters::onnx_environment().unwrap())
+    };
+    let texts: Vec<String> = profiles()
+        .into_iter()
+        .flat_map(|profile| profile.memories)
+        .map(|note| format!("passage: {}", note.content))
+        .collect();
+    let full = compact::open_bytes(std::fs::read(&original).unwrap(), &download, options())
+        .and_then(|mut model| model.embed(&texts, Some(4)).map_err(fastembed_error))
+        .unwrap();
+
+    // Why: a copy that fails to open is removed and the full model hides it.
+    let copy = original.with_file_name(compact::COPY);
+    for _ in 0..2 {
+        let shrunk = config
+            .open()
+            .and_then(|mut model| model.embed(&texts, Some(4)).map_err(fastembed_error))
+            .unwrap();
+        for ((full, shrunk), text) in full.iter().zip(&shrunk).zip(&texts) {
+            let likeness: f32 = full.iter().zip(shrunk).map(|(one, two)| one * two).sum();
+            assert!(likeness > 0.999, "{likeness}: {text}");
+        }
+        assert!(copy.exists(), "the full-size model was used");
+    }
+
+    std::fs::write(&copy, b"broken").unwrap();
+    assert!(compact::open(&original, options()).is_err());
+    assert!(!copy.exists());
 }
 
 #[test]

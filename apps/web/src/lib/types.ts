@@ -1,6 +1,3 @@
-// UI view-model types shared by the daemon client and the components.
-// The daemon wire format (snake_case here, camelCase on the wire) is adapted
-// into these shapes by daemon-api.ts `toAgentDetail`.
 import type {
   DelegationPolicy,
   PermissionMode,
@@ -29,12 +26,10 @@ export interface ChatMessage {
 
 export interface AgentDetail {
   workspaceRole?: 'helper';
-  /** The workspace's system agent: always there, cannot be deleted. */
   isSteward?: boolean;
   id: string;
   name: string;
   bio?: string | null;
-  /** Whether helper results are copied into the owner's main chat. */
   showInMainChat?: boolean;
   provider: string;
   model: string;
@@ -44,13 +39,11 @@ export interface AgentDetail {
   status: 'Idle' | 'Running' | 'Completed' | 'Failed' | 'Terminated';
   token_usage: TokenUsage;
   system?: string | null;
-  /** Models tried, in order, when the main one fails before replying. */
   fallbacks?: { provider: string; model: string }[];
   delegation?: DelegationPolicy;
   messages: ChatMessage[];
 }
 
-/** Curated model suggestions per provider. Users can still pick "custom…". */
 export const PROVIDER_MODELS: Record<string, string[]> = {
   openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'o4-mini'],
   anthropic: [

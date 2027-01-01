@@ -139,53 +139,6 @@ fn helper_settings_preserve_parent_limits_and_leave_parent_unchanged() {
     }
 }
 
-#[tokio::test]
-async fn failed_task_memory_save_does_not_publish_or_leak_into_later_save() {
-    let blocked_path = snapshot_path("memory-write-failure");
-    std::fs::create_dir_all(&blocked_path).unwrap();
-    let memory = Arc::new(RwLock::new(anima_memory::MemoryManager::new()));
-    let embeddings = Arc::new(RwLock::new(
-        crate::memory_embeddings::MemoryEmbeddingRuntime::disabled(),
-    ));
-    let result = anima_core::TaskResult::success(
-        Content {
-            text: "uncommitted task memory".into(),
-            ..Content::default()
-        },
-        0,
-    );
-    super::persist_task_result_memory(
-        &result,
-        "worker",
-        "Worker",
-        memory.clone(),
-        embeddings,
-        Some(crate::memory_store::MemoryStoreConfig::Json(
-            blocked_path.clone(),
-        )),
-    )
-    .await;
-    assert_eq!(
-        memory.read().await.size(),
-        0,
-        "failed memory must not become visible"
-    );
-    std::fs::remove_dir(&blocked_path).unwrap();
-    let store = crate::memory_store::MemoryStoreConfig::Json(blocked_path.clone());
-    crate::memory_store::save_memory_manager(Some(&store), &*memory.read().await)
-        .await
-        .unwrap();
-    let restored = crate::memory_store::load_memory_snapshot(&store)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        restored.memories.is_empty(),
-        "a later save must not persist the rejected memory"
-    );
-    std::fs::remove_file(blocked_path).unwrap();
-}
-
 struct PeerModelAdapter;
 #[async_trait]
 impl ModelAdapter for PeerModelAdapter {
@@ -3911,7 +3864,7 @@ impl ModelAdapter for CheckinModel {
 }
 
 #[tokio::test]
-async fn a_silent_checkin_stores_no_task_result_memory_or_reflection() {
+async fn a_checkin_leaves_no_memory_whether_or_not_it_spoke() {
     let (coordinator, agent_id) = coordinator_with_agent(Arc::new(CheckinModel), 4).await;
     let checkin = |text: &str| AgentRunRequest {
         content: Content {
@@ -3935,9 +3888,10 @@ async fn a_silent_checkin_stores_no_task_result_memory_or_reflection() {
     );
 
     coordinator.run(checkin("loud check")).await.unwrap();
-    assert!(
-        memory.read().await.size() >= 1,
-        "a check-in that spoke is remembered as before"
+    assert_eq!(
+        memory.read().await.size(),
+        0,
+        "a check-in that spoke stays in its chat, not in memory"
     );
 }
 
@@ -3958,12 +3912,9 @@ async fn a_completed_chat_run_writes_no_reflection_or_derived_memory() {
         limit: Some(50),
         ..Default::default()
     });
-    assert_eq!(stored.len(), 1, "exactly the task result is stored");
     assert!(
-        stored
-            .iter()
-            .all(|memory| memory.memory_type == anima_memory::MemoryType::TaskResult),
-        "only the task result is stored, found {:?}",
+        stored.is_empty(),
+        "the chat keeps the reply; memory gets no copy, found {:?}",
         stored
             .iter()
             .map(|memory| (&memory.memory_type, &memory.content))

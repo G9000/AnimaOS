@@ -10,7 +10,6 @@ function folderName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? '';
 }
 
-/** The square handles on the corners of a frame. */
 function Corners() {
   return (
     <>
@@ -22,8 +21,6 @@ function Corners() {
   );
 }
 
-/** Artwork beside the form. It only repeats choices made in the form, so
- *  assistive technology skips it. */
 export function OnboardingScene({
   step,
   modelLabel,

@@ -31,6 +31,8 @@ mod execution;
 mod key_rotation;
 #[path = "opening_tests.rs"]
 mod opening;
+#[path = "retry_timing_tests.rs"]
+mod retry_timing;
 #[path = "stream_completion_tests.rs"]
 mod stream_completion;
 #[path = "stream_usage_tests.rs"]
@@ -976,6 +978,7 @@ fn agent_config(provider: &str, tools: bool) -> AgentConfig {
 
 fn request() -> ModelGenerateRequest {
     ModelGenerateRequest {
+        stable_system_len: None,
         system: "System".into(),
         messages: vec![Message {
             id: "message".into(),
@@ -2281,7 +2284,7 @@ fn openai_reasoning_models_get_no_temperature_and_max_completion_tokens() {
         assert_eq!(body["temperature"], 0.2, "the request asks for 0.2");
         assert_eq!(body["max_tokens"], 512);
         let shape = super::adapter::openai_request_shape(openai, base_url, model);
-        super::adapter::shape_openai_body(&mut body, shape);
+        super::adapter::shape_openai_body(&mut body, shape, &request());
         body
     };
 
@@ -2510,7 +2513,7 @@ async fn rate_limit_errors_carry_the_retry_hint() {
     assert_eq!(failure.kind, anima_core::ModelFailureKind::RateLimited);
     assert_eq!(failure.retry_after_s, Some(12));
 
-    // A streamed request's second failure keeps the hint after the retry prefix.
+    // A streamed request reports a long wait at once instead of retrying into it.
     let app = Router::new().route(
         "/v1/messages",
         post(|| async {
@@ -2531,7 +2534,7 @@ async fn rate_limit_errors_carry_the_retry_hint() {
         .await
         .unwrap_err();
     assert!(
-        error.starts_with("After one retry: Anthropic API error (429): limited (retry after "),
+        error.starts_with("Anthropic API error (429): limited (retry after "),
         "{error}"
     );
     assert!(anima_core::classify_model_error(&error)

@@ -19,7 +19,7 @@ export function typeset(
     maxExpand: 500,
     maxSize: 12,
   });
-  // KaTeX otherwise replaces a rejected command with just its name.
+  // Why: KaTeX replaces a rejected command with just its name.
   if (blocked) return;
   target.replaceChildren(...Array.from(output.childNodes));
 }

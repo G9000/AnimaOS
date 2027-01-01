@@ -26,7 +26,8 @@ self.addEventListener('message', async ({ data }: MessageEvent<string>) => {
   let result: Diagram | null;
   try {
     const { svg, width, height } = await mermaid.render('chat-diagram', data);
-    // Use an image, never insert diagram markup into the conversation DOM.
+    // Why: diagram markup must never enter the
+    // conversation DOM, so it is drawn as an image.
     result = {
       url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg),
       width,

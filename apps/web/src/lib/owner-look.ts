@@ -13,13 +13,9 @@ import {
 } from './appearance-preferences';
 import { daemon } from './daemon-api';
 
-/** How the owner's console looks, as the daemon keeps it (`/settings/look`)
- *  so asking in chat can change it. This browser keeps a copy so the page
- *  draws at once; the daemon's record wins when the two differ. */
 export interface OwnerLook {
   theme: AppearanceTheme;
   accent: AccentChoice;
-  /** `#rrggbb`, used when `accent` is `custom`. */
   customAccent: string;
   textSize: AppearanceTextSize;
   density: AppearanceDensity;
@@ -39,7 +35,6 @@ export const LOOK_KEYS = [
   'showWork',
 ] as const satisfies readonly (keyof OwnerLook)[];
 
-/** The look this browser shows now. */
 export function localLook(): OwnerLook {
   return readAppearancePreferences();
 }
@@ -52,8 +47,6 @@ function isOneOf<T extends string>(value: unknown, values: readonly T[]): value 
   return typeof value === 'string' && values.includes(value as T);
 }
 
-/** A look from the daemon or a tool result, or null when anything in it is
- *  not a choice this console knows. */
 export function parseLook(value: unknown): OwnerLook | null {
   if (typeof value !== 'object' || value === null) return null;
   const look = value as Record<string, unknown>;
@@ -82,13 +75,12 @@ export function parseLook(value: unknown): OwnerLook | null {
 
 let applying = false;
 
-/** True while a look from the daemon is being shown here: those changes are
- *  not sent back to it. */
+// Why: the page uses a saved copy to draw
+// at once, but the daemon's record wins.
 export function applyingDaemonLook(): boolean {
   return applying;
 }
 
-/** Shows a look the daemon already holds. */
 export function applyLook(look: OwnerLook): void {
   if (sameLook(look, localLook())) return;
   applying = true;
@@ -99,22 +91,17 @@ export function applyLook(look: OwnerLook): void {
   }
 }
 
-/** Shows a look here and saves it with the daemon (an Undo). */
 export async function changeLook(look: OwnerLook): Promise<void> {
   applyLook(look);
   await daemon.setLook(look);
 }
 
-/** Loads the daemon's look and shows it. The first time, when the daemon
- *  has none, this browser's choices become the owner's look. */
 export async function syncLookFromDaemon(): Promise<void> {
   const saved = parseLook(await daemon.look());
   if (saved) applyLook(saved);
   else await daemon.setLook(localLook());
 }
 
-/** A `change_look` call's result: the look it set, the one before, and the
- *  names of what changed. Null for a read, a failure, or anything else. */
 export interface LookChange {
   look: OwnerLook;
   previous: OwnerLook;
@@ -154,7 +141,6 @@ function capitalized(value: string): string {
   return value[0].toUpperCase() + value.slice(1);
 }
 
-/** What a change did, in a few words: "Advanced view · Light theme". */
 export function describeLookChange({ look, changed }: LookChange): string {
   const parts: string[] = [];
   const view =
@@ -166,7 +152,6 @@ export function describeLookChange({ look, changed }: LookChange): string {
     if (view && (key === 'showWork' || key === 'advancedInput')) continue;
     if (key === 'theme') parts.push(THEME_NAMES[look.theme]);
     if (key === 'accent' || key === 'customAccent') {
-      // A custom colour names itself once, however both fields moved.
       if (key === 'customAccent' && changed.includes('accent')) continue;
       if (key === 'customAccent' && look.accent !== 'custom') continue;
       parts.push(

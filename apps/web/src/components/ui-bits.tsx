@@ -5,7 +5,6 @@ import { PhosphorIcon } from './PhosphorIcon';
 export const labelCls =
   'mb-1.5 block font-mono text-[12px] font-medium uppercase tracking-[0.14em] text-ink-3';
 
-// Shared button looks live in styles.css (.ui-button).
 export const primaryBtnCls = 'ui-button is-primary';
 
 export const ghostBtnCls = 'ui-button';
@@ -36,8 +35,6 @@ export function Switch({
   );
 }
 
-/** The way back from a sub-page: a small bordered button with a chevron,
- * named for where it goes. */
 export function BackButton({
   children,
   onClick,

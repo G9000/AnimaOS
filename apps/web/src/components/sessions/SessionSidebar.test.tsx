@@ -402,9 +402,6 @@ describe('SessionSidebar', () => {
     expect(props.onShowArchivedChange).toHaveBeenCalledWith(true);
   });
 
-  // Controller ruling 1 (M2 pre-flight audit): row menus — including nested
-  // helper rows, which head their own "Helpers of <title>" list — close on
-  // Escape and return focus to the trigger that opened them.
   it('closes the row menu on Escape and returns focus to its trigger', async () => {
     const user = userEvent.setup();
     const plans = sessionFixture('chat:plans', {
@@ -433,7 +430,6 @@ describe('SessionSidebar', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(rowTrigger).toHaveFocus();
 
-    // Escape also closes the row menu's delete-confirmation sub-view.
     await user.click(rowTrigger);
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(screen.getByRole('menuitem', { name: 'Cancel' })).toHaveFocus();
@@ -444,7 +440,6 @@ describe('SessionSidebar', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(rowTrigger).toHaveFocus();
 
-    // A nested helper row heads its own list but shares the same row menu.
     const helperTrigger = screen.getByRole('button', {
       name: 'Actions for Draft a plan',
     });
@@ -478,13 +473,11 @@ describe('SessionSidebar', () => {
     expect(screen.getByText(/memories are kept/i)).toBeVisible();
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    // Reopened, the menu shows its actions, not the confirmation.
     await user.click(rowTrigger);
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
     expect(screen.queryByText(/memories are kept/i)).not.toBeInTheDocument();
   });
 
-  // C: sidebar paging.
   it('shows a keyboard-reachable Load more sessions button while more sessions remain', async () => {
     const onLoadMore = vi.fn();
     const props = renderSidebar({
@@ -522,8 +515,6 @@ describe('SessionSidebar', () => {
     ).not.toBeInTheDocument();
   });
 
-  // D5: focus after a row menu action (Controller ruling 1's parity for the
-  // other row actions, plus Delete's own destination).
   it('returns focus to the row trigger after Rename, Archive, and Export', async () => {
     const user = userEvent.setup();
     const plans = sessionFixture('chat:plans', {
@@ -569,7 +560,6 @@ describe('SessionSidebar', () => {
       await user.click(screen.getByRole('menuitem', { name: 'Delete chat' }));
     };
 
-    // Deleting the middle row moves focus to the next row (Charlie).
     await deleteRow('Bravo');
     sessions = sessions.filter((item) => item.title !== 'Bravo');
     props.rerenderWith({ sessions });
@@ -577,7 +567,6 @@ describe('SessionSidebar', () => {
       expect(screen.getByRole('button', { name: 'Charlie' })).toHaveFocus(),
     );
 
-    // Deleting the last row moves focus to the previous row (Alpha).
     await deleteRow('Charlie');
     sessions = sessions.filter((item) => item.title !== 'Charlie');
     props.rerenderWith({ sessions });
@@ -585,7 +574,6 @@ describe('SessionSidebar', () => {
       expect(screen.getByRole('button', { name: 'Alpha' })).toHaveFocus(),
     );
 
-    // Deleting the only remaining row falls back to the search box.
     await deleteRow('Alpha');
     sessions = [];
     props.rerenderWith({ sessions });
@@ -595,7 +583,6 @@ describe('SessionSidebar', () => {
       ).toHaveFocus(),
     );
   });
-  // R4 (residual round): focus after a row leaves the list.
   it('moves focus to the next row once an archived or unarchived row leaves the list', async () => {
     const user = userEvent.setup();
     const make = (id: string, title: string, archived = false) =>
@@ -614,14 +601,12 @@ describe('SessionSidebar', () => {
     await user.click(screen.getByRole('button', { name: 'Actions for Bravo' }));
     await user.click(screen.getByRole('menuitem', { name: 'Archive' }));
     expect(props.onArchive).toHaveBeenCalledWith(sessions[1], true);
-    // The refresh that follows lists Bravo no more.
     sessions = sessions.filter((item) => item.title !== 'Bravo');
     props.rerenderWith({ sessions });
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Charlie' })).toHaveFocus(),
     );
 
-    // Unarchive in the archived view does the same (the previous row here).
     sessions = [make('d', 'Delta', true), make('e', 'Echo', true)];
     props.rerenderWith({ sessions, showArchived: true });
     await user.click(screen.getByRole('button', { name: 'Actions for Echo' }));
@@ -654,8 +639,6 @@ describe('SessionSidebar', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Delete chat' }));
     await waitFor(() => expect(props.onDelete).toHaveBeenCalledOnce());
     await act(async () => {});
-    // Bravo leaves later for another reason (another tab deleted it): focus,
-    // wherever it is, is not pulled to the row after it.
     sessions = sessions.filter((item) => item.title !== 'Bravo');
     props.rerenderWith({ sessions });
     await act(async () => {});
@@ -761,7 +744,6 @@ describe('SessionSidebar', () => {
 
     expect(screen.getByRole('button', { name: 'Plans' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Morning brief/ })).toBeNull();
-    // Without a check-in left, the kind filter has nothing to offer for it.
     expect(screen.queryByRole('button', { name: 'Check-ins' })).toBeNull();
   });
 });

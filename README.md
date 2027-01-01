@@ -86,8 +86,7 @@ Run the optional surfaces explicitly from the repository root:
 | `bun dev`                | Daemon/API and web console                             |
 | `bun run dev:docs`       | User and contributor documentation sites               |
 | `bun run dev:game`       | Village game host and browser                          |
-| `bun run dev:playground` | Daemon/API and playground                              |
-| `bun run dev:all`        | Daemon/API, web, playground, both docs sites, and game |
+| `bun run dev:all`        | Daemon/API, web, both docs sites, and game             |
 
 Docs and game commands run independently of the assistant daemon. The game keeps its own ports, saves, model-connection resolution and explicit durable-engine configuration; see the [Village instructions](poc/village/README.md). Install its dependencies once from `poc/village` with `bun install`.
 
@@ -122,7 +121,7 @@ Reusable engine code lives in `packages/`; runnable backend processes live in `h
 | `packages/sdk`                                          | The public TypeScript client for the daemon. It owns the shared TypeScript types.                                                                                                             |
 | `packages/cli`, `packages/tui`, `packages/ui`           | The `animaos` command line, its terminal UI, and shared web components. All are thin clients of the daemon.                                                                                   |
 | `apps/web`                                              | The companion web console (React and Vite).                                                                                                                                                   |
-| `apps/playground`, `apps/docs`, `apps/contributor-docs` | The playground and the two Astro documentation sites.                                                                                                                                         |
+| `apps/docs`, `apps/contributor-docs`                    | The two Astro documentation sites.                                                                                                                                                            |
 | `tools/workspace-dev`                                   | The `bun dev` launcher, which picks the host and starts the browser apps.                                                                                                                     |
 | `deploy/vps`                                            | Docker Compose, Caddy and the daemon image for a one-owner server.                                                                                                                            |
 | `design/`                                               | The pen.dev design file and the orb shader.                                                                                                                                                   |
@@ -158,7 +157,6 @@ bun run lint               # lint workspace code
 bun dev                    # daemon/API + web console (same as bun dev --host rust)
 bun run dev:docs           # user and contributor docs only
 bun run dev:game           # Village game host + browser
-bun run dev:playground     # daemon/API + playground
 bun run dev:all            # all development services, including the game
 bun run daemon             # the Rust daemon only
 bun run web                # the web console only (daemon must be running)

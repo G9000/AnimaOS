@@ -2,7 +2,7 @@
 
 Anima's companion console talks to the Rust daemon through `@animaos/sdk`.
 The chat front door presents one persistent companion; retained agents and bounded
-helpers remain behind it. The separate `apps/playground` is a different surface.
+helpers remain behind it.
 
 The console provides session navigation, streaming replies, queue/steer/Stop,
 approval review, skills, automations, editable memory, usage, logs and health.

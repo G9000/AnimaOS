@@ -22,7 +22,6 @@ function errorText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
 
-/** Why a new blocked command can't be added, or null when it can. */
 export function denyPatternProblem(
   pattern: string,
   existing: readonly string[],
@@ -46,13 +45,7 @@ export interface AutonomyView {
   save: (patch: AutonomyPatch) => Promise<boolean>;
 }
 
-/** Command safeguards, which apply on top of the permission mode: read and
- *  saved in one place for the parts of the Permissions page that show them. */
-export function useAutonomy(
-  agentId: string,
-  /** Bumped when the class rules changed elsewhere: read it again. */
-  revision = 0,
-): AutonomyView {
+export function useAutonomy(agentId: string, revision = 0): AutonomyView {
   const [autonomy, setAutonomy] = useState<AgentAutonomy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -94,7 +87,6 @@ export function useAutonomy(
   return { autonomy, error, saving, save };
 }
 
-/** Lets a model approve risky commands it judges safe, and its guidance. */
 export function SmartCheck({ autonomy, saving, save }: AutonomyView) {
   const savedGuidance = autonomy?.smartPolicy ?? '';
   const [guidance, setGuidance] = useState(savedGuidance);

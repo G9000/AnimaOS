@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useLatest } from './useLatest';
 import { useRenderScope } from './useRenderScope';
 
-// Speech recognition is not declared by every version of TypeScript's DOM lib.
+// Why: TypeScript's DOM types do not always declare speech recognition.
 interface RecognitionResult {
   isFinal: boolean;
   readonly [index: number]: { transcript: string };
@@ -61,7 +61,7 @@ function abort(session: DictationSession) {
   try {
     recognition.abort();
   } catch {
-    /* Already ended by the browser. */
+    // Why: the browser may have ended it already.
   }
 }
 
@@ -196,8 +196,8 @@ export function useBrowserDictation(
         else detach(recognition);
         setState('idle');
         setInterim('');
-        // An explicit cancellation detaches the recognizer before it can get
-        // here. A service interruption can leave a visible, unconfirmed tail.
+        // Why: an interruption can leave visible
+        // words that were never confirmed.
         if (pending) {
           onTranscriptRef.current(pending);
           setError('The browser did not confirm the last words. Review the draft before sending.');

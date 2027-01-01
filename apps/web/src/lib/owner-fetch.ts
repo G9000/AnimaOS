@@ -1,7 +1,7 @@
 import { CONSOLE_SESSION_STORAGE_KEY, CONSOLE_SIGNED_OUT, consoleSessionHeaders } from './console-session';
 import { clearOwnerApiKey, ownerApiKeyHeaders } from './owner-api-key';
 
-/** Owner credentials stay on this console origin and never follow redirects. */
+// Why: owner credentials must stay on this origin and never follow a redirect.
 export const ownerFetch: typeof fetch = async (input, init) => {
   const address = typeof input === 'string' || input instanceof URL ? String(input) : input.url;
   const target = new URL(address, window.location.href);

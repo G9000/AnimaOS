@@ -237,13 +237,6 @@ describe('automatic owner console', () => {
     }
   });
 
-  it('opens the approved playground when requested', async () => {
-    prepareOwnerCredentials({}, home, true);
-    reachableDaemon(true);
-    await run(['--playground', '--console']);
-    expect(dependencies.browser).toHaveBeenCalledWith(expect.stringContaining('http://localhost:4201/?anima-login='));
-  });
-
   it('prints a fresh manual link without opening when --no-open is requested', async () => {
     prepareOwnerCredentials({}, home, true);
     reachableDaemon(true);

@@ -4,16 +4,13 @@ import { useLatest } from './useLatest';
 import { useRenderScope } from './useRenderScope';
 import { useResetOnChange } from './useResetOnChange';
 
-/** What `@` in the composer reads files with. */
 export interface WorkspaceFileSource {
   list(): Promise<readonly WorkspaceFileEntry[]>;
-  /** Attaches a copy of the file to the message being written. */
   attach(file: WorkspaceFileEntry): Promise<void>;
 }
 
 const MAX_SHOWN = 8;
 
-/** The `@word` the caret sits at the end of; an address like a@b is not one. */
 export function mentionAt(
   text: string,
   caret: number,
@@ -39,8 +36,6 @@ export function matchFiles(
     .slice(0, MAX_SHOWN);
 }
 
-/** The `@` menu's state: files are read when the menu first opens for a
- *  mention, so the list is never older than the word being typed. */
 export function useWorkspaceMentions(
   field: RefObject<HTMLTextAreaElement | null>,
   source: WorkspaceFileSource | undefined,
@@ -111,7 +106,6 @@ export function useWorkspaceMentions(
   return {
     mention,
     matches,
-    /** Set when there is something to say instead of a list. */
     status,
     waitingForList: files === null,
     adding,

@@ -56,7 +56,6 @@ function Publications({ agentId, disabled = false, load = daemon.memoryPublicati
   const mutating = useRef(false);
   useEffect(() => {
     if (!expanded) return;
-    // A successful mutation or explicit refresh advances this read revision.
     void refresh;
     const controller = new AbortController();
     active.current = controller;

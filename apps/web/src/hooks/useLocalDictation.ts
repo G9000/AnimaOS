@@ -47,7 +47,6 @@ export function useLocalDictation(
     op.cancelRequest?.();
     op.abort.abort();
   }, []);
-  // The button is keyed to the current chat, input device and language.
   useLayoutEffect(() => release, [release]);
 
   const cancel = useCallback(() => {
@@ -67,8 +66,8 @@ export function useLocalDictation(
         signal: op.abort.signal,
         ...(language === 'auto' ? {} : { language }),
       };
-      // An unsent draft has no session yet. The local preview path does not
-      // create a chat, and an existing chat always uses its scoped endpoint.
+      // Why: an unsent draft has no session,
+      // and a preview must not create a chat.
       op.cancelRequest = () => {
         const request = sessionId
           ? daemon.voice.cancel(agentId, sessionId, id)

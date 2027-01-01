@@ -47,7 +47,6 @@ function Drafts({ online = true }: { online?: boolean }) {
   );
 }
 
-/** Only Gmail is connected, unless a test says otherwise. */
 beforeEach(() => {
   vi.resetAllMocks();
   api.mailStatus.mockImplementation(async (_agent, provider) => ({

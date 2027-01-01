@@ -1,12 +1,12 @@
 import { DaemonHttpError } from '@animaos/sdk';
 
 export const MIC_START_TIMEOUT_MS = 30_000;
-// Allow the daemon's 46-second request deadline to return its own error first.
+// Why: the daemon stops at 46 seconds and its own error should arrive first.
 export const LOCAL_RESPONSE_TIMEOUT_MS = 50_000;
 export const MIC_START_TIMEOUT_MESSAGE =
   'Recording did not start. Check microphone access and try again.';
 
-/** Never put backend diagnostics, paths or arbitrary response text in the composer. */
+// Why: server details, paths and raw replies must never reach the message box.
 export function localVoiceFailure(
   error: unknown,
   context: 'composer' | 'preview' | 'attachment' = 'composer',

@@ -16,15 +16,12 @@ function choices(menu: HTMLDivElement | null, role: 'menu' | 'group') {
   return Array.from(menu?.querySelectorAll<HTMLElement>(selector) ?? []);
 }
 
-/** A menu of buttons beside its trigger. Tab leaves the whole menu, arrows
- * navigate within it, and a selection or Escape returns to the opener. */
 export function useMenuButton(
   triggerRef?: RefObject<HTMLButtonElement | null>,
 ) {
   return useButtonPanel('menu', false, triggerRef);
 }
 
-/** A group can also contain disclosures and fields, so retain native Tab and editing keys. */
 export function useOptionsButton(keepOpen: boolean) {
   return useButtonPanel('group', keepOpen);
 }
@@ -55,8 +52,8 @@ function useButtonPanel(
       if (!trigger.current?.parentElement?.contains(event.target as Node))
         setStart(null);
     };
-    // A file picker or a disabled item can leave focus outside the menu.
-    // Dismiss this layer before Escape reaches a parent dialog.
+    // Why: a file picker can leave focus outside, and
+    // Escape must close this menu before the dialog.
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return;
       event.preventDefault();

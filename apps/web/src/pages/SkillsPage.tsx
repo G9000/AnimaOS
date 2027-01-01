@@ -33,16 +33,11 @@ import { mergedSkill, skillReview } from '../lib/skill-review';
 import { useSkills } from '../hooks/useSkills';
 
 export interface SkillsPageProps {
-  /** `LiveState.skillsVersion`. */
   version: number;
-  /** `LiveState.epoch`. */
   epoch: number;
   online: boolean;
   onOpenSession: (proposer: SkillDraftProposer) => void;
-  /** How the companion learns from finished tasks: its review switch and
-   *  the task reviews that propose skills. */
   learning?: ReactNode;
-  /** Pending draft count for the Settings navigation badge. */
   onPendingCountChange?: (count: number) => void;
 }
 
@@ -54,14 +49,9 @@ type Editing = {
 };
 type Review = { skill: Skill; file: SkillFile; note: string | null };
 
-/** Shown when a save is refused (409) while a file draft waits in the folder
- *  it would write to. */
 const FILE_UNREVIEWED_HINT =
   'It waits above, as a draft found in the skills folder.';
 
-/** Spec §15.4: skills with switches and status, drafts with a diff and
- *  Approve / Edit / Reject, an editor with a preview, New, Delete, and
- *  Import. */
 export function SkillsPage({
   version,
   epoch,
@@ -74,8 +64,6 @@ export function SkillsPage({
   useEffect(() => {
     onPendingCountChange?.(online && view.loaded ? view.pending.length : 0);
   }, [online, view.loaded, view.pending.length, onPendingCountChange]);
-  // Task reviews belong to the companion, so they show even when the
-  // skills folder cannot be read.
   const learningRow = learning && (
     <SettingsMore part="learning" title="How it learns">
       <p className="sk-note">
@@ -88,10 +76,8 @@ export function SkillsPage({
   const [review, setReview] = useState<Review | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // The folder of the last save, for the hint when it was refused.
   const [savedSlug, setSavedSlug] = useState<string | null>(null);
 
-  // A new action does not keep showing the last one's notice.
   const begin = () => {
     setNotice(null);
     setSavedSlug(null);
@@ -112,8 +98,7 @@ export function SkillsPage({
   const edit = async (skill: Skill) => {
     const detail = await detailOf(skill);
     if (!detail) return;
-    // Saving would approve whatever is in the editor: a file that changed
-    // since the owner approved it, or that has a problem, is reviewed first.
+    // Why: saving would approve a changed file the owner has not reviewed.
     if (
       detail.file &&
       (detail.file.problem !== null ||
@@ -182,7 +167,6 @@ export function SkillsPage({
   const shown = splitFileDrafts(view.pending);
   const moreFiles = moreFileDraftsNote(shown.hidden);
   const error = view.error ?? notice;
-  // A save refused while a file draft waits in its folder: say where it is.
   const unreviewedFile =
     view.errorStatus === 409 &&
     savedSlug !== null &&
@@ -332,8 +316,8 @@ export function SkillsPage({
               onClick={async () => {
                 if (!review.file.hash) return;
                 begin();
-                // Refused (the file changed again, or is gone): read it
-                // again so the review shows what is there now.
+                // Why: the file changed again or is
+                // gone, so show what is there now.
                 if (await view.approveChanged(review.skill, review.file.hash))
                   setReview(null);
                 else await openReview(review.skill);

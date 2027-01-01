@@ -23,12 +23,9 @@ import type { AgentDetail } from '../lib/types';
 
 interface TaskRead {
   scope: object;
-  /** Each agent's list, or why it could not be read. */
   lists: ReadonlyMap<string, readonly AgentTask[] | string>;
 }
 
-/** What the agents are doing: their tasks, the emails that wait to be sent,
- *  the files, and longer work that runs by itself. */
 export function WorkPage({
   agent,
   agents,
@@ -42,7 +39,6 @@ export function WorkPage({
   agents: readonly AgentDetail[];
   online: boolean;
   epoch: number;
-  /** Nothing can be sent for this agent now. */
   disabled: boolean;
   onOpenChat: (agentId: string) => void;
   onUseFile: (file: WorkspaceFileEntry) => Promise<void>;
@@ -94,15 +90,15 @@ function Tasks({
   onOpenChat: (agentId: string) => void;
 }) {
   const [revision, setRevision] = useState(0);
-  // Agent snapshots also change while a chat runs. Only who there is, and
-  // whether they are working, reads the lists again.
+  // Why: snapshots change constantly during a
+  // chat, so only members and their state count.
   const members = JSON.stringify(
     agents.map((item) => [item.id, item.status === 'Running']).sort(),
   );
   const scope = useRenderScope(members, online, revision);
   const latestScope = useLatest(scope);
   const [read, setRead] = useState<TaskRead | null>(null);
-  // What was read before the connection dropped may be out of date.
+  // Why: what was read before the connection dropped may be out of date.
   const [stale, setStale] = useState(false);
   useResetOnChange([online], () => setStale(true));
   useEffect(() => {

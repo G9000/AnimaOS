@@ -25,7 +25,6 @@ export interface StudioCommand {
   icon?: ReactNode;
   group: string;
   run: () => void;
-  /** More words a search finds it by. */
   words?: string;
 }
 
@@ -77,8 +76,8 @@ export function CommandMenu({
     const text = `${command.title} ${command.description} ${command.group} ${command.words ?? ''}`.toLowerCase();
     return terms.every((term) => text.includes(term));
   });
-  // Callback identity changes with the selected companion/connection. Never
-  // expose a prior companion's results while its replacement request starts.
+  // Why: never show the previous companion's
+  // results while the next request starts.
   const currentRead =
     messageRead?.query === trimmedQuery &&
     messageRead.search === searchMessages &&

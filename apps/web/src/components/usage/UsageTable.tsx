@@ -3,8 +3,6 @@ import type { UsageGroup } from '@animaos/sdk';
 
 import { costCell, tokenLabel } from '../../lib/usage';
 
-/** One breakdown of the Usage page. The group keys (provider and model
- *  names from config, session ids from the daemon) render as text nodes. */
 export function UsageTable({
   title,
   keyHeading,

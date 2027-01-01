@@ -1,8 +1,5 @@
 import type { AutomationTrigger } from '@animaos/sdk';
 
-/** Spec §15.4: phrases the Automations page understands. The daemon
- *  previews and stores what they mean; the browser never computes fire
- *  times. */
 export const PHRASE_EXAMPLES = [
   'every 2 hours',
   'weekdays at 9am',
@@ -12,9 +9,7 @@ export const PHRASE_EXAMPLES = [
 ] as const;
 
 export interface ScheduleParseOptions {
-  /** Now, in epoch milliseconds: "in 20 minutes", "today", "tomorrow". */
   nowMs: number;
-  /** The owner's IANA time zone; wall-clock phrases are read in it. */
   timeZone: string;
 }
 
@@ -55,7 +50,6 @@ const WEEKDAYS: Record<string, number> = {
   sat: 6,
 };
 
-/** `9`, `9am`, `9:30 pm`, `15:00`, `noon`, or `midnight`. */
 export function parseClock(
   text: string,
 ): { hour: number; minute: number } | null {
@@ -85,7 +79,6 @@ interface WallClock {
   second: number;
 }
 
-/** The wall-clock reading of `ms` in `timeZone`. */
 function wallClock(ms: number, timeZone: string): WallClock {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -109,7 +102,6 @@ function wallClock(ms: number, timeZone: string): WallClock {
   };
 }
 
-/** The earlier instant of a repeated wall time, or null for a skipped one. */
 export function zonedTimeToUtc(
   year: number,
   month: number,
@@ -132,8 +124,8 @@ export function zonedTimeToUtc(
       ) - ms
     );
   };
-  // Try the offsets on both sides of a clock change. Round-trip each
-  // candidate so a missing hour cannot become a different appointment.
+  // Why: each candidate is checked back so a
+  // missing hour cannot become another time.
   for (const sample of [wall - DAY_MS, wall + DAY_MS]) {
     const candidate = wall - offset(sample);
     if (candidate + offset(candidate) === wall) return candidate;
@@ -141,7 +133,6 @@ export function zonedTimeToUtc(
   return null;
 }
 
-/** The instant of `clock` on the day `days` after today in `timeZone`. */
 function onDay(
   options: ScheduleParseOptions,
   days: number,
@@ -161,8 +152,7 @@ function onDay(
   );
 }
 
-/** Day names ("friday", "tue, fri"). Without `every`, each must be plural
- *  ("fridays"), since a bare day name could mean just the next one. */
+// Why: a bare day name could mean just the next one.
 function weekdays(text: string, pluralOnly: boolean): number[] | null {
   const raw = text
     .split(/\s*(?:,|\band\b)\s*/)
@@ -187,8 +177,7 @@ function cron(
   };
 }
 
-/** True when `timeZone` is a zone the runtime knows. An empty or half-typed
- *  name ("Europe/Lon") is not, and `Intl.DateTimeFormat` throws for it. */
+// Why: Intl.DateTimeFormat throws for an unknown zone.
 function knownTimeZone(timeZone: string): boolean {
   try {
     Intl.DateTimeFormat('en-US', { timeZone });
@@ -198,7 +187,6 @@ function knownTimeZone(timeZone: string): boolean {
   }
 }
 
-/** The editor must be able to display the first run as a JavaScript Date. */
 function durationMs(count: number, unit: string, nowMs: number): number | null {
   const scale = UNITS[unit];
   if (typeof scale !== 'number' || count < 1) return null;
@@ -208,7 +196,6 @@ function durationMs(count: number, unit: string, nowMs: number): number | null {
     : null;
 }
 
-/** What a plain-language phrase means, or null (spec §15.4). */
 export function parseSchedule(
   text: string,
   options: ScheduleParseOptions,
@@ -264,8 +251,7 @@ export function parseSchedule(
     const intervalMs = durationMs(count, match[2], options.nowMs);
     return intervalMs === null ? null : { type: 'interval', intervalMs };
   }
-  // `every friday at 9`, or a plural day name (`fridays at 9`). A bare
-  // `friday at 9` or `on friday at 9` could mean one day, so it is not read.
+  // Why: "friday at 9" could mean one day, so it is not read as repeating.
   match = /^(?:(every )|on )?([a-z, ]+?) at (.+)$/.exec(phrase);
   if (match) {
     const days = weekdays(match[2], match[1] === undefined);

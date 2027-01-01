@@ -1,8 +1,6 @@
 import { useLayoutEffect, type ReactNode } from 'react';
 import type { useMenuButton } from '../hooks/useMenuButton';
 
-/** Measure before the menu button focuses an item. The writing line can be
- * near the top of a new chat or at the bottom of an existing one. */
 export function ComposerMenu({
   menu,
   children,
@@ -19,7 +17,6 @@ export function ComposerMenu({
     const place = () => {
       const bounds = view.getBoundingClientRect();
       const button = anchor.getBoundingClientRect();
-      // In a chat the view runs up behind the top bar.
       const bar = document
         .querySelector('.scenic-topbar')
         ?.getBoundingClientRect().bottom;

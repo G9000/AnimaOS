@@ -1,6 +1,4 @@
-/** Draws an inline icon as a square PNG on black, for a picture that has to
- *  be a file. Theme colours do not resolve in a detached image, so the
- *  icon's are named here. */
+// Why: theme colours do not resolve in a detached image.
 export async function svgToPngFile(
   svg: SVGSVGElement,
   colour: string,

@@ -78,6 +78,7 @@ mod tests {
     fn openai_wire_effort_is_explicit_and_non_reasoning_parameters_are_removed() {
         let config = configured("gpt-5.4", "openai");
         let request = anima_core::ModelGenerateRequest {
+            stable_system_len: None,
             system: "test".into(),
             messages: vec![],
             temperature: Some(0.2),

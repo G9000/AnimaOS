@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useHeaderContextState } from '../lib/header-context';
 import { MarkdownMessage } from './MarkdownMessage';
 
-/** The top bar's summary opens in a panel under the bar. */
 export function HeaderContextLine() {
   const state = useHeaderContextState();
   const summary = state?.summaryInline ? null : (state?.summary ?? null);

@@ -283,6 +283,7 @@ fn question(provider: &str, model: &str, local: bool) -> (AgentConfig, ModelGene
         fallbacks: Vec::new(),
     };
     let request = ModelGenerateRequest {
+        stable_system_len: None,
         system,
         messages: vec![Message {
             id: String::new(),

@@ -17,15 +17,12 @@ import { doneActions, needsYouItems } from '../lib/needs-you';
 import { useLatest } from './useLatest';
 import { useRenderScope } from './useRenderScope';
 
-/** Sessions read for "Done today": the most recently active ones. */
 const MAX_DONE_SESSIONS = 20;
 
 function startOfToday(now = new Date()): number {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 }
 
-/** The "Needs you" inbox's data: what waits on the owner, live, and what
- *  the agent did today, read when asked for. */
 export function useNeedsYou({
   agentId,
   online,
@@ -39,14 +36,12 @@ export function useNeedsYou({
   approvals: readonly Approval[];
   telegram: readonly TelegramConnector[];
   sessions: readonly Session[];
-  /** Changes with the stream's epoch: reviews are re-read. */
   refreshKey: string;
 }) {
   const [reviews, setReviews] = useState<LearningReview[]>([]);
   const [done, setDone] = useState<DoneToday>({ state: 'loading' });
   const doneRequest = useRef(0);
 
-  // A review settling in the chat makes the suggestions here stale.
   const [reviewsChanged, setReviewsChanged] = useState(0);
   const scope = useRenderScope(agentId, online, refreshKey, reviewsChanged);
   const [previousScope, setPreviousScope] = useState(scope);
@@ -65,7 +60,6 @@ export function useNeedsYou({
     daemon
       .listLearningReviews(agentId, { signal: controller.signal })
       .then(setReviews)
-      // Reviews are optional here: Skills shows their errors.
       .catch(() => undefined);
     return () => controller.abort();
   }, [agentId, online, refreshKey, reviewsChanged]);
@@ -75,7 +69,6 @@ export function useNeedsYou({
     [approvals, telegram, reviews],
   );
 
-  /** Settles one lesson; resolves to a readable error or `null`. */
   const decideLesson = useCallback(
     async (
       review: LearningReview,
@@ -95,7 +88,6 @@ export function useNeedsYou({
           ? cause.message
           : 'That was not saved. Try again.';
       } finally {
-        // Decided here or already decided elsewhere: read it again.
         learningReviewsChanged();
       }
     },

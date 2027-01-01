@@ -1,0 +1,17 @@
+/* The terminal preview. walkthrough.css draws the bar below it. */
+.term-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  overflow: hidden;
+}
+#term {
+  display: block;
+  outline: none;
+}
+#term:focus-visible,
+.small #term {
+  outline: 1px solid var(--ph-line-strong);
+  outline-offset: 4px;
+}

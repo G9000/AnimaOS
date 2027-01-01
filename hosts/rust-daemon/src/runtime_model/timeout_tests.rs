@@ -108,6 +108,7 @@ fn config(timeout: Option<u64>) -> AgentConfig {
 }
 fn request() -> ModelGenerateRequest {
     ModelGenerateRequest {
+        stable_system_len: None,
         system: "Controlled local deadline test".into(),
         messages: vec![],
         temperature: None,

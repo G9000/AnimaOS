@@ -24,7 +24,7 @@ const DIFF_PREFIX: Record<DiffLine['kind'], string> = {
   removed: '- ',
 };
 
-/** Source metadata is untrusted. Never expose credentials or URL parameters. */
+// Why: source details are untrusted and may hold credentials or URL parameters.
 function safeSourceUrl(value: string): string | null {
   if (
     !/^https:\/\//i.test(value) ||
@@ -56,15 +56,12 @@ function SourceUrl({ value }: { value: string }) {
   );
 }
 
-/** Reveal BOM/control formatting without interpreting the original as markup. */
 function originalInstructions(text: string): string {
   return revealInvisible(text).text
     .replace(/\r/g, '⟨CR⟩')
     .replace(/\n/g, '⟨LF⟩\n');
 }
 
-/** A draft waiting for the owner (spec §15.4). Its text was written by the
- *  model, an import, or a file: it is shown only as text. */
 export function SkillDraftCard({
   draft,
   onApprove,
@@ -83,7 +80,6 @@ export function SkillDraftCard({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // A draft that replaces a skill is compared with that skill's file now.
   useResetOnChange([draft.slug, draft.currentHash], () => setCurrent(null));
   useEffect(() => {
     if (draft.currentHash === null) return;
@@ -119,8 +115,6 @@ export function SkillDraftCard({
     [current, draft.body],
   );
   const blocked = busy || draft.problem !== null;
-  // What the owner reads is shown with the invisible characters as markers;
-  // the diff is computed on the raw text and each line is revealed.
   const name = revealInvisible(draft.name);
   const description = revealInvisible(draft.description);
   const body = revealInvisible(draft.body);

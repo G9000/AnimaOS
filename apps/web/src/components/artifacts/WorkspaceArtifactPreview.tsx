@@ -190,8 +190,8 @@ function ArtifactSession({
       panel.current?.focus();
       return;
     }
-    // Fullscreen keeps the conversation inert until its transition ends.
-    // Restore once so the delayed unmount can't steal a later selection.
+    // Why: restore focus once, so the delayed
+    // unmount cannot steal a later selection.
     if (!opener.current || opener.current.closest('[inert]')) return;
     const target = focusDraft.current
       ? layoutRef.current?.querySelector<HTMLElement>(
@@ -219,7 +219,6 @@ function ArtifactSession({
   );
   useEffect(() => {
     if (!closing || fullscreen) return;
-    // Retain the document for its exit; reopening cancels this cleanup.
     const timeout = window.setTimeout(finishClose, 220);
     return () => window.clearTimeout(timeout);
   }, [closing, fullscreen, finishClose]);
@@ -227,7 +226,6 @@ function ArtifactSession({
     const preview = panel.current;
     if (!fullscreen || !preview) return;
     const background: HTMLElement[] = [];
-    // Keep focus inside the expanded preview without moving its live iframe.
     let current: HTMLElement | null = preview;
     while (current && current !== document.body && current.parentElement) {
       for (const sibling of current.parentElement.children) {
@@ -256,7 +254,8 @@ function ArtifactSession({
   }, [fullscreen]);
   const close = useCallback(() => {
     if (closing) return;
-    // Release focus before hiding the still-mounted panel during its exit.
+    // Why: release focus before hiding the
+    // panel, which stays mounted while it closes.
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && panel.current?.contains(focused))
       focused.blur();
@@ -440,7 +439,6 @@ function ArtifactFile({
           snapshot =
             storageSnapshot(localStorage.getItem(requestStorageKey)) ?? '[]';
         } catch {
-          /* Storage may be unavailable. */
         }
         const nonce = crypto.randomUUID();
         const document = artifactDocument(source, nonce, snapshot);
@@ -496,7 +494,6 @@ function ArtifactFile({
         try {
           localStorage.setItem(storageKey, snapshot);
         } catch {
-          /* Keep the live page usable if storage is full. */
         }
       }
     };
@@ -509,7 +506,6 @@ function ArtifactFile({
     try {
       snapshot = storageSnapshot(localStorage.getItem(storageKey)) ?? '[]';
     } catch {
-      /* Keep the page usable without persistent storage. */
     }
     const nonce = crypto.randomUUID();
     const document = artifactDocument(loaded.source, nonce, snapshot);

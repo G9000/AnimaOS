@@ -1,0 +1,104 @@
+---
+/** Who calls whom. Each layer only knows about the ones below it. */
+const layers = [
+  {
+    name: 'Hosts',
+    note: 'Own storage, permissions and the network',
+    parts: ['Anima daemon', 'Your Rust app'],
+  },
+  {
+    name: 'Harness',
+    note: 'Puts the pieces together for you',
+    parts: ['anima-harness'],
+  },
+  {
+    name: 'Agent loops',
+    note: 'Decide what happens next',
+    parts: ['AgentRuntime', 'DurableAgentEngine', 'anima-swarm'],
+    focus: true,
+  },
+  {
+    name: 'Services',
+    note: 'Models, memory, schedules and saved runs',
+    parts: [
+      'anima-model-adapters',
+      'anima-memory',
+      'anima-schedule',
+      'SQLite stores',
+    ],
+  },
+];
+---
+
+<div
+  class="layers not-content"
+  role="img"
+  aria-label="Hosts call the harness or the agent loops directly. The agent loops use models, memory, schedules and stores through interfaces."
+>
+  {
+    layers.map(({ name, note, parts, focus }) => (
+      <div class:list={['layer', { focus }]}>
+        <div>
+          <strong>{name}</strong>
+          <span>{note}</span>
+        </div>
+        <ul>
+          {parts.map((part) => (
+            <li>{part}</li>
+          ))}
+        </ul>
+      </div>
+    ))
+  }
+</div>
+
+<style>
+  .layers {
+    margin: 2rem 0;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+  }
+  .layer {
+    display: grid;
+    grid-template-columns: 14rem 1fr;
+    gap: 1.5rem;
+    align-items: center;
+    padding: 1.1rem 1.25rem;
+  }
+  .layer + .layer {
+    border-top: 1px solid var(--border);
+  }
+  .focus {
+    background: var(--tint);
+  }
+  strong {
+    display: block;
+    font-weight: 560;
+    color: var(--foreground);
+  }
+  span {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--muted-foreground);
+  }
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1.5rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  li {
+    margin: 0;
+    font-family: var(--anima-font-mono);
+    font-size: 0.8125rem;
+    color: var(--foreground);
+  }
+  @media (max-width: 48rem) {
+    .layer {
+      grid-template-columns: 1fr;
+      gap: 0.75rem;
+    }
+  }
+</style>

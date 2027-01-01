@@ -6,7 +6,6 @@ import { ChevronIcon } from '../icons';
 import { formatTime } from '../ui-bits';
 import { RequestDetails } from './ApprovalCard';
 
-/** One line for an answered request; opening it shows what was asked. */
 export function ApprovalRecord({ approval }: { approval: Approval }) {
   const note = approval.resolution?.note?.trim();
   return (

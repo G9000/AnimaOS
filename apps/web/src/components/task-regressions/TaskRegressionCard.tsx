@@ -24,7 +24,7 @@ function readAttempts(
   return total;
 }
 
-/** Private owner presentation; never serialize this report into actor messages. */
+// Why: this report is private to the owner and must never reach the agents.
 export function TaskRegressionCard({
   report,
   busy = false,

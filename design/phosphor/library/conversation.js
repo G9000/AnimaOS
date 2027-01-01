@@ -36,9 +36,16 @@
     brand,
     page,
     chips,
-    turn,
     user,
     reply,
+    said,
+    away,
+    day,
+    earlier,
+    fold,
+    result,
+    asking,
+    letter,
     chat,
     seed,
     overlay,
@@ -59,7 +66,14 @@
   );
   const response = reply(
     'I’d pick <strong>Lumen Press</strong>. Both can deliver by Friday, and Lumen saves <strong>RM 120</strong> including delivery.',
-    quotes + link('Review reply to Lumen', 'mail-review', 'mail'),
+    quotes +
+      result(
+        'mail',
+        'Reply to Lumen',
+        'Draft, not sent',
+        'mail-review',
+        'Review',
+      ),
   );
   const run = user('Check both quotes and put the best one in my draft.');
   const working = reply(
@@ -82,6 +96,94 @@
         quiet('Remove', '!remove', 'close'),
       ),
   );
+  const lumenLetter = () =>
+    letter(
+      '<strong>Field guide, 200 copies</strong>',
+      'Hello,',
+      'Please confirm 200 copies at RM 840 including Friday delivery. Can you include a recycled paper sample?',
+      'Alex',
+    );
+  const arrived = () =>
+    p(
+      'Lumen confirmed Friday delivery and can add a recycled paper sample for free. I put the delivery in your calendar.',
+    ) +
+    result('doc', 'Order form.pdf', 'From Lumen Press, 1 page', 'letter') +
+    result('calendar', 'Delivery from Lumen Press', 'Friday, 3:00 to 3:30 pm');
+  const yesterday = () =>
+    fold(
+      'Which printer should we use for 200 copies of the field guide?',
+      'I’d pick Lumen Press. Both can deliver by Friday, and Lumen saves RM 120 including delivery.',
+      quotes,
+    ) +
+    fold(
+      'email Lumen and ask for a recycled paper sample too',
+      'Sent. I’ll tell you here when they reply.',
+      result(
+        'mail',
+        'Field guide, 200 copies',
+        'Sent to quotes@lumen.example',
+        'mail-open',
+      ),
+    );
+  const morning = () =>
+    chat(
+      earlier(
+        'Friday 18 December',
+        '2 things',
+        fold(
+          'What did we decide about the cover?',
+          'You chose the rose cover and a run of 200 copies.',
+        ) +
+          fold(
+            'remind me to confirm the paper stock at three',
+            'I’ll remind you today at 3:00 pm.',
+          ),
+      ) +
+        day('Yesterday') +
+        yesterday() +
+        day('Today') +
+        away(arrived()),
+    );
+  // An opened result sits beside the chat and closes back to the same place.
+  const beside = (content, name, back, body) =>
+    phPatterns.header() +
+    `<div class="ph-panes beside">
+ <div><div class="ph-transcript">${content}</div>${phPatterns.composer()}</div>
+ <div class="ph-handle"><input type="range" min="32" max="62" value="50" aria-label="Resize chat and document"></div>
+ <div><div class="ph-window-head"><h3>${name}</h3>${phPatterns.ib('Close', back, 'close')}</div>${body}</div></div>`;
+  const orderForm = () =>
+    beside(
+      day('Today') + away(arrived()),
+      'Order form.pdf',
+      'morning',
+      letter(
+        '<strong>Lumen Press · Order 1184</strong>',
+        'Field guide, A5, 32 pages, rose cover',
+        '200 copies at RM 3.95',
+      ) +
+        table(
+          ['Item', 'Total'],
+          [
+            ['Printing', 'RM 790'],
+            ['Delivery on Friday', 'RM 50'],
+            ['Recycled paper sample', 'Free'],
+            ['Total', 'RM 840'],
+          ],
+          'Order total',
+        ) +
+        actions(link('Save a copy', '!file', 'download')),
+    );
+  const sentMail = () =>
+    user('email Lumen and ask for a recycled paper sample too') +
+    reply(
+      'Sent. I’ll tell you here when they reply.',
+      result(
+        'mail',
+        'Field guide, 200 copies',
+        'Sent to quotes@lumen.example at 9:44 am',
+        'mail-open',
+      ),
+    );
   const current = () =>
     actions(
       link('Go to Field guide', 'project', 'folder'),
@@ -128,18 +230,12 @@
       user('Save the comparison in the project.') +
         reply(
           'Saved the comparison to the Field guide folder.',
-          box(
-            row(
-              'doc',
-              'Printer comparison.csv',
-              'Field guide · 2 rows',
-              status('Saved', 'good'),
-            ) +
-              actions(
-                quiet('View file', 'file-preview'),
-                link('Undo change', 'undo', 'undo'),
-              ),
-          ),
+          result(
+            'doc',
+            'Printer comparison.csv',
+            'Field guide, 2 rows',
+            'file-preview',
+          ) + actions(quiet('Undo', 'undo', 'undo')),
         ),
     );
   const openTools = () =>
@@ -158,7 +254,9 @@
   </svg>`;
   const rich = () =>
     chat(
-      user('Show the print specs, export settings and steps for the field guide.') +
+      user(
+        'Show the print specs, export settings and steps for the field guide.',
+      ) +
         reply(
           'Export a <strong>press-ready PDF</strong>. For a 3 mm bleed on each side, the full width is <math><mn>148</mn><mo>+</mo><mn>2</mn><mo>×</mo><mn>3</mn><mo>=</mo><mn>154</mn><mtext> mm</mtext></math>.',
           `<ul><li>A5 portrait, 32 pages</li><li>Embed all fonts</li></ul>` +
@@ -183,13 +281,22 @@
     );
   add({
     conversation: () => chat(prompt + response),
+    morning,
+    letter: orderForm,
+    'mail-sent': () => chat(sentMail()),
+    'mail-open': () =>
+      beside(
+        sentMail(),
+        'Sent email',
+        'mail-sent',
+        note('To quotes@lumen.example · 9:44 am') + lumenLetter(),
+      ),
     chat: () =>
       chat('', {
         extra: `<div class="ph-greeting">${title('What should we work on?')}</div>`,
         tail: actions(
           quiet('Add a file', 'add-menu', 'plus'),
           quiet('Open a project', 'projects', 'folder'),
-          quiet('Personalize', 'personal', 'user'),
         ),
       }),
     today: () =>
@@ -234,12 +341,12 @@
         { back: 'rich', base: rich(), type: 'large' },
       ),
     thinking: () =>
-      chat(run + working, {
+      chat(prompt + working, {
         state: 'working',
         status: status('Working', 'accent'),
       }),
     queued: () =>
-      chat(run + working, {
+      chat(prompt + working, {
         state: 'working',
         extra: queue,
         status: status('Working', 'accent'),
@@ -247,20 +354,20 @@
     question: () =>
       chat(
         user('Prepare the final artwork for Friday.') +
-          reply(
+          reply('The pages are ready. I need one choice from you first.'),
+        {
+          status: paused('Waiting for your answer'),
+          ask: asking(
             'Which cover do you want to use?',
-            box(
-              radios('Cover', [
-                ['image', 'Rose edition', 'Matches the sample proof'],
-                ['image', 'Black edition', 'Single-color print'],
-              ]) +
-                actions(
-                  quiet('Skip', 'conversation'),
-                  primary('Use this cover', 'executing'),
-                ),
-            ),
+            '',
+            radios('Cover', [
+              ['image', 'Rose edition', 'Matches the sample proof'],
+              ['image', 'Black edition', 'Single-color print'],
+            ]),
+            primary('Use this cover', 'executing'),
+            quiet('Skip', 'conversation'),
           ),
-        { status: paused('Waiting for an answer') },
+        },
       ),
     offline: () =>
       chat(seed, {
@@ -311,21 +418,20 @@
       ),
     group: () =>
       chat(
-        label('Studio team · Telegram') +
-          turn('Maya', 'Can everyone check the delivery date?', '9:38 am') +
-          turn('You', '@anima, can you confirm?', '9:40 am') +
-          reply(
-            'Both quotes include Friday delivery to the studio.',
-            link('View shared files', 'files', 'folder'),
+        said('Maya', p('Can everyone check the delivery date?'), '9:38 am') +
+          said('You', p('@anima, can you confirm?'), '9:40 am') +
+          said(
+            'Anima',
+            p('Both quotes include Friday delivery to the studio.') +
+              actions(link('View shared files', 'files', 'folder')),
           ),
-        { context: 'Studio team' },
+        { context: 'Studio team on Telegram' },
       ),
     quiet: () =>
       chat(
         user('Save the current quote in Field guide.') +
           reply('Saved.', link('See receipt', 'receipt', 'check')),
         {
-          context: '',
           tail: note('Quiet updates · Only decisions and results appear here.'),
         },
       ),
@@ -333,7 +439,6 @@
       chat(
         user('Which quote is lower?') +
           reply('Lumen Press is RM 120 lower. Both quotes include delivery.'),
-        { context: '' },
       ),
     recent: () =>
       overlay(
@@ -388,6 +493,8 @@
           ],
           ['mic', 'Record audio', '', '', 'recording'],
           ['speaker', 'Transcribe audio', '', '', 'transcribe'],
+          ['sliders', 'Mode and model', 'Ask · Local model', '', 'mode'],
+          ['book', 'Sources for this chat', 'Field guide', '', 'chat-scope'],
         ),
         { type: 'popover' },
       ),
@@ -436,20 +543,32 @@
       ),
     'agent-menu': () =>
       overlay(
-        'Choose an agent',
-        list(
-          [
-            '@presence',
-            'anima',
-            'Main agent',
-            status('Current', 'accent'),
-            'conversation',
-          ],
-          ['@iris', 'Scout', 'Research helper', '', 'helper-profile'],
-          ['@layers', 'Studio', 'Coding helper', '', 'first-helper'],
-          ['plus', 'Create agent', '', '', 'create-agent'],
+        'Anima',
+        stack(
+          list(
+            ['plus', 'New chat', '', '', 'chat'],
+            ['history', 'Earlier chats', '', '', 'recent'],
+            ['folder', 'Projects', '', '', 'projects'],
+            ['inbox', 'Needs you', '', status('3 waiting', 'warn'), 'inbox'],
+            ['settings', 'Settings', '', '', 'profile'],
+          ),
+          section(
+            'Agents',
+            list(
+              [
+                '@presence',
+                'Anima',
+                'You’re talking to Anima',
+                '',
+                'conversation',
+              ],
+              ['@iris', 'Scout', 'Research', '', 'helper-profile'],
+              ['@layers', 'Studio', 'Code', '', 'first-helper'],
+              ['plus', 'Create agent', '', '', 'create-agent'],
+            ),
+          ),
         ),
-        { type: 'popover' },
+        { type: 'menu' },
       ),
     import: () =>
       overlay(
@@ -497,7 +616,7 @@
         ),
       ),
     shared: () =>
-      `<div class="ph-appbar">${brand()}${tag('Read only', 'eye')}<div class="ph-app-actions">${quiet('Sign out', 'viewer-entry')}</div></div><div class="ph-page">${label('Viewing as Maya') + title('Compare printer quotes') + user('Which printer should we use for 200 copies?') + turn('anima', p('Lumen saves RM 120 including delivery.') + quotes) + note('Only user and assistant text is visible here. No private attachments or tool output.') + actions(quiet('Refresh', '!refresh', 'again'), link('View access', 'viewers', 'user'))}</div>`,
+      `<div class="ph-appbar">${brand()}${tag('Read only', 'eye')}<div class="ph-app-actions">${quiet('Sign out', 'viewer-entry')}</div></div><div class="ph-page">${label('Viewing as Maya') + title('Compare printer quotes') + user('Which printer should we use for 200 copies?') + reply('Lumen saves RM 120 including delivery.', quotes) + note('Only user and assistant text is visible here. No private attachments or tool output.') + actions(quiet('Refresh', '!refresh', 'again'), link('View access', 'viewers', 'user'))}</div>`,
     export: () =>
       overlay(
         'Export chat',
@@ -577,20 +696,17 @@
           ),
       ),
     plan: () =>
-      chat(
-        run +
-          reply(
-            'Here’s the plan. I’ll stop at the draft.',
-            box(
-              planRows(false) +
-                actions(
-                  quiet('Edit plan', 'plan-edit', 'pencil'),
-                  primary('Start plan', 'executing', 'play'),
-                ),
-            ),
-          ),
-        { state: 'plan' },
-      ),
+      chat(run + reply('Here’s the plan. I’ll stop at the draft.'), {
+        state: 'plan',
+        status: paused('Waiting for your OK'),
+        ask: asking(
+          'Start this plan?',
+          '',
+          planRows(false),
+          primary('Start', 'executing'),
+          quiet('Edit plan', 'plan-edit'),
+        ),
+      }),
     executing: () =>
       chat(
         run +
@@ -607,45 +723,36 @@
     approval: () =>
       chat(
         user('Put the final copy in our print folder.') +
-          reply(
-            'I need your permission to replace one file.',
-            box(
-              row(
-                'doc',
-                'Field guide / print / guide.pdf',
-                'Existing version · 2.4 MB',
-              ) +
-                disclosure(
-                  'Full request',
-                  pre('Replace guide.pdf with guide-v3.pdf'),
-                ) +
-                actions(
-                  quiet('Decline', '!decline'),
-                  b('More options', 'access-rule'),
-                  primary('Allow once', 'receipt', 'check'),
-                ),
+          reply('There’s already a guide.pdf in that folder.'),
+        {
+          status: paused('Waiting for your OK'),
+          ask: asking(
+            'Replace guide.pdf?',
+            'Field guide / print, 2.4 MB, saved on Friday',
+            disclosure(
+              'Full request',
+              pre('Replace guide.pdf with guide-v3.pdf'),
             ),
+            primary('Replace', 'receipt'),
+            quiet('Don’t replace', '!decline'),
+            quiet('Always allow…', 'access-rule'),
           ),
-        { status: paused('Needs you') },
+        },
       ),
     'mail-review': () =>
       chat(
-        prompt +
-          reply(
-            'Here’s a reply for your review.',
-            box(
-              field('To', 'quotes@lumen.example', 'mail') +
-                field('Subject', 'Field guide · 200 copies') +
-                textarea(
-                  'Message',
-                  'Please confirm 200 copies at RM 840 including Friday delivery. Can you include a recycled paper sample?',
-                ) +
-                actions(
-                  quiet('Cancel', 'conversation'),
-                  primary('Approve draft', '!approved', 'check'),
-                ),
-            ),
+        user('email Lumen and ask for a recycled paper sample too') +
+          reply('The email is ready. I found their address in the quote.'),
+        {
+          status: paused('Waiting for your OK'),
+          ask: asking(
+            'Send this email?',
+            'To quotes@lumen.example',
+            lumenLetter(),
+            primary('Send email', 'mail-sent'),
+            quiet('Don’t send', 'conversation'),
           ),
+        },
       ),
     receipt: sent,
     undo: () =>
@@ -714,20 +821,17 @@
     'coding-ask': () =>
       chat(
         user('Check the print build.') +
-          reply(
-            'Studio wants to run a project check.',
-            box(
-              row('terminal', 'Studio · Field guide', 'Project folder only') +
-                pre('bun run check') +
-                note(
-                  'This can read project files and generate a local report.',
-                ) +
-                actions(
-                  quiet('Decline', '!decline'),
-                  primary('Allow once', 'coding-session'),
-                ),
-            ),
+          reply('Studio can check it with one command.'),
+        {
+          status: paused('Waiting for your OK'),
+          ask: asking(
+            'Let Studio run this?',
+            'In the Field guide folder only. It reads files and writes a report.',
+            pre('bun run check'),
+            primary('Run it', 'coding-session'),
+            quiet('Don’t run', '!decline'),
           ),
+        },
       ),
     recovery: () =>
       page(
@@ -786,7 +890,7 @@
     opinion: () =>
       chat(
         recap() +
-          turn(
+          said(
             'Second opinion',
             box(
               row('chip', 'Review model', 'Independent check') +

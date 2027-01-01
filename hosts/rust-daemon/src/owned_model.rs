@@ -164,6 +164,7 @@ mod tests {
         let config =
             serde_json::from_value(serde_json::json!({"name":"test","model":"test"})).unwrap();
         let request = ModelGenerateRequest {
+            stable_system_len: None,
             system: "test".into(),
             messages: vec![],
             temperature: None,

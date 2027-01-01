@@ -1,15 +1,15 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anima_memory::{
     InMemoryVectorIndex, Memory, MemoryManager, MemoryTextEmbedder, MemoryVectorError,
     MemoryVectorIndex, RecentMemoryOptions, TextAnalyzer, VectorMemoryHit,
 };
-use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
+use fastembed::{EmbeddingModel, InitOptionsUserDefined, TextEmbedding, TextInitOptions};
 use reqwest::blocking::Client as BlockingHttpClient;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,10 @@ use sha2::{Digest, Sha256};
 use tokio::sync::RwLock as AsyncRwLock;
 use tracing::{info, warn};
 
+mod compact;
+mod idle;
 mod project;
+use idle::IdleModel;
 #[cfg(test)]
 pub(crate) use project::offline_project_runtime;
 pub(crate) use project::LocalProjectEmbedder;
@@ -27,6 +30,13 @@ pub(crate) type SharedMemoryEmbeddings = Arc<AsyncRwLock<MemoryEmbeddingRuntime>
 /// Memories re-embedded per step of a model rebuild. The memory lock is never
 /// held while a batch is embedded.
 const REBUILD_BATCH_SIZE: usize = 32;
+/// Texts the local model reads at once. Each is padded to the longest, so a
+/// larger batch needs far more memory and is no faster on a CPU.
+const INFERENCE_BATCH_SIZE: usize = 4;
+/// More threads barely shorten one short query.
+const INFERENCE_THREADS: usize = 8;
+/// How long the local model stays in memory after its last use.
+const MODEL_IDLE: Duration = Duration::from_secs(300);
 /// Longest fallback reason the readiness route reports.
 const FALLBACK_REASON_CHARS: usize = 160;
 
@@ -408,6 +418,14 @@ impl MemoryEmbeddingRuntime {
             embedder: self.embedder.clone(),
             model_key: self.vector_key(),
         })
+    }
+
+    /// Reopens a released local model before it is needed. Never waits.
+    pub(crate) fn wake_model(&self) {
+        if let (true, MemoryEmbeddingProvider::FastEmbed(embedder)) = (self.enabled, &self.embedder)
+        {
+            embedder.model.wake();
+        }
     }
 
     pub(crate) fn matches_current(&self, memory: &Memory) -> bool {
@@ -1058,7 +1076,7 @@ struct FastEmbedMemoryEmbedder {
     model_name: String,
     dimension: usize,
     prompt_style: FastEmbedPromptStyle,
-    model: Arc<Mutex<TextEmbedding>>,
+    model: IdleModel<TextEmbedding>,
 }
 
 impl std::fmt::Debug for FastEmbedMemoryEmbedder {
@@ -1092,19 +1110,23 @@ impl FastEmbedMemoryEmbedder {
     /// Opens the model, downloading it into the cache on first use. Blocking:
     /// the daemon runs it on a background thread.
     fn load(config: FastEmbedEmbeddingConfig) -> io::Result<Self> {
-        let mut options = TextInitOptions::new(config.model.clone())
-            .with_environment(anima_model_adapters::onnx_environment()?)
-            .with_show_download_progress(config.show_download_progress);
-        if let Some(cache_dir) = &config.cache_dir {
-            options = options.with_cache_dir(cache_dir.clone());
-        }
-        let model = TextEmbedding::try_new(options).map_err(fastembed_error)?;
+        let model = config.open()?;
+        let file = config.downloaded_file();
         Ok(Self {
             project_session: uuid::Uuid::new_v4().to_string(),
-            model_name: config.model_name,
+            model_name: config.model_name.clone(),
             dimension: config.dimension,
             prompt_style: config.prompt_style,
-            model: Arc::new(Mutex::new(model)),
+            model: IdleModel::new(model, MODEL_IDLE, move || {
+                // Opening a missing file would download it again during a search.
+                if file.as_ref().is_some_and(|file| !file.exists()) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "the search model file is gone; restart Anima to download it",
+                    ));
+                }
+                config.open()
+            }),
         })
     }
 
@@ -1133,15 +1155,16 @@ impl FastEmbedMemoryEmbedder {
         }
         let embeddings = self
             .model
-            .lock()
+            .with(|model| {
+                model.embed(
+                    inputs
+                        .iter()
+                        .map(|(_, input)| input.as_str())
+                        .collect::<Vec<_>>(),
+                    Some(INFERENCE_BATCH_SIZE),
+                )
+            })
             .ok()?
-            .embed(
-                inputs
-                    .iter()
-                    .map(|(_, input)| input.as_str())
-                    .collect::<Vec<_>>(),
-                Some(REBUILD_BATCH_SIZE),
-            )
             .ok()?;
         if embeddings.len() != inputs.len() {
             return None;
@@ -1164,12 +1187,13 @@ impl FastEmbedMemoryEmbedder {
             return Err(MemoryVectorError::EmbeddingUnavailable);
         }
         let input = self.prefixed_text(text, role);
-        let mut model = self
+        let embedding = self
             .model
-            .lock()
-            .map_err(|_| MemoryVectorError::EmbeddingUnavailable)?;
-        let embedding = model
-            .embed([input], None)
+            .with(|model| model.embed([input], None))
+            .map_err(|error| {
+                warn!(%error, "could not reopen the memory search model");
+                MemoryVectorError::EmbeddingUnavailable
+            })?
             .map_err(|_| MemoryVectorError::EmbeddingUnavailable)?
             .into_iter()
             .next()
@@ -1197,6 +1221,63 @@ enum FastEmbedTextRole {
 }
 
 impl FastEmbedEmbeddingConfig {
+    /// Opens the default model from its shrunk copy, which needs far less
+    /// memory and finds the same notes. Every other model, and a default one
+    /// that cannot be shrunk, opens as it was downloaded.
+    fn open(&self) -> io::Result<TextEmbedding> {
+        if self.model != EmbeddingModel::MultilingualE5Small {
+            return self.open_downloaded();
+        }
+        if self.downloaded_file().is_none() {
+            // Why: the first open is what downloads it.
+            let model = self.open_downloaded()?;
+            if self.downloaded_file().is_none() {
+                return Ok(model);
+            }
+        }
+        if let Some(file) = self.downloaded_file() {
+            // Why: the conversion drops the environment, and opening fails without it.
+            let options = InitOptionsUserDefined::from(self.options()?)
+                .with_environment(anima_model_adapters::onnx_environment()?);
+            match compact::open(&file, options) {
+                Ok(model) => return Ok(model),
+                Err(error) => warn!(%error, "using the full-size memory search model"),
+            }
+        }
+        self.open_downloaded()
+    }
+
+    fn open_downloaded(&self) -> io::Result<TextEmbedding> {
+        TextEmbedding::try_new(self.options()?).map_err(fastembed_error)
+    }
+
+    fn options(&self) -> io::Result<TextInitOptions> {
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZero::get)
+            .min(INFERENCE_THREADS);
+        let mut options = TextInitOptions::new(self.model.clone())
+            .with_environment(anima_model_adapters::onnx_environment()?)
+            .with_execution_providers(vec![anima_model_adapters::onnx_cpu()])
+            .with_intra_threads(threads)
+            // Idle threads otherwise keep every core busy after each query.
+            .with_session_config("session.intra_op.allow_spinning", "0")
+            .with_show_download_progress(self.show_download_progress);
+        if let Some(cache_dir) = &self.cache_dir {
+            options = options.with_cache_dir(cache_dir.clone());
+        }
+        Ok(options)
+    }
+
+    /// The model file in the download cache, found the way fastembed does.
+    fn downloaded_file(&self) -> Option<PathBuf> {
+        let info = TextEmbedding::get_model_info(&self.model).ok()?;
+        let cache = std::env::var_os("HF_HOME")
+            .map(PathBuf::from)
+            .or_else(|| self.cache_dir.clone())
+            .unwrap_or_else(|| fastembed::get_cache_dir().into());
+        cached_model_file(&cache, &info.model_code, &info.model_file)
+    }
+
     /// The cache dir comes from [`model_cache_dir`]; `default_cache_dir` is
     /// `models/` beside the memory store, when there is one.
     fn from_env(dimension: Option<usize>, default_cache_dir: Option<PathBuf>) -> io::Result<Self> {
@@ -1237,6 +1318,13 @@ impl FastEmbedEmbeddingConfig {
             )?,
         })
     }
+}
+
+fn cached_model_file(cache: &Path, model: &str, file: &str) -> Option<PathBuf> {
+    let model = cache.join(format!("models--{}", model.replace('/', "--")));
+    let revision = std::fs::read_to_string(model.join("refs").join("main")).ok()?;
+    let path = model.join("snapshots").join(revision.trim()).join(file);
+    path.exists().then_some(path)
 }
 
 #[derive(Clone, Debug)]
@@ -1852,7 +1940,7 @@ fn fastembed_error(error: impl std::fmt::Display) -> io::Error {
 #[cfg(test)]
 pub(crate) mod test_support {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::mpsc;
+    use std::sync::{mpsc, Mutex};
 
     use super::*;
 
@@ -2651,6 +2739,21 @@ mod tests {
         assert_eq!(config.cache_dir, Some(cache_dir));
         assert!(!config.show_download_progress);
         drop(guards);
+    }
+
+    #[test]
+    fn the_downloaded_model_file_is_found_only_while_it_exists() {
+        let cache = tempfile::tempdir().unwrap();
+        let find = || cached_model_file(cache.path(), "owner/model", "onnx/model.onnx");
+        assert_eq!(find(), None);
+        let model = cache.path().join("models--owner--model");
+        let file = model.join("snapshots/abc/onnx/model.onnx");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(model.join("refs")).unwrap();
+        std::fs::write(model.join("refs/main"), "abc").unwrap();
+        assert_eq!(find(), None);
+        std::fs::write(&file, "weights").unwrap();
+        assert!(find().is_some_and(|found| found.exists()));
     }
 
     #[test]

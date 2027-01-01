@@ -33,7 +33,6 @@
     brand,
     empty,
     shell,
-    turn,
     user,
     reply,
     chat,
@@ -165,22 +164,21 @@
     'calendar-action': () =>
       chat(
         user('Add a reminder to review the proofs on Friday.') +
-          reply(
-            'Here’s the proposed time.',
-            box(
-              row(
-                'calendar',
-                'Review the proofs',
-                'Friday, 18 December · 3:00–3:30 pm',
-              ) +
-                row('clock', 'Kuala Lumpur', 'UTC+8 · Studio calendar') +
-                actions(
-                  quiet('Change time', 'reminder', 'pencil'),
-                  primary('Approve event', '!approved', 'check'),
-                ),
+          reply('You’re free at three.'),
+        {
+          status: status('Waiting for your OK', 'warn'),
+          ask: phPatterns.asking(
+            'Add this to your calendar?',
+            'Studio calendar, Kuala Lumpur time',
+            row(
+              'calendar',
+              'Review the proofs',
+              'Friday 18 December, 3:00 to 3:30 pm',
             ),
+            primary('Add event', '!approved'),
+            quiet('Change time', 'reminder'),
           ),
-        { status: status('Review', 'warn') },
+        },
       ),
     steer: () =>
       chat(
@@ -201,19 +199,19 @@
     nudge: () =>
       chat(
         user('Let’s come back to this later.') +
-          turn(
-            'anima',
-            box(
-              label('Later today') +
-                p(
-                  'Lumen needs the paper choice by 3:00 pm. Would you like to finish the draft?',
-                ) +
-                actions(
-                  quiet('Dismiss', '!dismiss-card'),
-                  primary('Review draft', 'mail-review', 'mail'),
-                ),
-            ),
+          phPatterns.away(
+            p(
+              'Lumen needs the paper choice by 3:00 pm. Would you like to finish the draft?',
+            ) +
+              phPatterns.result(
+                'mail',
+                'Reply to Lumen',
+                'Draft, not sent',
+                'mail-review',
+                'Review',
+              ),
             '2:30 pm',
+            'Before three o’clock',
           ),
       ),
     'session-actions': () =>
@@ -323,28 +321,25 @@
     'viewer-entry': () =>
       `<div class="ph-appbar">${brand()}${tag('Viewer access', 'eye')}</div><div class="ph-page">${title('Open conversation', 'Use the viewer details that were shared separately from the link.') + inviteInput('Sample viewer ID', 'Maya') + inviteInput('Sample viewer secret', 'preview-only', true) + localConnection() + actions(quiet('Back', 'share', 'left'), primary('Preview transcript', 'shared', 'right'))}</div>`,
     'plan-edit': () =>
-      chat(
-        user('Compare both quotes.') +
-          reply(
-            'Here’s the revised plan.',
-            box(
-              steps([
-                ['Compare the price for 200 copies', 'Include delivery.'],
-                ['Prepare the reply', 'Ask for the paper sample.'],
-              ]) +
-                textarea(
-                  'What should change?',
-                  'Add a separate line for delivery fees.',
-                  2,
-                ) +
-                actions(
-                  quiet('Back', 'plan', 'left'),
-                  primary('Send changes', '!plan-update', 'check'),
-                ),
+      chat(user('Compare both quotes.') + reply('Here’s the revised plan.'), {
+        state: 'plan',
+        status: status('Waiting for your OK', 'warn'),
+        ask: phPatterns.asking(
+          'Start this plan?',
+          '',
+          steps([
+            ['Compare the price for 200 copies', 'Include delivery.'],
+            ['Prepare the reply', 'Ask for the paper sample.'],
+          ]) +
+            textarea(
+              'What should change?',
+              'Add a separate line for delivery fees.',
+              2,
             ),
-          ),
-        { state: 'plan' },
-      ),
+          primary('Send changes', '!plan-update'),
+          quiet('Back', 'plan'),
+        ),
+      }),
     'access-rule': () =>
       drawer(
         'Longer access',

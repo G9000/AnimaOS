@@ -1,6 +1,8 @@
 use std::future::Future;
+use std::panic::AssertUnwindSafe;
 use std::sync::OnceLock;
 
+use futures::FutureExt;
 use uuid::Uuid;
 
 use super::{observer::tool_result_text, AgentRuntime, PreparedToolStep, RunFrame};
@@ -12,6 +14,8 @@ use crate::{
     ToolCall,
 };
 
+const TOOL_PANICKED: &str = "The tool stopped unexpectedly. It may have taken effect; check the resulting state before retrying.";
+
 pub(super) struct FinishedToolStep<'a> {
     pub(super) tool_call: &'a ToolCall,
     pub(super) idempotency_key: String,
@@ -19,6 +23,7 @@ pub(super) struct FinishedToolStep<'a> {
     pub(super) recovered: bool,
     pub(super) result: TaskResult<Content>,
     pub(super) duration_ms: u64,
+    save_error: Option<String>,
 }
 
 impl FinishedToolStep<'_> {
@@ -60,7 +65,7 @@ impl AgentRuntime {
                 let _ = budget_failure.set(error);
                 TaskResult::error(reason, 0)
             });
-        FinishedToolStep {
+        let mut finished = FinishedToolStep {
             tool_call: step.tool_call,
             step_index: step.step_index,
             idempotency_key: step.idempotency_key,
@@ -71,7 +76,11 @@ impl AgentRuntime {
             } else {
                 now_millis().saturating_sub(start)
             },
-        }
+            save_error: None,
+        };
+        // Saved here, not after the batch: a slower sibling must not hold back a finished result.
+        finished.save_error = self.save_tool_result(&finished).await.err();
+        finished
     }
 
     async fn dispatch_tool<F, Fut>(
@@ -116,7 +125,14 @@ impl AgentRuntime {
                 context.check_live()?;
             }
             started = true;
-            Ok(execute_tool(self.state.clone(), message.clone(), step.tool_call.clone()).await)
+            let call = async {
+                execute_tool(self.state.clone(), message.clone(), step.tool_call.clone()).await
+            };
+            // The panic message may hold private data, so it stays out of the transcript.
+            Ok(AssertUnwindSafe(call)
+                .catch_unwind()
+                .await
+                .unwrap_or_else(|_| TaskResult::error(TOOL_PANICKED, 0)))
         });
         let result = match &self.execution_context {
             Some(context) => {
@@ -142,25 +158,32 @@ impl AgentRuntime {
         result
     }
 
-    pub(super) async fn persist_tool_results(&mut self, results: &[FinishedToolStep<'_>]) {
-        let Some(db) = self.db.clone() else { return };
-        for step in results.iter().filter(|step| !step.recovered) {
-            let terminal = Step {
-                id: Uuid::new_v4().to_string(),
-                agent_id: self.persistence_agent_id().to_owned(),
-                step_index: step.step_index,
-                idempotency_key: step.idempotency_key.clone(),
-                step_type: "tool".to_string(),
-                status: match step.result.status {
-                    TaskStatus::Success => StepStatus::Done,
-                    TaskStatus::Error => StepStatus::Failed,
-                },
-                input: Some(tool_step_input_json(
-                    &self.recorded_tool_call(step.tool_call),
-                )),
-                output: Some(tool_step_output_json(&step.result)),
-            };
-            if let Err(error) = db.write_step(&terminal).await {
+    async fn save_tool_result(&self, step: &FinishedToolStep<'_>) -> Result<(), String> {
+        let Some(db) = self.db.as_ref().filter(|_| !step.recovered) else {
+            return Ok(());
+        };
+        db.write_step(&Step {
+            id: Uuid::new_v4().to_string(),
+            agent_id: self.persistence_agent_id().to_owned(),
+            step_index: step.step_index,
+            idempotency_key: step.idempotency_key.clone(),
+            step_type: "tool".to_string(),
+            status: match step.result.status {
+                TaskStatus::Success => StepStatus::Done,
+                TaskStatus::Error => StepStatus::Failed,
+            },
+            input: Some(tool_step_input_json(
+                &self.recorded_tool_call(step.tool_call),
+            )),
+            output: Some(tool_step_output_json(&step.result)),
+        })
+        .await
+        .map_err(|error| error.to_string())
+    }
+
+    pub(super) fn record_save_failures(&mut self, results: &[FinishedToolStep<'_>]) {
+        for step in results {
+            if let Some(error) = &step.save_error {
                 self.record_event(
                     EventType::AgentMessage,
                     DataValue::String(format!(

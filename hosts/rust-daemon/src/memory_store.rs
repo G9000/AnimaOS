@@ -257,6 +257,48 @@ async fn save_memory_snapshot(
     }
 }
 
+/// Keeps a copy of the whole store beside it before a boot cleanup removes
+/// records. The first copy is never overwritten: it is the fullest one.
+/// Returns where the copy is.
+pub(crate) async fn back_up_memory_snapshot(
+    config: &MemoryStoreConfig,
+    manager: &MemoryManager,
+    label: &str,
+) -> io::Result<String> {
+    if let Some(owner) = config.owner() {
+        owner.verify_owned().await?;
+    }
+    let snapshot = manager.snapshot();
+    match config.store() {
+        MemoryStoreConfig::Owned { .. } => unreachable!(),
+        MemoryStoreConfig::Json(path) | MemoryStoreConfig::Sqlite(path) => {
+            let mut name = path.as_os_str().to_owned();
+            name.push(format!(".pre-{label}.json"));
+            let backup = PathBuf::from(name);
+            if !backup.exists() {
+                save_json_snapshot(&backup, &snapshot)?;
+            }
+            Ok(backup.display().to_string())
+        }
+        MemoryStoreConfig::Postgres(pool) => {
+            let key = format!("{MEMORY_SNAPSHOT_KEY}.pre-{label}");
+            let payload =
+                serde_json::to_value(StoredMemoryStore::from(&snapshot)).map_err(serde_error)?;
+            sqlx::query(
+                "INSERT INTO host_snapshots (key, version, payload, updated_at)
+                 VALUES ($1, $2, $3, now()) ON CONFLICT (key) DO NOTHING",
+            )
+            .bind(&key)
+            .bind(STORE_VERSION as i32)
+            .bind(payload)
+            .execute(pool)
+            .await
+            .map_err(postgres_error)?;
+            Ok(format!("postgres:host_snapshots/{key}"))
+        }
+    }
+}
+
 fn save_json_snapshot(path: &Path, snapshot: &MemoryManagerSnapshot) -> io::Result<()> {
     save_json_snapshot_with_writer(path, snapshot, |file, payload| {
         use std::io::Write;

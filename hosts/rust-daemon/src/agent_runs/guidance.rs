@@ -10,6 +10,14 @@ pub(super) const TALK_TURN: &str = "animaTalkTurn";
 
 pub(super) const TALK: &str = "The owner is speaking with you. Begin your final reply with one or two short, natural sentences that make sense aloud. Give the answer and any important caveat in the first 50 words. Put links, code, tables and supporting detail in chat below that opening. Use the owner's language and keep the requested output format.";
 
+const REMEMBER_AS_YOU_GO: &str = "Get to know the owner as you talk, without being asked. When they tell you something that should still shape your help in later chats, save it with core_memory in the same turn: who they are, the people and things in their life, their work and plans, lasting preferences and limits, corrections, and how they want you to work. This often comes up in passing, inside another request or in small talk. Do what they asked as well. Judge by meaning, in whatever language they write. If an entry you can see already says it, leave it. If it changes or completes one, replace that entry. Write one short fact in the owner's language and turn relative dates into calendar dates. Leave out one-off requests, passing moods, guesses, jokes, anything they only quote or forward, task progress, credentials and anything they want kept private. Save quietly and mention it only if they asked you to remember.";
+
+/// Only for a turn the owner wrote, and only when saves need no approval:
+/// elsewhere the conversation review suggests what to keep instead.
+pub(super) fn remember_as_you_go(runtime: &mut AgentRuntime) {
+    runtime.add_tool_guidance(&["core_memory"], REMEMBER_AS_YOU_GO.into());
+}
+
 pub(super) fn computer_use(runtime: &mut AgentRuntime) {
     runtime.add_tool_guidance(
         &["write_file"],

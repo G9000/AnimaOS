@@ -27,7 +27,6 @@ function ShareAccess({ agentId, sessionId, title, clearGeneration, onClose }: { 
   const credential = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!created) return;
-    // On short screens the one-time secret appears below the fold.
     credential.current?.focus({ preventScroll: true });
     credential.current?.scrollIntoView?.({ block: 'start' });
   }, [created]);

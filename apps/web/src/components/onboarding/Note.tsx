@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { PhosphorIcon, type PhosphorIconName } from '../PhosphorIcon';
 
-/** One line of help under a choice. Errors are announced. */
 export function Note({
   icon = 'info',
   tone,

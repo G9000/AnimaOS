@@ -22,7 +22,6 @@ export interface FactListProps {
   facts: readonly MemoryFact[];
   onReplace: (fact: MemoryFact, value: string) => Promise<boolean>;
   onForget: (fact: MemoryFact) => Promise<boolean>;
-  /** After an action the daemon took, so focus can move to the heading. */
   onDone: () => void;
 }
 

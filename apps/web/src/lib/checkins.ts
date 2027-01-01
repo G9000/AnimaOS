@@ -1,7 +1,6 @@
 import { daemon, type LegacyScheduleInput } from './daemon-api';
 
-// Browser records are legacy input only. New proactive prompts are persisted
-// and executed by anima-daemon, including while this tab is closed.
+// Why: old browser records are only imported; the daemon now runs these.
 
 const storageKey = (agentId: string) => `animaos.checkins.${agentId}`;
 

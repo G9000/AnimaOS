@@ -318,8 +318,6 @@ async fn unstarted_plan_keeps_the_reply_without_learning_or_triggering_other_wor
         );
         state.memory_handle()
     };
-    let memories = memory.read().await.snapshot().memories;
-    assert_eq!(memories.len(), 1);
-    assert_eq!(memories[0].content, "Ordinary response.");
+    assert!(memory.read().await.snapshot().memories.is_empty());
     assert_eq!(external.turns.lock().unwrap().len(), 1);
 }

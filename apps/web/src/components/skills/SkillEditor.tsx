@@ -17,9 +17,8 @@ export interface SkillEditorValue {
   files?: SkillSupportingFile[];
 }
 
-/** Writes or edits a skill's content (spec §15.4). The preview shows the
- *  body as plain text: drafts may hold model-written text, so nothing
- *  here is ever rendered as Markdown or HTML. */
+// Why: the model may have written this, so
+// it is never rendered as Markdown or HTML.
 export function SkillEditor({
   initial,
   slugLocked = false,
@@ -30,17 +29,10 @@ export function SkillEditor({
   onCancel,
 }: {
   initial?: Partial<SkillEditorValue>;
-  /** An existing skill keeps its folder. */
   slugLocked?: boolean;
-  /** A draft's approval may change only its body (spec §8.4); `initial`
-   *  still carries the draft's slug, name, and description, which the
-   *  check before saving reads. */
   bodyOnly?: boolean;
   saveLabel: string;
-  /** Anything else the caller would refuse in this content, or null. */
   checkProblem?: (value: SkillEditorValue) => string | null;
-  /** True when the daemon took it; the editor then stays for the caller
-   *  to close. */
   onSave: (value: SkillEditorValue) => Promise<boolean>;
   onCancel: () => void;
 }) {

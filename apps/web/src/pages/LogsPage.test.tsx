@@ -107,7 +107,6 @@ describe('LogsPage', () => {
       screen.getByRole('searchbox', { name: 'Search logs' }),
       'disk',
     );
-    // Typing alone does not search.
     expect(lastOptions()?.query).toBe('');
     await user.keyboard('{Enter}');
     expect(lastOptions()?.query).toBe('disk');
@@ -167,7 +166,6 @@ describe('LogsPage', () => {
     expect(await screen.findByText(LOGS_COPY_FAILED)).toBeVisible();
     expect(screen.queryByText(LOGS_COPIED)).not.toBeInTheDocument();
 
-    // The message stays until the filter changes.
     await user.click(screen.getByRole('radio', { name: /^Errors/ }));
     expect(screen.queryByText(LOGS_COPY_FAILED)).not.toBeInTheDocument();
   });
@@ -231,7 +229,6 @@ describe('LogsPage', () => {
       view({ connected: false, loaded: true }),
     );
     rerender(<LogsPage online />);
-    // A quiet stream that has not dropped shows no note.
     expect(screen.queryByText(LOGS_RECONNECTING)).not.toBeInTheDocument();
     expect(screen.queryByText(LOGS_CONNECTING)).not.toBeInTheDocument();
 

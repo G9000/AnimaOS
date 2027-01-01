@@ -10,25 +10,12 @@ import type { SessionMessage } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import { useRenderScope } from './useRenderScope';
 
-/** Messages per page (the daemon default). */
 export const SESSION_MESSAGE_PAGE = 50;
-/** The open session re-reads its newest page this often without the stream. */
 export const SESSION_MESSAGES_POLL_MS = 3_000;
-/** With the stream open, message events refresh the page; this is a backstop. */
 export const SESSION_MESSAGES_LIVE_POLL_MS = 30_000;
 
-/**
- * The newest page always replaces the tail from its first message onward.
- * When that message is not found in `current` at all (a gap — the hot tail
- * rolled past messages this client never saw, from a long disconnect or a
- * burst of more than a page between polls), there is no reliable splice
- * point, so the newest page replaces the whole list outright instead of
- * guessing which older messages are still contiguous with it. Splicing by
- * comparing `createdAtMs` (the earlier approach) could re-admit a skipped
- * range out of order once `loadOlder` later fetched it, and could drop a
- * message that shared its exact millisecond with the page's first message
- * (controller ruling on ruling 2, M2 pre-flight audit fix round 1).
- */
+// Why: after a gap there is no safe place to
+// join, so the newest page replaces the list.
 export function mergeNewest(
   current: readonly SessionMessage[],
   page: readonly SessionMessage[],
@@ -39,14 +26,7 @@ export function mergeNewest(
   return [...current.slice(0, start), ...page];
 }
 
-/**
- * True when `page`'s first message is not already among `current` (and
- * `current` is non-empty) — the hot tail rolled past messages this client
- * never saw. Ruling 2 (M2 pre-flight audit): a poll that opens such a gap
- * must reset `nextBefore` from the fresh page — `mergeNewest` also replaces
- * `current` outright in this case (see above) — or scrolling back could
- * never reach the gap because `hasOlder` stayed frozen at `false`.
- */
+// Why: a gap needs a fresh cursor or scrolling back could never reach it.
 function opensGap(
   current: readonly SessionMessage[],
   page: readonly SessionMessage[],
@@ -68,7 +48,6 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** One session's messages: the newest page, older pages on demand, and a poll. */
 export function useSessionMessages(
   agentId: string | null,
   sessionId: string | null,
@@ -96,29 +75,18 @@ export function useSessionMessages(
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadingAnchor, setLoadingAnchor] = useState(false);
   const [missing, setMissing] = useState(false);
-  // A newest-page error clears with the next good poll; an older-page error
-  // stays until older messages load or the session changes, so a failed
-  // Load older is not hidden by the poll that follows it.
+  // Why: a good poll must not hide that loading older messages failed.
   const [newestError, setNewestError] = useState<string | null>(null);
   const [olderError, setOlderError] = useState<string | null>(null);
-  /** The number (in `readsStarted` order) of the newest-page read on
-   *  screen for this session; 0 before its first. */
   const [appliedRead, setAppliedRead] = useState(0);
-  // Invalidates every in-flight request (both `refresh` and `loadOlder`)
-  // when the hook resets for a different agent/session.
   const generation = useRef(0);
-  // Invalidates only stale `refresh` calls, so an overlapping `refresh` (a
-  // poll racing a `refreshKey`-triggered reload) can't apply a response that
-  // is older than one already applied — without touching `loadOlder`, which
-  // must keep running even while a `refresh` is in flight (Important 2,
-  // fix round 1: `refresh` had no reentrancy guard of its own before this).
+  // Why: overlapping refreshes must not apply an
+  // older answer or cancel older-page loading.
   const refreshGeneration = useRef(0);
   const loadedOlder = useRef(false);
   const loadingOlderRef = useRef(false);
   const missingRef = useRef(false);
-  // Mirrors `messages`, updated in lockstep so a poll can synchronously
-  // check the messages actually loaded so far (see `opensGap`) without
-  // waiting on React to commit the corresponding state update.
+  // Why: polls need the loaded messages before React commits them.
   const messagesRef = useRef<SessionMessage[]>([]);
   const scope = useRenderScope(
     agentId,
@@ -148,16 +116,11 @@ export function useSessionMessages(
     messagesRef.current = [];
   }, [agentId, sessionId, anchorMessageId, jumpRequestKey, resetKey]);
 
-  /** Newest-page reads begun so far, by any caller (a poll, a refresh key,
-   *  an event): a read numbered above this began after now. */
   const readsStarted = useCallback(
     () => (anchorMessageId ? 0 : refreshGeneration.current),
     [anchorMessageId],
   );
 
-  /** Reads the newest page; true once that page is what the view shows,
-   *  false when the read failed or a newer read or another session
-   *  superseded it. */
   const refresh = useCallback(async (): Promise<boolean> => {
     if (!agentId || !sessionId) return false;
     const sessionEpoch = generation.current;
@@ -189,9 +152,8 @@ export function useSessionMessages(
         : mergeNewest(previous, page.messages);
       messagesRef.current = merged;
       setMessages(merged);
-      // Once older history has been loaded, a normal poll must not move
-      // `nextBefore` (that would discard the client's paging progress). A
-      // gapped poll is the exception (ruling 2): it must reopen `hasOlder`.
+      // Why: a normal poll must not lose the
+      // paging position, but a gap must reset it.
       if (
         anchorMessageId ||
         !loadedOlder.current ||
@@ -202,7 +164,7 @@ export function useSessionMessages(
       missingRef.current = false;
       setMissing(false);
       setNewestError(null);
-      // An old window cannot confirm that a pending newest message is absent.
+      // Why: an older window cannot prove that the newest message is missing.
       setAppliedRead(anchorMessageId ? 0 : request);
       return true;
     } catch (caught) {
@@ -237,13 +199,8 @@ export function useSessionMessages(
     if (!agentId || !sessionId || !nextBefore || loadingOlderRef.current)
       return;
     const request = generation.current;
-    // The id of the message this fetch's `before` cursor was derived from —
-    // i.e. the list's current head. A gap-triggered `refresh` can replace
-    // the whole list while this fetch is outstanding (fix round 2); if the
-    // head has moved by the time it resolves, the fetched page no longer
-    // attaches to anything and must be dropped, not merged onto the wrong
-    // list. A non-gap `refresh` never moves the head (it only ever extends
-    // the tail), so this only ever blocks a genuinely stale fetch.
+    // Why: the list can be replaced during this
+    // read, and then the page no longer fits.
     const anchor = messagesRef.current[0]?.id;
     loadingOlderRef.current = true;
     setLoadingOlder(true);
@@ -302,7 +259,7 @@ export function useSessionMessages(
     hasOlder: nextBefore !== null,
     olderError,
     loadingOlder,
-    // Parent/child layout effects must not consume a new jump against old DOM.
+    // Why: layout effects must not use a new jump target against the old DOM.
     loadingAnchor:
       anchorMessageId !== null &&
       (loadingAnchor || settledAnchorKey !== anchorReadKey),

@@ -1,0 +1,144 @@
+---
+/**
+ * One turn of the agent loop, with every point where work is saved.
+ * Keep it in step with `run_with_context_and_tools_impl` in runtime.rs.
+ */
+const again = [
+  {
+    title: 'Get ready',
+    text: 'Read any new message from you, gather context and build the request.',
+    saved: 'where the turn is',
+  },
+  {
+    title: 'Ask the model',
+    text: 'Stream the reply. A stalled stream or a refused request is handled here.',
+    saved: 'the reply and what it wants to do',
+  },
+  {
+    title: 'Run the tools',
+    text: 'Requested tools run together. Each one settles by itself, even if another fails.',
+    saved: 'each result, as it finishes',
+  },
+];
+---
+
+<figure class="turn not-content">
+  <ol>
+    <li class="step">
+      <strong>A message arrives</strong>
+      <p>It joins the conversation before anything else happens.</p>
+      <em>your message</em>
+    </li>
+    <li class="loop">
+      <ol>
+        {
+          again.map((step) => (
+            <li class="step">
+              <strong>{step.title}</strong>
+              <p>{step.text}</p>
+              <em>{step.saved}</em>
+            </li>
+          ))
+        }
+      </ol>
+      <span class="repeat">Repeats while the model asks for tools</span>
+    </li>
+    <li class="step">
+      <strong>Check and reply</strong>
+      <p>
+        Reviewers can accept the answer, send it back twice at most, or stop it.
+      </p>
+      <em>the finished reply</em>
+    </li>
+  </ol>
+  <figcaption>
+    <i></i> Saved, when the host connects storage. The daemon does.
+  </figcaption>
+</figure>
+
+<style>
+  .turn {
+    margin: 2rem 0;
+    color: var(--foreground);
+  }
+  ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  li {
+    margin: 0;
+  }
+  .step {
+    display: grid;
+    grid-template-columns: 9.5rem 1fr 13rem;
+    gap: 0 1.5rem;
+    align-items: baseline;
+    padding: 1rem 1rem;
+  }
+  strong {
+    font-weight: 560;
+  }
+  p {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    color: var(--muted-foreground);
+  }
+  em {
+    position: relative;
+    padding-left: 1.1rem;
+    font-style: normal;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--tint-ink);
+  }
+  em::before,
+  figcaption i {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    background: var(--sl-color-accent);
+  }
+  em::before {
+    position: absolute;
+    left: 0;
+    top: 0.5em;
+  }
+  .loop {
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+  }
+  .loop .step + .step {
+    border-top: 1px solid var(--border);
+  }
+  .repeat {
+    display: block;
+    padding: 0.6rem 1rem;
+    border-top: 1px solid var(--edge);
+    font-size: 0.875rem;
+    color: var(--muted-foreground);
+  }
+  .repeat::before {
+    content: '↺';
+    margin-right: 0.5rem;
+    color: var(--foreground);
+  }
+  figcaption {
+    margin-top: 0.75rem;
+    padding-left: 1rem;
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+  }
+  figcaption i {
+    margin-right: 0.45rem;
+    vertical-align: 0.08em;
+  }
+  @media (max-width: 48rem) {
+    .step {
+      grid-template-columns: 1fr;
+      gap: 0.35rem;
+    }
+  }
+</style>

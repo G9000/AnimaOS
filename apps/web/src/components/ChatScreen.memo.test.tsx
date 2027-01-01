@@ -89,12 +89,10 @@ describe('MessageList memoization', () => {
 
     expect(markdownRenderProbe).toHaveBeenCalledTimes(1);
 
-    // The list renders again for its thinking indicator; the message not.
     fireEvent.click(screen.getByRole('button', { name: 'Start sending' }));
     expect(screen.getByText('Nova is thinking')).toBeVisible();
     expect(markdownRenderProbe).toHaveBeenCalledTimes(1);
 
-    // Only the new message renders.
     fireEvent.click(screen.getByRole('button', { name: 'Update messages' }));
     expect(markdownRenderProbe).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Updated response')).toBeVisible();

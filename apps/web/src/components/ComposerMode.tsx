@@ -10,15 +10,12 @@ import { ComposerMenu } from './ComposerMenu';
 import { MODEL_SUGGESTIONS } from '../lib/daemon-api';
 import { PhosphorIcon } from './PhosphorIcon';
 
-/** Plan or Do for what the owner sends next. */
 export interface ComposerModeState {
   plan: boolean;
-  /** Plan needs the plan tool, which comes with editing files. */
   canPlan: boolean;
   onChange(plan: boolean): void;
 }
 
-/** The model the companion thinks with, and a way to change it. */
 export interface ComposerModelState {
   provider: string;
   current: string;
@@ -32,11 +29,8 @@ export interface ComposerModelState {
   moreLabel?: string;
   error?: string | null;
   onPick(model: string, provider?: string): void;
-  /** Every other model lives in Settings. */
   onMore?(): void;
-  /** How hard the chosen model thinks, when it offers a choice. */
   efforts?: readonly string[];
-  /** null: the model's own default. */
   effort?: string | null;
   onEffort?(effort: string | null): void;
 }
@@ -147,11 +141,6 @@ const EFFORT_LABELS: Record<string, string> = {
   max: 'Max',
 };
 
-/**
- * The chip in the composer's controls row: "Do · model" or "Plan · model".
- * It opens a small menu to choose how the companion works (Do it, or Plan
- * first and wait for a go) and which model it uses.
- */
 export function ComposerMode({
   mode,
   model,

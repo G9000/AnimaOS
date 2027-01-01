@@ -13,37 +13,25 @@ import {
 } from '../lib/logs';
 
 export interface LogsOptions {
-  /** False while the daemon is offline: nothing is read or opened. */
   enabled: boolean;
   level: LogLevel | null;
   query: string;
-  /** While true, new lines are held and `lines` does not change. */
   paused: boolean;
-  /** Milliseconds to wait before reopening the stream after `attempt`
-   *  failures in a row; tests inject 0. */
   reconnectDelay?: (attempt: number) => number;
 }
 
 export interface LogsView {
-  /** Oldest first, at most `MAX_LOGS_SHOWN`. */
   lines: LogLine[];
-  /** Lines that arrived while paused and are not shown yet. */
   held: number;
-  /** True while the stream is open. */
   connected: boolean;
-  /** True after a stream dropped or was refused, until it delivers again. */
   retrying: boolean;
-  /** The tail has been read (or failed to read). */
   loaded: boolean;
   error: string | null;
-  /** The HTTP status of the failure, when the daemon refused. */
   errorStatus: number | null;
-  /** Reads the tail again and reopens the stream. */
   refresh: () => void;
 }
 
 const NO_LINES: LogLine[] = [];
-/** A resync larger than this many pages stops catching up. */
 const MAX_CATCH_UP_PAGES = 10;
 
 const defaultDelay = (attempt: number) =>
@@ -62,9 +50,6 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** The Logs page's data (spec §11.2, §15.4): the recent tail, then the live
- *  stream, kept to `MAX_LOGS_SHOWN` lines. The stream closes on unmount, on
- *  a filter change, and when `enabled` turns false. */
 export function useLogs({
   enabled,
   level,
@@ -99,7 +84,6 @@ export function useLogs({
   }
   if (wasPaused !== paused) setWasPaused(paused);
 
-  // The refs are the source of truth, so a burst of lines merges once each.
   const shown = useRef<LogLine[]>(NO_LINES);
   const heldLines = useRef<LogLine[]>(NO_LINES);
   const pausedRef = useLatest(paused);
@@ -128,7 +112,6 @@ export function useLogs({
     [show, pausedRef],
   );
 
-  // Resuming shows what was held.
   useEffect(() => {
     if (paused || heldLines.current.length === 0) return;
     const pending = heldLines.current;
@@ -177,8 +160,6 @@ export function useLogs({
             if (!received) {
               received = true;
               attempt = 0;
-              // Only a stream that has delivered is connected, and only
-              // then is an earlier failure stale.
               setConnected(true);
               setRetrying(false);
               setFailure(null);
@@ -188,7 +169,6 @@ export function useLogs({
               accept([event.line]);
               continue;
             }
-            // The stream fell behind: read what it skipped, page by page.
             for (let pages = 0; pages < MAX_CATCH_UP_PAGES; pages += 1) {
               const page = await daemon.logs({
                 ...filter,
@@ -198,8 +178,8 @@ export function useLogs({
               if (!live()) return;
               accept(page.lines);
               const full = page.lines.length >= LOGS_FETCH_LIMIT;
-              // A full page may have more behind it: stop at its newest line
-              // so the next page starts there, not past the lines between.
+              // Why: a full page may have more behind it,
+              // so the next read starts at its last line.
               after = full
                 ? Math.max(after, newestSeq(page.lines))
                 : Math.max(after, page.newestSeq, newestSeq(page.lines));
@@ -209,8 +189,6 @@ export function useLogs({
         } catch (error) {
           if (!live()) return;
           const failed = logsErrorMessage(error);
-          // A dropped connection shows only the Reconnecting note; the
-          // daemon refusing (too many streams, too old) is shown.
           setFailure(failed.status === null && after !== null ? null : failed);
           setLoaded(true);
           if (failed.status === 404) {

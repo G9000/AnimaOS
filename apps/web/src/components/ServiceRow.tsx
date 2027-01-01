@@ -21,10 +21,6 @@ const joined = (names: readonly string[]) =>
     ? names.join('')
     : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
-/**
- * One service inside its account's row (Gmail under Google): where it stands,
- * and its settings when opened.
- */
 export function ServiceRow({
   id,
   group,
@@ -41,7 +37,6 @@ export function ServiceRow({
   summary: string;
   status: string;
   icon: ReactNode;
-  /** The only service of its account, whose row already names it. */
   alone?: boolean;
   children: ReactNode;
 }) {
@@ -75,17 +70,11 @@ export function ServiceRow({
   );
 }
 
-/** Where a connection's row is drawn. */
 export interface ServicePlaces {
   connected: HTMLElement | null;
   available: HTMLElement | null;
 }
 
-/**
- * One connection on the page: under Connected once it is, or once it needs
- * the owner, and under Available until then. It moves between the two whole, so a
- * sign-in under way, an open row and anything typed all survive the move.
- */
 export function ConnectionRow({
   id,
   order,
@@ -96,13 +85,11 @@ export function ConnectionRow({
   places,
   children,
 }: {
-  /** The group its services report, or its own when it has none. */
   id: string;
   order: number;
   title: string;
   summary: string;
   icon: ReactNode;
-  /** Only for a connection that has no services of its own. */
   status?: string;
   places: ServicePlaces;
   children: ReactNode;
@@ -113,8 +100,8 @@ export function ConnectionRow({
   );
   const states = status === undefined ? services : [{ title, status }];
   const listed = states.some((entry) => isListed(entry.status));
-  // Until every service has answered, a row that is not known to be
-  // connected waits out of sight, so nothing appears under Available and jumps.
+  // Why: rows wait until every service has answered,
+  // so nothing appears under Available and jumps.
   const known =
     listed ||
     (states.length > 0 && states.every((entry) => isSettled(entry.status)));

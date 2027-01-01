@@ -18,8 +18,12 @@
 | Other `packages/*` | Libraries, runtime ports and shared tooling. Keep `sdk`, `cli`, `tui` and `ui` thin. Execution stays in Rust. |
 | `hosts/rust-daemon` | Runnable API, persistence and connector lifecycle, including Telegram polling, pairing, delivery and recovery. |
 | `hosts/anima` | Installable supervisor, tray and updater. Only runnable backends belong under `hosts/*`. |
-| `apps/*` | Web console, playground, end-to-end tests and Astro sites. |
+| `apps/*` | Web console, end-to-end tests and Astro sites. |
 | `tools/workspace-dev` | Host selection, ports and process orchestration. `rust` is the only supported host. Keep host details out of clients. |
+
+### Design
+
+`design/phosphor` is the source of truth for how Anima looks. Read `gold.js` there before any UI work: it lists the rules, what the owner approved and what was tried and dropped. Change the design there first, following "Keep it current" in its `README.md`. Only the owner's own yes makes a screen approved.
 
 ### Web console UI
 
@@ -37,7 +41,15 @@ Trace a representative request through the runtime before tuning instructions. K
 Run from the repo root. Prefer Bun scripts. Check each workspace's `package.json` for supported scripts before using `bun run --filter <workspace-name> <script>`.
 
 - `bun dev` starts the Rust daemon and web console, then opens an approved owner page. Use `bun dev --console` to reopen it or `--no-open` for a manual link. The console uses `127.0.0.1:8080`. The daemon restores Telegram connectors without a separate gateway or token environment variable.
-- Other root scripts include `bun run daemon`, `bun run rust:build`, `bun run dev:docs`, `bun run dev:game`, `bun run dev:playground` and `bun run dev:all`.
+- Other root scripts include `bun run daemon`, `bun run rust:build`, `bun run dev:docs`, `bun run dev:game` and `bun run dev:all`.
+
+## Code standards
+
+A pre-commit hook and CI reject changes that break these. Do not bypass them with `--no-verify`. Before calling a code change done, follow `.agents/skills/verify-code/SKILL.md`.
+
+- Add no React effects.
+- Add no comments unless the reason cannot live in the code. Then write `Why: ...` in at most two lines.
+- Older code has limits in `tools/code-standards/baseline.json`. They only go down. Save lower ones with `bun run standards:update`.
 
 ## Verification
 

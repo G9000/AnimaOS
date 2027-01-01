@@ -295,6 +295,7 @@ fn compaction_request_with_sources(
         format!("\n\nRequested focus (data):\n  {}", indent(focus))
     });
     ModelGenerateRequest {
+        stable_system_len: None,
         system,
         messages: vec![Message {
             id: "compaction-input".into(),

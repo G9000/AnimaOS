@@ -39,7 +39,6 @@ const SOURCES: readonly {
   },
 ];
 
-/** Where the model runs, and which one. */
 export function ModelFields({
   choice,
   replied,
@@ -47,9 +46,7 @@ export function ModelFields({
   onProvidersChanged,
 }: {
   choice: ModelChoice;
-  /** This exact choice answered a test. */
   replied: boolean;
-  /** The last test failed on the key, so the owner may add another. */
   keyRejected: boolean;
   onProvidersChanged(): Promise<void>;
 }) {
@@ -219,7 +216,6 @@ function LocalModels({
                 });
             }}
           >
-            {/* The choice stays when its server stops or drops the model. */}
             {chosen && listed < 0 && (
               <option value={-1}>
                 {choice.providerLabel} · {chosen.model} · Unavailable
@@ -337,7 +333,6 @@ function KeyModels({
             onAdded={async () => {
               choice.keyAdded();
               await onProvidersChanged();
-              // The form is gone once the key is in; go on to the model.
               setTimeout(() => modelSelect.current?.focus());
             }}
           />

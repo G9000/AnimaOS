@@ -96,7 +96,6 @@ describe('useSaveToMemory', () => {
       .spyOn(daemon, 'saveMemory')
       .mockResolvedValue(memoryFixture('mem-1'));
     const { result } = renderHook(() => useSaveToMemory(target));
-    // Two UTF-16 units each: the cut counts characters, not units.
     const emoji = String.fromCodePoint(0x1f600);
     const long = emoji.repeat(MAX_MEMORY_EDIT_CHARS + 5);
 
@@ -167,7 +166,6 @@ describe('useSaveToMemory', () => {
 
     expect(result.current.savedState('m1')).toEqual({ shortened: false });
     expect(result.current.savedState('other')).toBeNull();
-    // Stable while the target is, so bubbles do not render again.
     expect(result.current.save).toBe(save);
     expect(result.current.savedState).toBe(savedState);
   });

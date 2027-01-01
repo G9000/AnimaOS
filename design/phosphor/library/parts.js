@@ -112,11 +112,16 @@ const phPatterns = (() => {
     `<div class="ph-empty">${icon(glyph, 32)}${intro(text, hint)}${action}</div>`;
   const loader = (count = 3) =>
     `<div class="ph-skeleton" role="status" aria-label="Loading">${Array.from({ length: count }, (_, i) => `<i style="width:${[85, 59, 73, 44][i % 4]}%"></i>`).join('')}</div>`;
-  function header(context = 'Field guide', state = '') {
-    return `<div class="ph-appbar"><button type="button" class="ph-home" data-go="agent-menu" aria-label="Switch agent">${brand()}${icon('down')}</button>${context ? `<button class="ph-context" type="button" data-go="project">${icon('folder', 24)}<span>${context}</span></button>` : ''}${state ? `<span class="ph-runstate">${state}</span>` : ''}<div class="ph-app-actions">${ib('Needs you', 'inbox', 'inbox') + ib('History', 'recent', 'history') + ib('Search', 'search', 'search') + ib('Settings', 'profile', 'settings')}</div></div>`;
+  const orb = (px = 28) =>
+    `<img class="ph-orb" alt="" src="brand/${px < 28 ? 'orb-small' : 'orb'}.svg" width="${px}" height="${px}">`;
+  const moving = () =>
+    `<span class="ph-working" aria-hidden="true">${[1, 2, 3].map((n) => `<img alt="" src="brand/working-${n}.svg">`).join('')}</span>`;
+  // One menu for everything, and Search. The small line says what Anima is doing.
+  function header(context = '', state = '', back = '') {
+    return `<div class="ph-appbar"><button type="button" class="ph-home" data-go="agent-menu" aria-label="Anima menu">${orb()}<span>${brand()}<small>${state || context || 'Ready'}</small></span>${icon('down')}</button><div class="ph-app-actions">${quiet('Search', 'search', 'search')}${back ? ib('Back to chat', back, 'close') : ''}</div></div>`;
   }
   const shell = (body, context = '', state = '') =>
-    header(context, state) + body;
+    header(context, state, 'conversation') + body;
   const page = (name, subtitle, body, context = '') =>
     shell(
       `<div class="ph-page">${title(name, subtitle)}${body}</div>`,
@@ -124,30 +129,55 @@ const phPatterns = (() => {
     );
   const chips = (names, target = 'file-preview') =>
     `<div class="ph-chips">${names.map((n) => b(n, target, 'doc', 'file-pill')).join('')}</div>`;
-  function turn(who, body, time = '9:42 am') {
-    return `<article class="ph-turn"><div class="ph-byline"><strong>${who}</strong><time>${time}</time>${who === 'anima' ? `<div>${ib('Copy response', '!copy', 'copy') + ib('Read aloud', 'speaking', 'speaker') + ib('More actions', 'message-actions', 'more')}</div>` : ''}</div>${body}</article>`;
-  }
-  const user = (text, extra = '') => turn('You', p(text) + extra, '9:41 am');
+  const tools = () =>
+    `<div class="ph-turn-tools">${ib('Copy response', '!copy', 'copy') + ib('Read aloud', 'speaking', 'speaker') + ib('More actions', 'message-actions', 'more')}</div>`;
+  const user = (text, extra = '', time = '9:41 am') =>
+    `<article class="ph-turn ph-asked"><time>${time}</time><h3>${text}</h3>${extra}</article>`;
   const reply = (text, extra = '') =>
-    turn('anima', (text ? p(text) : '') + extra);
-  function composer(value = '', state = '') {
-    const running = state === 'working',
-      offline = state === 'offline';
-    return `<div class="ph-write"><div class="ph-compose">${ib('Add files', 'add-menu', 'plus')}<textarea aria-label="Message Anima" placeholder="Message Anima" rows="1" maxlength="2400">${escape(value)}</textarea>${ib('Start dictation', 'voice', 'mic')}${running ? ib('Stop work', 'recovery', 'stop', 'primary') : ib('Send preview', value && !offline ? '!send' : '', 'send', 'primary send')}</div><div class="ph-compose-tools">${quiet(state === 'plan' ? 'Plan' : 'Ask', 'mode', 'down') + quiet('Local model', 'mode', 'computer-small')}<span></span>${quiet('Project sources', 'chat-scope', 'book')}</div></div>`;
+    `<article class="ph-turn">${text ? p(text) : ''}${extra}${tools()}</article>`;
+  // Names appear only when more than two people share a chat.
+  const said = (who, body, time = '9:42 am') =>
+    `<article class="ph-turn ph-said"><div class="ph-byline"><strong>${who}</strong><time>${time}</time></div>${body}</article>`;
+  // Something Anima did without being asked. The only turn that carries the orb.
+  const away = (body, time = '8:12 am', heading = 'While you were away') =>
+    `<article class="ph-turn ph-away"><time>${time}</time><h3 class="ph-away-head">${orb(18)}${heading}</h3>${body}</article>`;
+  const day = (name) => `<h3 class="ph-day">${name}</h3>`;
+  const earlier = (name, count, body) =>
+    `<details><summary class="ph-day">${name}<span>${count}</span></summary>${body}</details>`;
+  const fold = (ask, answer, extra = '') =>
+    `<details class="ph-fold"><summary><strong>${ask}</strong><span>${answer}</span></summary>${reply(answer, extra)}</details>`;
+  const result = (glyph, name, detail, target, verb = 'Open') =>
+    `<${target ? 'button type="button" ' + attr(target) : 'div'} class="ph-item ph-result">${icon(glyph)}<span class="ph-label"><strong>${name}</strong><small>${detail}</small></span>${target ? `<span class="ph-open">${verb}</span>` : ''}</${target ? 'button' : 'div'}>`;
+  // Whatever waits for you opens inside the message box, in full.
+  const asking = (heading, detail, body, ...buttons) =>
+    `<section class="ph-asking" aria-label="Needs your answer"><div><h3>${heading}</h3>${detail ? p(detail) : ''}</div>${body}${actions(...buttons)}</section>`;
+  const letter = (...lines) =>
+    `<div class="ph-letter">${lines.map((line) => p(line)).join('')}</div>`;
+  function composer(value = '', state = '', ask = '') {
+    const working = state === 'working';
+    const words = {
+      listening: ['Listening', ib('Expand Live', 'live-call', 'expand')],
+      speaking: ['Reading aloud', ''],
+    }[state];
+    const line = words
+      ? `<span class="ph-heard" role="status"><small>${words[0]}</small>${value}</span>${words[1]}${quiet(state === 'speaking' ? 'Stop' : 'Done', state === 'speaking' ? 'conversation' : 'voice-approval')}`
+      : `${ib('Add', 'add-menu', 'plus')}<textarea aria-label="Message Anima" placeholder="${ask ? 'Or say what to change' : 'Message Anima…'}" rows="1" maxlength="2400">${escape(value)}</textarea>${state === 'plan' ? quiet('Plan', 'mode', 'list') : ''}${working ? quiet('Stop', 'recovery') : ''}${working || ask ? '' : `<button type="button" class="ph-action icon-only talk" aria-label="Talk" title="Talk" data-go="voice" ${value ? 'hidden' : ''}>${orb()}</button>`}<button type="button" class="ph-action icon-only send" aria-label="Send" title="Send" ${value && state !== 'offline' ? 'data-act="send"' : 'disabled'} ${value ? '' : 'hidden'}>${icon('send')}</button>`;
+    return `<div class="ph-write"><div class="ph-box ${ask ? 'asking' : ''}">${working || words ? moving() : ''}${ask}<div class="ph-compose">${line}</div></div></div>`;
   }
   function chat(content, opts = {}) {
     const {
       draft = '',
       state = '',
       status = '',
-      context = 'Field guide',
-      tools = true,
+      context = '',
+      box = true,
+      ask = '',
       extra = '',
       tail = '',
     } = opts;
     return (
       header(context, status) +
-      `<div class="ph-thread"><div class="ph-transcript">${content}</div>${extra}${tools ? composer(draft, state) : ''}${tail}</div>`
+      `<div class="ph-thread"><div class="ph-transcript">${content}</div>${extra}${content ? tail : ''}${box ? composer(draft, state, ask) : ''}${content ? '' : tail}</div>`
     );
   }
   const seed =
@@ -161,24 +191,18 @@ const phPatterns = (() => {
   function overlay(
     name,
     body,
-    {
-      type = 'dialog',
-      back = 'conversation',
-      base = '',
-      context = 'Field guide',
-    } = {},
+    { type = 'dialog', back = 'conversation', base = '', context = '' } = {},
   ) {
     return `<div class="ph-underlay" inert aria-hidden="true">${base || chat(seed, { context })}</div><div class="ph-scrim ${type}"><div class="ph-window" role="group" aria-label="${escape(name)}"><div class="ph-window-head"><h3>${name}</h3>${ib('Close', back, 'close')}</div>${body}</div></div>`;
   }
   const toast = (text, detail, control, base = '') =>
     `<div class="ph-toast-wrap">${base || chat(seed)}<aside class="ph-toast">${icon('bell')}<div class="ph-label"><strong>${text}</strong><small>${detail}</small>${control}</div>${ib('Dismiss', '!dismiss', 'close')}</aside></div>`;
+  // The same eight pages as the app, named by what they are for.
   const destinations = [
     [
       'Personal',
       [
-        ['profile', 'Profile', 'user'],
-        ['appearance', 'Appearance', 'palette'],
-        ['notifications', 'Notifications', 'bell'],
+        ['profile', 'You and Anima', 'user'],
         ['memory', 'Memory', 'memory'],
       ],
     ],
@@ -189,23 +213,46 @@ const phPatterns = (() => {
         ['connections', 'Connections', 'plug'],
         ['automations', 'Automations', 'calendar'],
         ['work', 'Work', 'list'],
-        ['files', 'Files', 'folder'],
       ],
     ],
     [
       'Advanced',
       [
-        ['models', 'Model', 'chip'],
-        ['skills', 'Skills', 'idea'],
-        ['tools', 'Tools', 'tool'],
-        ['runtime', 'Runtime', 'drive'],
-        ['usage', 'Usage', 'chart'],
-        ['diagnostics', 'Diagnostics', 'pulse'],
-        ['logs', 'Logs', 'logs'],
+        ['models', 'Model and skills', 'chip'],
+        ['runtime', 'System', 'pulse'],
       ],
     ],
   ];
+  // Page: tab target, tab label, name used by the screen.
+  const parts = {
+    profile: [
+      ['profile', 'Profile', 'Profile'],
+      ['voice-settings', 'Voice', 'Voice'],
+      ['appearance', 'Look', 'Appearance'],
+      ['notifications', 'Notifications', 'Notifications'],
+    ],
+    models: [
+      ['models', 'Model', 'Model'],
+      ['skills', 'Skills', 'Skills'],
+    ],
+    runtime: [
+      ['usage', 'Cost', 'Usage'],
+      ['runtime', 'Where it runs', 'Runtime'],
+      ['logs', 'Activity log', 'Logs'],
+    ],
+  };
+  const inside = {
+    appearance: 'profile',
+    notifications: 'profile',
+    files: 'work',
+    skills: 'models',
+    tools: 'connections',
+    usage: 'runtime',
+    diagnostics: 'runtime',
+    logs: 'runtime',
+  };
   function settings(id, name, body, subtitle = '', agent = 'anima') {
+    const pageId = inside[id] || id;
     const all = [
       'appearance',
       'notifications',
@@ -215,16 +262,30 @@ const phPatterns = (() => {
       'diagnostics',
       'logs',
     ].includes(id);
-    const scope = all ? 'All agents' : agent;
-    const dest = destinations.flatMap((d) => d[1]).find((d) => d[0] === id);
+    const dest = destinations.flatMap((d) => d[1]).find((d) => d[0] === pageId);
+    const tab = parts[pageId]?.find((t) => t[2] === name);
+    const top = tab || name === dest[1];
+    const up = parts[pageId]?.find((t) => t[0] === id) || dest;
     const side = destinations
       .map(
         ([group, items]) =>
-          `<div class="ph-setgroup">${label(group)}${items.map(([key, label, glyph]) => `<button type="button" data-go="${key}" ${key === id ? 'aria-current="page"' : ''}>${icon(glyph)}${label}</button>`).join('')}</div>`,
+          `<div class="ph-setgroup">${label(group)}${items.map(([key, label, glyph]) => `<button type="button" data-go="${key}" ${key === pageId ? 'aria-current="page"' : ''}>${icon(glyph)}${label}</button>`).join('')}</div>`,
       )
       .join('');
-    const mobile = `<select class="ph-control ph-destination" aria-label="Settings section" data-destination>${destinations.map(([group, items]) => `<optgroup label="${group}">${items.map(([key, text]) => `<option value="${key}" ${id === key ? 'selected' : ''}>${text}</option>`).join('')}</optgroup>`).join('')}</select>`;
-    return `<div class="ph-appbar">${brand()}<span class="ph-caption">Settings</span><div class="ph-app-actions">${quiet(agent, 'helper-switch', 'down') + ib('Search settings', 'settings-search', 'search') + ib('Close settings', 'conversation', 'close')}</div></div><div class="ph-settings"><nav aria-label="Settings preview">${side}</nav><div class="ph-setmain">${mobile}<div class="ph-scope">${id !== '' && name !== dest?.[1] ? link(dest?.[1], id, 'left') : ''}${scope}</div>${title(name, subtitle)}${body}</div></div>`;
+    const mobile = `<select class="ph-control ph-destination" aria-label="Settings page" data-destination>${destinations.map(([group, items]) => `<optgroup label="${group}">${items.map(([key, text]) => `<option value="${key}" ${pageId === key ? 'selected' : ''}>${text}</option>`).join('')}</optgroup>`).join('')}</select>`;
+    const scope = top
+      ? all || agent === 'anima'
+        ? ''
+        : `<div class="ph-scope">${agent}</div>`
+      : `<div class="ph-scope">${link(up[1], up[0], 'left')}</div>`;
+    return `<div class="ph-appbar"><strong class="ph-settings-name">Settings</strong><div class="ph-app-actions">${quiet('Search', 'settings-search', 'search') + ib('Close settings', 'conversation', 'close')}</div></div><div class="ph-settings"><nav aria-label="Settings pages">${side}</nav><div class="ph-setmain">${mobile}${scope}${title(tab ? dest[1] : name, tab ? '' : subtitle)}${
+      tab
+        ? tabs(
+            tab[0],
+            parts[pageId].map(([to, text]) => [text, to]),
+          ) + (subtitle ? note(subtitle) : '')
+        : ''
+    }${body}</div></div>`;
   }
   function setup(name, sub, body, scene = 'workspace', step = '') {
     const artwork =
@@ -302,9 +363,17 @@ const phPatterns = (() => {
     shell,
     page,
     chips,
-    turn,
+    orb,
     user,
     reply,
+    said,
+    away,
+    day,
+    earlier,
+    fold,
+    result,
+    asking,
+    letter,
     composer,
     chat,
     seed,

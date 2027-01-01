@@ -55,7 +55,6 @@ function Page({
     />
   );
 }
-/** The Tasks card without the editor, which reads its list by itself. */
 const tasks = () => within(row('Tasks'));
 const rowTitles = () =>
   [
@@ -65,7 +64,6 @@ const rowTitles = () =>
 beforeEach(() => {
   sessionStorage.clear();
   onOpenChat.mockReset();
-  // Only the tasks are under test; the rest of the page stays loading.
   vi.spyOn(daemon, 'listWorkspaceFiles').mockReturnValue(new Promise(() => {}));
   vi.spyOn(daemon, 'agentJobs').mockReturnValue(new Promise(() => {}));
   vi.spyOn(daemon, 'goals').mockReturnValue(new Promise(() => {}));
@@ -192,7 +190,6 @@ it.each(['success', 'error'] as const)(
       .spyOn(daemon, 'agentTasks')
       .mockReturnValueOnce(old.promise)
       .mockReturnValueOnce(fresh.promise)
-      // The editor's own read, once the list is there.
       .mockResolvedValue(empty);
     const view = render(<Page />);
     view.rerender(<Page online={false} />);
@@ -236,7 +233,6 @@ it('reads the list again when an agent starts or stops, not on every poll', asyn
     return read.mock.calls.length;
   };
   const before = await settled();
-  // The same agents, polled again.
   view.rerender(<Page team={[{ ...agents[0] }]} />);
   expect(await settled()).toBe(before);
   view.rerender(<Page team={[{ ...agents[0], status: 'Running' }]} />);
