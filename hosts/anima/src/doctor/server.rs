@@ -451,6 +451,7 @@ mod tests {
             "/api/agents/a1/sessions/c1/runs" => {
                 json!({"runs": [{"status": "running", "startedAtMs": 7}]})
             }
+            "/api/approvals" => json!({"approvals": []}),
             "/api/usage/limit" => json!({"limitMicros": 20_000_000}),
             "/api/usage/summary" => json!({"totals": {"costMicros": 5_000_000, "totalTokens": 3}}),
             "/api/logs" => json!({"lines": [{"seq": 4, "message": "hi"}, 5], "newestSeq": 4}),
