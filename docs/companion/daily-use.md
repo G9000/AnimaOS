@@ -177,7 +177,9 @@ For a lasting change, ask in a direct owner chat, for example "Be more
 sarcastic from now on." It takes effect on the next turn. Say "undo that"
 to restore the previous text, even after a restart. Undo stops working if
 you edit the personality elsewhere. Requests for one reply or one chat stay
-in that conversation. Use Settings to edit a shared SOUL.md or M.O.T.H.E.R
+in that conversation. If your companion already used other tools, such as web or mail,
+in the same reply, it asks you to repeat the request, so outside text cannot
+change it. Use Settings to edit a shared SOUL.md or M.O.T.H.E.R
 to change a personality supplied by a companion binding.
 
 An accepted workspace or agent-profile SOUL replaces the complete configured
