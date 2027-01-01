@@ -267,6 +267,14 @@ pub(crate) struct SessionRecord {
     /// Invalidates inputs that began waiting before the last conversation reset.
     #[serde(default)]
     pub(crate) clear_generation: u64,
+    // Why: older goals and skill feedback hashed this number. Without it, a
+    // chat that once left a project would lose them.
+    #[serde(
+        default,
+        rename = "projectBindingRevision",
+        skip_serializing_if = "is_zero"
+    )]
+    pub(crate) saved_binding_revision: u64,
     /// Owner selection, independent of transcript content and compaction.
     #[serde(default)]
     pub(crate) model_preferences: crate::chat_models::ModelPreferences,
@@ -353,6 +361,7 @@ impl SessionRecord {
             main_chat: false,
             pending_clear_run_id: None,
             clear_generation: 0,
+            saved_binding_revision: 0,
             model_preferences: crate::chat_models::ModelPreferences::default(),
             chat_reviews: Vec::new(),
             skill_reviews: Vec::new(),
@@ -1013,6 +1022,10 @@ impl SessionCreateLimiter {
         window.push_back(now_ms);
         true
     }
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 #[cfg(test)]

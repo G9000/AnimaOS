@@ -52,22 +52,11 @@ impl RunRecord {
             })
     }
 }
-/// Saved reports hashed an empty project binding here. Keep those bytes so
-/// reports from before projects were removed still match.
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct EmptyProjectBinding {
-    session_binding_revision: u64,
-    project: Option<()>,
-}
 fn source_hash(record: &RunRecord) -> String {
     hash(&(
         "outcome-checks-v1",
         &record.source_ref,
-        EmptyProjectBinding {
-            session_binding_revision: 0,
-            project: None,
-        },
+        &record.saved_binding,
         None::<()>,
     ))
 }

@@ -1390,7 +1390,14 @@ mod tests {
             .unwrap();
         let saved = std::fs::read_to_string(&path).unwrap();
         assert!(saved.contains("chat:old"));
-        assert!(!saved.to_lowercase().contains("project"));
+        for gone in ["project_old", "Marketing", "projectCreationReceipts"] {
+            assert!(!saved.contains(gone), "{gone}");
+        }
+        let reloaded = super::load_control_plane_snapshot(&config)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(reloaded.sessions[0].saved_binding_revision, 4);
     }
 
     #[tokio::test]

@@ -123,8 +123,7 @@ pub(crate) fn binding(state: &DaemonState, session: &SessionRecord) -> Result<St
             .workspace
             .as_ref()
             .map(|workspace| &workspace.root_path),
-        // Saved goals hashed an empty project binding here. Keep those bytes.
-        0u64,
+        session.saved_binding_revision,
         None::<()>,
     )))
 }
@@ -397,4 +396,42 @@ pub(crate) fn apply(
     goal.updated_by_run_id = actor.to_owned();
     goal.updated_at_ms = now;
     Ok(goal.view())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn goals_saved_in_a_chat_that_left_a_project_stay_visible() {
+        let mut state = DaemonState::new();
+        let agent = state
+            .create_agent(crate::agent_runs::test_support::companion_config("Owner"))
+            .unwrap()
+            .state
+            .id;
+        let mut session: SessionRecord = serde_json::from_value(json!({
+            "id": "chat:old", "agentId": agent, "kind": "chat", "origin": "web",
+            "title": "Old chat", "titleSource": "owner", "createdAtMs": 1,
+            "lastActivityAtMs": 1, "projectBindingRevision": 4,
+        }))
+        .unwrap();
+        let saved = crate::runs::turn::digest(&(
+            &agent, "chat:old", 1u64, 0u64, None::<()>, 4u64, None::<()>,
+        ));
+        apply(
+            &mut session.chat_goals,
+            &saved,
+            GoalRequest::Start {
+                objective: "Watch the quote".into(),
+                next_step: String::new(),
+                status: GoalStatus::Waiting,
+            },
+            "owner",
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            1,
+        )
+        .unwrap();
+        assert_eq!(visible(&state, &session).len(), 1);
+    }
 }

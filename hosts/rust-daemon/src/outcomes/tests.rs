@@ -283,3 +283,45 @@ fn outcome_failed_owner_reply_preserves_history_through_review_and_close_but_rej
     changed_task.input.text = "Changed task".into();
     assert!(RunLedger::validate(&[changed_task]).is_err());
 }
+
+#[test]
+fn reports_saved_before_projects_was_removed_keep_their_source_identity() {
+    let run = RunRecord::running(
+        crate::runs::RunStart {
+            agent_id: "agent".into(),
+            session_id: "chat:old".into(),
+            source: crate::runs::RunSource::Web,
+            source_ref: None,
+            idempotency_key: None,
+            text: "Write the report".into(),
+            model: "fixture".into(),
+            provider: None,
+            parent_run_id: None,
+        },
+        1,
+    );
+    let saved = |witness: serde_json::Value| -> RunRecord {
+        let mut value = serde_json::to_value(&run).unwrap();
+        value["projectWitness"] = witness;
+        let loaded: RunRecord = serde_json::from_value(value).unwrap();
+        serde_json::from_slice(&serde_json::to_vec(&loaded).unwrap()).unwrap()
+    };
+    assert_eq!(
+        source_hash(&run),
+        digest(br#"["outcome-checks-v1",null,null,null]"#)
+    );
+    for revision in [0, 3] {
+        let record =
+            saved(serde_json::json!({"sessionBindingRevision": revision, "project": null}));
+        let bytes = format!(
+            r#"["outcome-checks-v1",null,{{"sessionBindingRevision":{revision},"project":null}},null]"#
+        );
+        assert_eq!(source_hash(&record), digest(bytes.as_bytes()));
+    }
+    let record = saved(serde_json::json!({
+        "sessionBindingRevision": 3, "project": {"projectId": "project_old"}
+    }));
+    assert!(!serde_json::to_string(&record)
+        .unwrap()
+        .contains("project_old"));
+}
