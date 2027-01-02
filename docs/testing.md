@@ -261,19 +261,7 @@ TypeScript SDK tests:
 bun run --filter @animaos/sdk test
 ```
 
-## Browser playground validation
-
-Playground typecheck:
-
-```bash
-bun run --filter @animaos/playground typecheck
-```
-
-Playground build:
-
-```bash
-bun run --filter @animaos/playground build
-```
+## Web console validation
 
 Web UI typecheck:
 

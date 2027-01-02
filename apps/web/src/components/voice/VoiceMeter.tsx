@@ -6,14 +6,12 @@ export function useVoiceMeter() {
     levels,
     reset: () => setLevels([]),
     onLevel: (rms: number) => {
-      // Compress the dynamic range so quiet speech still registers.
       const level = Math.min(1, Math.sqrt(rms * 5));
       setLevels((history) => [...history.slice(-2), level]);
     },
   };
 }
 
-// Reuse the same paths for every microphone sample.
 const ribbon = (
   <svg viewBox="0 0 240 64" preserveAspectRatio="none" fill="none">
     {Array.from({ length: 19 }, (_, index) => {
@@ -38,7 +36,6 @@ const ribbon = (
 );
 
 export function VoiceMeter({ levels }: { levels: readonly number[] }) {
-  // The two preceding samples soften the fall between syllables.
   const level = Math.max(
     levels.at(-1) ?? 0,
     (levels.at(-2) ?? 0) * 0.65,

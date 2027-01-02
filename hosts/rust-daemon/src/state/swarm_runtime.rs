@@ -1637,6 +1637,7 @@ mod tests {
             }),
         };
         let request = ModelGenerateRequest {
+            stable_system_len: None,
             system: String::new(),
             messages: vec![],
             temperature: None,
@@ -1713,6 +1714,7 @@ mod tests {
             check_budget: Arc::new(|| Ok(())),
         };
         let request = ModelGenerateRequest {
+            stable_system_len: None,
             system: String::new(),
             messages: vec![],
             temperature: None,

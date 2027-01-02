@@ -239,7 +239,6 @@ describe('useUsage', () => {
     );
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
-    // A day passes and the selection changes before the next read lands.
     current = new Date(2026, 8, 24, 12);
     rerender({ ...online, days: 30, now: () => current });
     await act(async () => {

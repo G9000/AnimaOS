@@ -1,0 +1,56 @@
+---
+title: How a turn works
+description: What Anima does between your message and its reply
+last_edited: 2027-01-01
+---
+
+import TurnLoop from '../../../../components/TurnLoop.astro';
+
+A **turn** starts with your message and ends with a reply. In between, the agent may ask the model several times and use tools along the way. The loop is small on purpose, and it saves its place as it goes.
+
+<TurnLoop />
+
+## An example
+
+You ask: _“What's on my calendar tomorrow? Email Sam the free slots.”_
+
+1. The model asks for the calendar tool. The loop runs it and saves the result.
+2. The model reads the events and asks to send an email. That step needs your approval, so the turn waits.
+3. You approve. The email is recorded as started, then sent, then recorded as done.
+4. The model has what it needs and answers. The reply is checked, saved and shown.
+
+If the computer restarts in step 3, Anima knows an email was started and does not know whether it left. It will not send another one by itself. See [Crash safety](/architecture/rust-core/crash-safety/).
+
+## Rules the loop keeps
+
+- **Tools run together, results stay in order.** When the model asks for three things at once, they run at the same time. The model reads the results in the order it asked.
+- **One bad tool does not end the turn.** A tool that fails or crashes returns an error for that call. The others keep their results and the model decides what to do next.
+- **Every request gets an answer.** A tool that was refused, cancelled or never ran still returns a result that says so. Models reject a conversation with a missing one.
+- **It cannot go round forever.** There is a limit on tool rounds. At the limit, the model gets one last request without tools and is told to say what is done and what is not.
+- **It notices when it is stuck.** After the same call gives the same outcome three times, the model is told to change approach. After six identical failures, it must stop and explain.
+- **You can step in.** A new message can join the running turn before its next model request. Stop takes effect at the next safe point, and text you already saw is kept.
+
+## Two loops, one job
+
+The core has two loops. They differ in how much they save.
+
+|                         | `AgentRuntime`                                         | `DurableAgentEngine`                                       |
+| ----------------------- | ------------------------------------------------------ | ---------------------------------------------------------- |
+| Used for                | Everyday chats, helpers, jobs and automations          | Agents registered with the daemon's engine bridge          |
+| After a restart         | A new attempt starts from saved evidence, after review | The same run continues from its last checkpoint            |
+| Tools                   | Everything Anima offers                                | Only tools that declare how they recover                   |
+| Where the state lives   | The host saves it through callbacks                    | An `ExecutionStore`, such as SQLite, that the engine leads |
+| Read more               | [AgentRuntime](/architecture/rust-core/anima-core/agent-runtime/) | [Durable Engine](/architecture/rust-core/anima-core/durable-engine/) |
+
+Do not run both for the same task. Each keeps its own record of what happened.
+
+## In the code
+
+| Step            | Where                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| The loop        | `run_with_context_and_tools_impl` in `anima-core/src/runtime.rs`                         |
+| Running tools   | `anima-core/src/runtime/tool_dispatch.rs`                                                |
+| Saved position  | `TurnCheckpoint` in `anima-core/src/turn_recovery.rs`                                    |
+| Stuck detection | `anima-core/src/runtime/failure_guard.rs`                                                |
+| Model requests  | `anima-model-adapters/src/adapter.rs`, one stream function per provider family           |
+| Daemon side     | `hosts/rust-daemon/src/agent_runs.rs` builds the runtime, tools, approvals and save hooks |

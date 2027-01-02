@@ -35,7 +35,7 @@ Choose a mode during setup or in an agent's Permissions settings. The daemon sav
 | Read only         | Inspect files, search, read pages and answer questions. No file edits, program launches or delegation.                                                                                      |
 | Operate (default) | Edit files, write scripts and use programs or the browser. The agent asks before commands, browser actions and delegation unless an owner rule already covers the action.                   |
 | Full access       | Run programs as your OS user, interact with websites, and use available integrations and agents without routine prompts. Select this only for agents you trust with your files and network. |
-| Unrestricted      | Work without routine or sensitive-action prompts, including during automations. This can delete files, send data outside your device or incur charges. |
+| Unrestricted      | Work without routine or sensitive-action prompts, including during automations. This can delete files, send data outside your device or incur charges.                                      |
 | Custom            | Select tools and choose Allow, Ask or Deny for changes, execution, network use and delegation.                                                                                              |
 
 **Use Unrestricted at your own risk.** Choose it for one agent in Permissions, acknowledge the risk and save. You can also choose it while setting up a new agent. To turn it off, let active runs finish or stop them, then choose another mode and save. This choice stays on the current installation. Opening a project on another installation requires a new review. Existing agents keep their saved settings.
@@ -50,7 +50,7 @@ All three presets include `search_tools` and `describe_tool`. The model can disc
 
 Other profiles can enable discovery with `settings.toolDiscovery` or by granting both discovery tools. The first request includes permitted essentials, discovery and required host controls. Owner chats can preload explicitly named native tools when available.
 
-Searching for an exact advertised name loads that tool alone. Broader requests can match tool names, capabilities, descriptions and connection labels. Search and describe make the selected schemas available on the next model call in the same run. The run keeps at most eight loaded names and 64 KiB of loaded schemas. Discovery replies are limited to 4 KiB.
+Searching for an exact advertised name loads that tool alone. Broader requests can match tool names, capabilities, descriptions and connection labels. Search and describe make the selected schemas available on the next model call in the same run. Later messages in the same chat start with the tools that chat already found or used, as long as those messages are still in the chat. Clearing or compacting the chat forgets them, and permission is checked again on every request and call. The run keeps at most eight loaded names and 64 KiB of loaded schemas. Discovery replies are limited to 4 KiB.
 
 Actual calls still require current native or MCP permissions, approvals and receipt checks. Reconnecting, changing a schema or revoking a grant invalidates the old entry. Disabling discovery keeps direct visibility for eligible tools.
 

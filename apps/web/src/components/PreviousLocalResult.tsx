@@ -3,7 +3,6 @@ import { revealInvisible } from '../lib/skills';
 
 const key = 'animaos.first-task.result.v1';
 
-// This tab may still hold a result that was never added to chat history.
 function previousResult() {
   try {
     const raw = sessionStorage.getItem(key);

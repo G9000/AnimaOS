@@ -33,7 +33,6 @@ function indexActivity(entries: ChatGoalActivity[]) {
   return index;
 }
 
-// A single read for the entire visible Work list, never for nested chat cards.
 export function useGoalActivity(agentId: string, listVersion: number | null) {
   const revision = useGoalChanges(agentId);
   const scope = useRenderScope(agentId, listVersion !== null);

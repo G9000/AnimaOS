@@ -1,12 +1,15 @@
 {
   "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "import", "react", "vitest"],
+  "jsPlugins": ["./tools/code-standards/oxlint-plugin.mjs"],
   "categories": {
     "correctness": "error",
     "suspicious": "warn",
     "perf": "warn"
   },
   "rules": {
+    "anima/no-use-effect": "error",
+    "anima/no-comments": "error",
     "react/react-in-jsx-scope": "off",
     "vitest/require-mock-type-parameters": "off",
     "vitest/valid-expect": ["error", { "maxArgs": 2 }],
@@ -20,11 +23,5 @@
     "import/no-cycle": "error",
     "no-unused-vars": "warn"
   },
-  "ignorePatterns": [
-    "dist",
-    "node_modules",
-    "target",
-    "coverage",
-    "*.d.ts"
-  ]
+  "ignorePatterns": ["dist", "node_modules", "target", "coverage", "*.d.ts"]
 }

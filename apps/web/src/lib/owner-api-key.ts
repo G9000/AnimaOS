@@ -1,5 +1,4 @@
-// Owner authority lives only in this page's memory. It is never saved in URLs,
-// browser storage or cookies, and the dedicated viewer client does not use it.
+// Why: the owner key must never be saved in URLs, browser storage or cookies.
 let ownerKey = '';
 
 export function setOwnerApiKey(key: string): void {

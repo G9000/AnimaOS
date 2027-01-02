@@ -56,7 +56,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 `bun dev` runs the `workspace-dev` launcher directly. The launcher (`tools/workspace-dev`) starts the selected host plus the browser and docs surfaces. The only host key is `rust`, and it is the default, so `bun dev` and `bun dev --host rust` are the same.
 
 ```bash
-# Rust daemon + web console + playground + public docs + contributor docs
+# Rust daemon + web console + public docs + contributor docs
 bun dev --host rust
 
 # Only the Rust daemon (build, optional macOS re-sign, run)
@@ -64,7 +64,6 @@ bun run --filter rust-daemon dev      # same as: bun run daemon
 
 # One surface at a time
 bun run --filter @animaos/web dev
-bun run --filter @animaos/playground dev
 bun run --filter @animaos/docs dev
 bun run --filter @animaos/contributor-docs dev
 ```
@@ -81,11 +80,10 @@ The daemon `bun dev` starts is given `ANIMAOS_RS_CONTROL_PLANE_FILE=~/.animaos-s
 | ---------------- | ------ | --------------------------------------------------------------- |
 | Rust daemon      | `8080` | HTTP API and SSE (`bun dev`). The installed `anima` uses `8787` |
 | Web console      | `4200` | Vite; proxies the daemon (`UI_BACKEND_ORIGIN`)                  |
-| Playground       | `4201` | Vite                                                            |
 | Public docs      | `4321` | Astro default                                                   |
 | Contributor docs | `4322` | This site (`server.port` in `astro.config.mjs`)                 |
 
-The daemon treats `http://localhost:4200`, `http://127.0.0.1:4200`, `4201` as the browser origins allowed to act as the local owner; change them with `ANIMA_ALLOWED_UI_ORIGINS`.
+The daemon treats `http://localhost:4200` and `http://127.0.0.1:4200` as the browser origins allowed to act as the local owner; change them with `ANIMA_ALLOWED_UI_ORIGINS`.
 
 ## IDE Setup
 
@@ -169,4 +167,4 @@ The log tail is also served at `GET /api/logs` and in the console. See [Operatio
 
 ### TypeScript
 
-Use the VS Code JavaScript debugger on Vite (`apps/web`, `apps/playground`) or attach to Vitest (`bun run --filter <project> test`). The CLI runs from its build: `bun run build:cli-sdk`, then `bun run animaos <command>` (a script for `node packages/cli/dist/index.js`).
+Use the VS Code JavaScript debugger on Vite (`apps/web`) or attach to Vitest (`bun run --filter <project> test`). The CLI runs from its build: `bun run build:cli-sdk`, then `bun run animaos <command>` (a script for `node packages/cli/dist/index.js`).

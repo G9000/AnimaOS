@@ -27,14 +27,12 @@ export const SKILL_NAME_PROBLEM =
   'Give the skill a one-line name of at most 64 characters.';
 export const SKILL_DESCRIPTION_PROBLEM =
   'Say when to use it in one line of at most 300 characters.';
-/** A new skill must not overwrite one that exists. */
 export function skillExistsProblem(slug: string): string {
   return `A skill in /${slug} already exists; edit it instead.`;
 }
 export const SKILL_BODY_MISSING = 'Write the instructions.';
 export const SKILL_BODY_TOO_LARGE = 'The instructions must be at most 32 KiB.';
 
-/** Copy for the Skills page (Task 12). */
 export const EDIT_NEEDS_REVIEW =
   'This skill’s file changed since you approved it. Review it first, then edit.';
 export const FILE_PROBLEM_FIX =
@@ -42,8 +40,7 @@ export const FILE_PROBLEM_FIX =
 export const REVIEW_WARNING =
   'Anything with write access to the workspace, including your companion, can change this file. Read it in full before approving.';
 
-/** The daemon's reserved slugs (`RESERVED_SKILL_SLUGS`): `import` collides
- *  with `POST /api/skills/import`, the rest are Windows device names. */
+// Why: import clashes with a route, and the rest are Windows device names.
 export const RESERVED_SKILL_SLUGS: readonly string[] = [
   'import',
   'con',
@@ -76,8 +73,7 @@ export function isReservedSkillSlug(slug: string): boolean {
   return RESERVED_SKILL_SLUGS.includes(slug);
 }
 
-/** C0 and C1 control characters (Rust's `char::is_control`), which the
- *  daemon refuses in names and descriptions. */
+// Why: the daemon refuses these in names and descriptions.
 export function hasControlCharacter(value: string): boolean {
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
@@ -95,7 +91,6 @@ function oneLine(value: string, max: number): boolean {
   );
 }
 
-/** The daemon's slug for a name (`skills::slugify`); '' when none. */
 export function slugFromName(name: string): string {
   let slug = '';
   let afterHyphen = false;
@@ -115,7 +110,6 @@ export function slugFromName(name: string): string {
     : '';
 }
 
-/** The first thing the daemon would refuse in this content, or null. */
 export function skillInputProblem(input: {
   slug: string;
   name: string;
@@ -133,10 +127,7 @@ export function skillInputProblem(input: {
   return null;
 }
 
-/** Shows the characters a reader cannot see (format characters, such as
- *  zero-width, tag, and direction controls, and the line and paragraph
- *  separators) as `⟨U+XXXX⟩` markers, and counts them. The daemon refuses
- *  the worst of these; this is what the owner sees of the rest. */
+// Why: the daemon refuses only the worst of these, so the owner sees the rest.
 export function revealInvisible(text: string): {
   text: string;
   count: number;
@@ -159,11 +150,8 @@ export function invisibleNote(count: number): string | null {
     : `This text contains ${count} invisible character${count === 1 ? '' : 's'}`;
 }
 
-/** File drafts shown on the page at most; the rest stay in the folder. */
 export const MAX_FILE_DRAFTS_SHOWN = 20;
 
-/** Every other draft, then the first `MAX_FILE_DRAFTS_SHOWN` file drafts
- *  in the order given; `hidden` counts the file drafts left out. */
 export function splitFileDrafts(drafts: readonly SkillDraft[]): {
   shown: SkillDraft[];
   hidden: number;

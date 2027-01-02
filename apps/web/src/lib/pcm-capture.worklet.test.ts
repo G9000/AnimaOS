@@ -37,7 +37,6 @@ type Processor = FakeProcessorBase & {
 };
 
 function createProcessor(meter = false): Processor {
-  // Evaluate the actual deployable script under fake AudioWorklet globals.
   type ProcessorConstructor = new (options: { processorOptions: { meter: boolean } }) => Processor;
   const registration: { processorClass?: ProcessorConstructor } = {};
   const evaluate = new Function(

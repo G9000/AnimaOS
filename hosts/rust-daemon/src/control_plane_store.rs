@@ -363,6 +363,10 @@ pub(crate) struct ControlPlaneSnapshot {
     /// How the owner's console looks; `None` until first saved.
     #[serde(default)]
     pub(crate) owner_look: Option<Box<crate::owner_look::OwnerLook>>,
+    /// Whether agents may offer a second opinion and who gives it; `None`
+    /// until first saved.
+    #[serde(default)]
+    pub(crate) second_opinion: Option<Box<crate::second_opinion::SecondOpinionSettings>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -911,6 +915,7 @@ impl ControlPlaneSnapshot {
             owner_time_zone: None,
             side_model: None,
             owner_look: None,
+            second_opinion: None,
             learning_reviews: vec![],
             learning_policies: vec![],
             memory_maintenance: crate::memory_maintenance::MaintenanceRegistry::default(),

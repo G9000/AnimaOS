@@ -1,6 +1,5 @@
 import { useState } from 'react';
 
-/** A render-visible identity for state that belongs to a particular selection. */
 export function useRenderScope(...values: readonly unknown[]) {
   const [previous, setPrevious] = useState({ values, generation: 0 });
   if (

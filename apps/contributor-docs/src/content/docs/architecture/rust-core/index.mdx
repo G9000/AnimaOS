@@ -1,44 +1,70 @@
 ---
 title: Rust Core
-description: The reusable Rust crates behind the animaOS daemon
-last_edited: 2026-12-13
+description: The engine behind Anima, as a set of small Rust libraries
+last_edited: 2027-01-01
 ---
 
-## Choose an entry point
+import CoreLayers from '../../../../components/CoreLayers.astro';
+import Directory from '../../../../components/Directory.astro';
 
-- **Embed an agent.** Follow the [Rust Core Quick Start](https://github.com/G9000/AnimaOS/blob/main/apps/docs/src/content/docs/rust-core.mdx) to run a local example with [`anima-harness`](/architecture/rust-core/anima-harness/), then connect a provider.
-- **Build a host.** Use [`AgentRuntime`](/architecture/rust-core/anima-core/agent-runtime/) to supply model calls, tools, history and storage yourself. The [echo example](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-core/README.md#implementing-a-host) only needs `anima-core`, `async-trait` and an executor.
-- **Recover persistent work.** Follow the [durable harness walkthrough](/architecture/rust-core/anima-harness/#persist-a-run-across-restarts) for stored requests, approvals and memory across sessions.
-- **Run the whole system.** See [local daemon setup](/hosts/rust-daemon/local/) for the API and web console.
+The core runs agents. It knows how to talk to a model, use tools, remember things and save its place. It does not know about HTTP, windows or your files. Those belong to the program that uses it, called the **host**.
 
-The crates live in `packages/core-rust/crates` and share the root Cargo workspace. See [Building & Extending](/architecture/rust-core/building/) for prerequisites and focused checks.
+<CoreLayers />
 
-## Crates
+## Start with the idea
 
-| Crate                                                             | What it is                                                                                                                                                                                                             | I/O                         |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| [`anima-core`](/architecture/rust-core/anima-core/)               | `AgentRuntime` task loop, `ModelAdapter` / `Provider` / `Evaluator` / `DatabaseAdapter` traits, events, context-window selection, plus a portable durable engine with capability, policy and execution-store contracts | None                        |
-| [`anima-memory`](/architecture/rust-core/anima-memory/)           | `MemoryManager`: BM25 index, recall fusion, entities, relationships, temporal facts, owner edits, retention, eval harness, external-provider plug-in point                                                             | None                        |
-| [`anima-swarm`](/architecture/rust-core/anima-swarm/)             | `SwarmCoordinator`, `MessageBus`, supervisor / round-robin / dynamic strategies                                                                                                                                        | None                        |
-| [`anima-schedule`](/architecture/rust-core/anima-schedule/)       | Pure tick-driven `Scheduler` for interval and daily jobs                                                                                                                                                               | None (one JSON file loader) |
-| [`anima-model-adapters`](/architecture/rust-core/model-adapters/) | Provider catalog and HTTP adapters, ChatGPT subscription adapter, pricing table, speech and transcription                                                                                                              | HTTP                        |
-| [`anima-harness`](/architecture/rust-core/anima-harness/)         | Builder API that composes the agent loop with the provider catalog and your tools                                                                                                                                      | HTTP (through adapters)     |
-| [Supporting crates](/architecture/rust-core/supporting-crates/)   | `anima-service-adapters` (contracts), `anima-document-content` (DOCX/PDF/XLSX text), `anima-process` (process custody, PTY sessions), `anima-acp` (ACP client), `anima-worktree` (git worktrees)                       | Mixed                       |
+<Directory
+  items={[
+    {
+      icon: 'workflow',
+      title: 'How a turn works',
+      href: '/architecture/rust-core/agent-loop/',
+      text: 'The loop from your message to the reply, in one picture.',
+    },
+    {
+      icon: 'secure',
+      title: 'Crash safety',
+      href: '/architecture/rust-core/crash-safety/',
+      text: 'What is saved, what happens after a restart, and what is still missing.',
+    },
+    {
+      icon: 'memory',
+      title: 'Memory',
+      href: '/architecture/rust-core/anima-memory/',
+      text: 'How facts are stored, searched and recalled.',
+    },
+  ]}
+/>
+
+## Then pick a way in
+
+- **Run an agent in your own Rust app.** The [Rust Core Quick Start](https://github.com/G9000/AnimaOS/blob/main/apps/docs/src/content/docs/rust-core.mdx) uses [`anima-harness`](/architecture/rust-core/anima-harness/) and works without a provider key.
+- **Write your own host.** Use [`AgentRuntime`](/architecture/rust-core/anima-core/agent-runtime/) directly and supply the model, tools, history and storage. The [echo example](https://github.com/G9000/AnimaOS/blob/main/packages/core-rust/crates/anima-core/README.md#implementing-a-host) is the smallest one.
+- **Keep runs across restarts.** Follow the [durable harness walkthrough](/architecture/rust-core/anima-harness/#persist-a-run-across-restarts).
+- **Work on Anima itself.** Set up the [local daemon](/hosts/rust-daemon/local/).
+
+## The crates
+
+They live in `packages/core-rust/crates` and share the root Cargo workspace. See [Building & Extending](/architecture/rust-core/building/) for setup and checks.
+
+| Crate                                                             | What it does                                                             | Touches the outside      |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------ |
+| [`anima-core`](/architecture/rust-core/anima-core/)               | The agent loops, the interfaces around them, events, limits and policy   | No                       |
+| [`anima-memory`](/architecture/rust-core/anima-memory/)           | Stores memories and finds the right ones by keyword, meaning and time    | No                       |
+| [`anima-swarm`](/architecture/rust-core/anima-swarm/)             | Several agents working on one task, with a message bus                   | No                       |
+| [`anima-schedule`](/architecture/rust-core/anima-schedule/)       | Interval and daily jobs, driven by the host's clock                      | One JSON file loader     |
+| [`anima-model-adapters`](/architecture/rust-core/model-adapters/) | Model providers, retries, pricing, speech and transcription              | HTTP                     |
+| [`anima-harness`](/architecture/rust-core/anima-harness/)         | A builder that puts a model, tools and the loop together                 | HTTP, through adapters   |
+| [Supporting crates](/architecture/rust-core/supporting-crates/)   | SQLite stores, documents, child processes, coding agents, git worktrees  | Files, processes, SQLite |
 
 ## How the daemon uses the core
 
-The daemon constructs `AgentRuntime` directly for ordinary agent work. It supplies the model adapter, tool executor, persistence and a `RunObserver` for live frames. The standalone `Harness` builder is a convenience for other hosts.
+The daemon builds an `AgentRuntime` for ordinary work and supplies the model adapter, tool executor, storage and a `RunObserver` for live updates. Agents registered with its [engine bridge](https://github.com/G9000/AnimaOS/tree/main/hosts/rust-daemon/src/engine_bridge) use `DurableHarness` over the [`DurableAgentEngine`](/architecture/rust-core/anima-core/durable-engine/) instead. The bridge is off unless a host turns it on.
 
-The daemon also has an [engine bridge](https://github.com/G9000/AnimaOS/tree/main/hosts/rust-daemon/src/engine_bridge). When the bridge handles the requested agent, the agent run route uses `DurableHarness` over [`DurableAgentEngine`](/architecture/rust-core/anima-core/durable-engine/). The bridge owns the binding to the execution and memory stores.
+## Design rules
 
-## Design Rules
-
-1. **No I/O in `anima-core`.** It never opens sockets, files or database connections. Do not add an HTTP framework, DB driver or runtime-specific dependency.
-2. **Trait boundaries.** External concerns are traits: `ModelAdapter`, `DatabaseAdapter`, `Provider`, `Evaluator`, `MemoryVectorIndex`, `ExternalMemoryProvider`, `ExecutionStore`.
-3. **Host-owned persistence.** `AgentRuntime::snapshot()` / `from_snapshot()` and `MemoryManager::snapshot()` / `replace_snapshot()` return plain data; the host decides where it is stored and what is restored. No crate resumes a model call mid-turn.
-4. **Reusable code lives in `packages/`.** If another host could use it, it does not belong in `hosts/rust-daemon`.
-5. **Small, deterministic algorithms.** BM25, cosine similarity and recall fusion are implemented in `anima-memory` with no ML dependency; real embeddings are supplied by the host through `MemoryVectorIndex`.
-
-## Model calls
-
-[`anima-model-adapters`](/architecture/rust-core/model-adapters/) provides the reusable catalog and provider transports. `anima-harness` accepts a catalog provider or an injected adapter. The daemon adds key rotation and per-agent fallback models.
+1. **No I/O in `anima-core`.** It never opens a socket, file or database. Do not add an HTTP framework, database driver or async runtime to it.
+2. **Outside things are traits.** `ModelAdapter`, `DatabaseAdapter`, `Provider`, `Evaluator`, `MemoryVectorIndex`, `ExternalMemoryProvider` and `ExecutionStore`.
+3. **The host owns storage.** Snapshots are plain data. The host decides where they go and what to restore. Nothing resumes a model request halfway through.
+4. **Shared code lives in `packages/`.** If another host could use it, it does not belong in `hosts/rust-daemon`.
+5. **Small, predictable algorithms.** Keyword search, similarity and ranking are plain code in `anima-memory`. Real embeddings come from the host.

@@ -1,0 +1,65 @@
+---
+title: Crash safety
+description: What is saved during a turn, and what happens when something stops halfway
+last_edited: 2027-01-01
+---
+
+Power cuts, updates and lost connections happen in the middle of work. The core follows two rules:
+
+1. **Save before moving on.** If Anima cannot save its place, the turn stops instead of continuing without a record.
+2. **Never guess about the outside world.** If Anima cannot tell whether an email was sent, it says so. It does not send it again to be safe.
+
+## If it stops here, you get this
+
+This is the daemon's everyday path, with storage connected.
+
+| What was happening                   | What happens next                                                                                                                         |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Your message was waiting             | It starts by itself after the restart, once.                                                                                              |
+| The model was writing                | The turn is marked interrupted. You can continue it. The new attempt sees your request and the saved progress.                             |
+| A tool was running                   | Its record says _started_, which means the outcome is unknown. It is never run again automatically.                                        |
+| Two of three tools had finished      | Both results are saved. Only the third is unknown.                                                                                        |
+| A tool crashed on its own            | That call returns an error saying it may have taken effect. The turn goes on with the other results.                                       |
+| The model provider went silent       | The request ends after five minutes with no data. A long reply that is still arriving is left alone, up to one hour.                       |
+| The provider was busy                | One retry, after the wait the provider asked for. If that is over ten seconds, it is reported at once so another key or model can step in. |
+| An approval was waiting              | It expires. The tool did not run.                                                                                                         |
+
+## What is saved, and when
+
+| Moment                        | Saved record                             | Why                                                       |
+| ----------------------------- | ---------------------------------------- | --------------------------------------------------------- |
+| Before each model request     | `TurnCheckpoint`, phase `before_model`   | Shows how far the turn got                                |
+| After each model reply        | `TurnCheckpoint`, phase `model_responded` | Keeps the reply and the tools it asked for                |
+| Before a tool runs            | `Step` pending, and an action receipt    | A crash after this point is known to be uncertain         |
+| As each tool finishes         | `Step` done or failed, and its receipt   | A slow or broken neighbour cannot lose this result        |
+| After the whole batch         | `TurnCheckpoint`, phase `tools_settled`  | The next model request can rely on these results          |
+| At the end                    | The transcript and the run's final state | A finished turn is never run again                        |
+
+Checkpoints hold short excerpts and fingerprints of tool arguments. They are evidence for a new attempt and never grant permission to do anything. Current permissions are checked again each time.
+
+A `Step` needs a `DatabaseAdapter`. If a finished result cannot be written there, the turn keeps the result and logs the failure. Action receipts belong to the daemon and are written for every native tool in a run. If a receipt cannot be saved, the run stops. A tool that reaches a destination supporting idempotency keys should still pass one, because no local record can prove what a remote service did.
+
+## How this compares
+
+These are practices other agent frameworks document, checked on 1 January 2027.
+
+| Practice                                        | Where it is documented                                                                                                                            | Everyday loop                                                                 | Durable engine              |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | --------------------------- |
+| Keep finished steps when a neighbour fails      | [LangGraph](https://docs.langchain.com/oss/python/langgraph/checkpointers)                                                                        | Yes                                                                           | Yes, one call at a time     |
+| Never silently repeat an interrupted tool       | [Cloudflare Think](https://developers.cloudflare.com/agents/harnesses/think/recovery/)                                                            | Yes                                                                           | Yes, unless declared safe   |
+| Honour the provider's wait before a retry       | [Anthropic SDK](https://platform.claude.com/docs/en/api/sdks/python)                                                                              | Yes, for waits up to ten seconds                                              | Same model adapters         |
+| End a stream on silence, not on length          | [Anthropic SDK](https://platform.claude.com/docs/en/api/sdks/python)                                                                              | Yes                                                                           | Same model adapters         |
+| Carry on by itself after a restart              | [Cloudflare Think](https://developers.cloudflare.com/agents/harnesses/think/recovery/), [Pydantic AI](https://pydantic.dev/docs/ai/integrations/durable_execution/overview/) | **Only if the turn had not started.** Otherwise you review and continue it | Yes, from the last checkpoint |
+
+The last row is the main gap. The everyday loop starts a new attempt from saved evidence, so the model may repeat some reading and thinking. The durable engine continues the same run, but it only accepts tools that declare how they recover, and most of Anima's tools do not yet.
+
+## Test it
+
+The core has tests for each boundary, and the daemon kills real child processes to check restarts.
+
+```sh
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test -p anima-core --lib parallel_failures
+bun tools/workspace-dev/scripts/run-task.ts --cwd . --rust-cache validation -- cargo test -p anima-model-adapters --lib retry_timing
+```
+
+When you add a tool or change the loop, ask what a restart would find at each line. If the honest answer is “we would not know”, save something first.

@@ -23,11 +23,8 @@ import {
 } from '../lib/memory';
 
 export interface MemoryOptions {
-  /** The companion whose memory is shown; null until it is known. */
   agentId: string | null;
-  /** `LiveState.epoch`: bumped by every snapshot and resync. */
   epoch: number;
-  /** False while the daemon is offline: nothing is read. */
   enabled: boolean;
   requestedSearch?: { query: string };
 }
@@ -39,16 +36,12 @@ export interface MemoryView {
   relationships: AgentRelationship[];
   loaded: boolean;
   error: string | null;
-  /** The HTTP status of the failed action, when the daemon refused it. */
   errorStatus: number | null;
   query: string;
   includeReplaced: boolean;
-  /** Reads the list again with this search ('' is the recent list). */
   search: (query: string) => void;
   setIncludeReplaced: (value: boolean) => void;
   refresh: () => void;
-  /** Each answers true when the daemon took it, after the lists were read
-   *  again. */
   edit: (memory: Memory, patch: MemoryPatch) => Promise<boolean>;
   remove: (memory: Memory) => Promise<boolean>;
   trace: (memory: Memory) => Promise<MemoryEvidenceTrace | null>;
@@ -78,8 +71,7 @@ const EMPTY_FACTS: MemoryFact[] = [];
 const EMPTY_ENTITIES: MemoryEntity[] = [];
 const EMPTY_RELATIONSHIPS: AgentRelationship[] = [];
 
-/** An empty list that is empty again keeps its array, so a harness that goes
- *  online with nothing remembered does not render again (the M5 I4 lesson). */
+// Why: keep the same empty list so nothing renders again.
 function keepEmpty<T>(previous: T[], next: T[]): T[] {
   return previous.length === 0 && next.length === 0 ? previous : next;
 }
@@ -98,7 +90,6 @@ function emptySnapshot(context: MemoryContext): MemorySnapshot {
   };
 }
 
-/** Memory reads and actions belong to one mounted owner/online/epoch context. */
 export function useMemory({
   agentId,
   epoch,
@@ -139,9 +130,8 @@ export function useMemory({
   const load = useCallback(async () => {
     if (!isCurrent(context) || !context.agentId) return;
 
-    // Freeze the current filters at dispatch. A mutation completion calls
-    // this only after its owner context is revalidated, so it reloads the
-    // latest same-owner view without following an obsolete closure's query.
+    // Why: a finished change must reload the
+    // latest view, not the one it started from.
     const requestQuery = queryRef.current;
     const requestIncludeReplaced = includeReplacedRef.current;
     const requestSequence = ++sequence.current;
@@ -153,9 +143,8 @@ export function useMemory({
             MEMORY_PAGE_LIMIT,
           )
         : daemon.recentMemories(context.agentId, MEMORY_PAGE_LIMIT),
-      // Facts belong to the owner, not to one agent: a fact whose evidence
-      // memories were deleted, or that only a helper's memories evidence,
-      // is still in use.
+      // Why: a fact outlives the memories it
+      // came from, so it is read for every agent.
       daemon.listFacts({
         includeInactive: requestIncludeReplaced,
         limit: MAX_FACTS_SHOWN,
@@ -203,8 +192,8 @@ export function useMemory({
     });
   }, [context, isCurrent, queryRef, includeReplacedRef]);
 
-  // Mount validity must be established before the read effect. React Strict
-  // Mode replays effects after cleanup; the replayed load must see mounted=true.
+  // Why: StrictMode replays effects, so this
+  // must be set before the read effect runs.
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -254,9 +243,7 @@ export function useMemory({
 
   const act = useCallback(
     async (work: () => Promise<unknown>, gone: string) => {
-      // A saved callback from a prior render cannot dispatch an action into a
-      // new owner context. Once sent, however, the original mutation settles
-      // exactly once and is never redirected or retried.
+      // Why: an old callback must not change a new owner's data.
       if (!isCurrent(context)) return false;
       clearActionError();
       try {

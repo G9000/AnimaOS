@@ -507,6 +507,18 @@ export interface WorkspaceResumeResponse {
   skipped: string[];
 }
 
+/** Who gives a second opinion; each one starts without the chat. */
+export type SecondOpinionReviewer =
+  | { kind: 'same_model' }
+  | { kind: 'model'; provider: string; model: string }
+  | { kind: 'agent'; agentId: string };
+
+export interface SecondOpinionSettings {
+  /** Agents may offer one on replies worth checking. */
+  enabled: boolean;
+  reviewer: SecondOpinionReviewer;
+}
+
 export const daemon = {
   providerCatalog: setupClient.providerCatalog,
   chatModels: setupClient.chatModels,
@@ -975,6 +987,15 @@ export const daemon = {
     request<ModelChoice | null>('/settings/side-model', {
       method: 'PUT',
       body: JSON.stringify(choice),
+    }),
+
+  /** Whether agents offer a second opinion, and who gives it. */
+  secondOpinion: () =>
+    request<SecondOpinionSettings>('/settings/second-opinion'),
+  setSecondOpinion: (settings: SecondOpinionSettings) =>
+    request<SecondOpinionSettings>('/settings/second-opinion', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
     }),
 
   /** How the owner's console looks, or null until first saved. Chat can

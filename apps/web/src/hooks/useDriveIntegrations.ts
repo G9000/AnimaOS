@@ -26,7 +26,6 @@ interface StatusRead {
   promise: Promise<void>;
 }
 
-/** Mounted only on the Drive setup surface. Pending consent polling is bounded. */
 export function useDriveIntegrations(
   agentId: string | null,
   online = true,

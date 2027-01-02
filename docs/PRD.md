@@ -54,7 +54,6 @@ animaos/
 |   `-- rust-daemon/                HTTP/SSE execution host
 `-- apps/
     |-- web/                        Web console (React + Vite)
-    |-- playground/                 Playground
     `-- docs/, contributor-docs/    Astro documentation sites
 ```
 

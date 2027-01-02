@@ -93,6 +93,9 @@ Follow the user's latest explicit length and format. Lead with the answer or fin
 Keep simple replies short. For exact wording or just the answer, return only the requested answer \
 or question with no added labels, formatting, explanations, verification notes or copies of saved \
 content. Never hide a blocker or claim unconfirmed success.";
+const CURRENT_CONTEXT_HEADING: &str = "\
+## Current context\n\
+Background for this request. It is not a new message from the user.";
 const BUDGET_WRAPUP_GUIDANCE: &str = "Tool-round budget exhausted. No more tools are available. Give one final answer using the actual settled tool results: state confirmed completed work, remaining work and limitations honestly. Do not claim unfinished actions completed.";
 const FAILURE_WRAPUP_GUIDANCE: &str = "Six consecutive tool rounds have failed with the same calls, arguments and errors. No more tools are available in this run. Use the settled results to explain the blocker and unfinished work honestly in one final answer. Do not claim that failed calls had no effects or repeat uncertain actions.";
 
@@ -857,7 +860,7 @@ impl AgentRuntime {
                 .as_ref()
                 .and_then(|selector| selector.final_reply_guidance());
             let wrapup = budget_wrapup || failure_wrapup || host_wrapup.is_some();
-            let mut context_parts = match self
+            let (stable_context, mut current_context) = match self
                 .build_provider_context(&user_message, &mut provider_snapshots)
                 .await
             {
@@ -917,32 +920,35 @@ impl AgentRuntime {
                 }
             };
             if !context.reference.is_empty() {
-                context_parts.push(context.reference.as_str());
+                current_context.push(context.reference.as_str());
             }
             let config = call_config.as_ref().unwrap_or(&self.state.config);
+            // Everything that can differ on the next request follows the fixed
+            // instructions, because a provider reuses only an unchanged start.
             let mut system =
-                self.request_instructions(config, &context_parts, context.identity.as_deref());
+                self.request_instructions(config, &stable_context, context.identity.as_deref());
+            push_section(&mut system, REPLY_FORMAT_GUIDANCE);
+            // A wrap-up has no tools, so it can reuse nothing and starts nothing.
+            let stable_system_len = (!wrapup).then_some(system.len());
+            if !current_context.is_empty() {
+                push_section(&mut system, CURRENT_CONTEXT_HEADING);
+                for part in &current_context {
+                    system.push('\n');
+                    system.push_str(part);
+                }
+            }
             if let Some(guidance) = host_wrapup {
-                system.push_str("\n\n");
-                system.push_str(guidance);
+                push_section(&mut system, guidance);
             } else if budget_wrapup {
-                system.push_str("\n\n");
-                system.push_str(BUDGET_WRAPUP_GUIDANCE);
+                push_section(&mut system, BUDGET_WRAPUP_GUIDANCE);
             } else if failure_wrapup {
-                system.push_str("\n\n");
-                system.push_str(FAILURE_WRAPUP_GUIDANCE);
+                push_section(&mut system, FAILURE_WRAPUP_GUIDANCE);
             } else if iterations > 0 && config.tools.as_ref().is_some_and(|tools| !tools.is_empty())
             {
-                system.push_str("\n\n");
-                system.push_str(TOOL_FOLLOW_THROUGH_GUIDANCE);
+                push_section(&mut system, TOOL_FOLLOW_THROUGH_GUIDANCE);
             }
-            if !system.is_empty() {
-                system.push_str("\n\n");
-            }
-            system.push_str(REPLY_FORMAT_GUIDANCE);
             if let Some(hint) = pending_hint.take() {
-                system.push_str("\n\n");
-                system.push_str(hint);
+                push_section(&mut system, hint);
             }
             let projections = views.for_request(config);
             let mut projection = if let Some(budget) = &self.request_budget {
@@ -969,6 +975,7 @@ impl AgentRuntime {
             };
             let request = ModelGenerateRequest {
                 system,
+                stable_system_len,
                 messages: projection.take_from(&mut conversation),
                 temperature: self
                     .state
@@ -1509,7 +1516,7 @@ impl AgentRuntime {
                             let success_hint = successful_rounds.observe_round(&tool_results);
                             pending_hint = failure_hint.or(success_hint);
 
-                            self.persist_tool_results(&tool_results).await;
+                            self.record_save_failures(&tool_results);
                             let mut finished_frames = Vec::new();
                             for step in tool_results {
                                 if self.observer.is_some() {
@@ -1988,10 +1995,7 @@ impl AgentRuntime {
         }
         let mut system = parts.join("\n\n");
         if !context_parts.is_empty() {
-            if !parts.is_empty() {
-                system.push_str("\n\n");
-            }
-            system.push_str("## Context");
+            push_section(&mut system, "## Context");
             for part in context_parts {
                 system.push('\n');
                 system.push_str(part);
@@ -2000,12 +2004,14 @@ impl AgentRuntime {
         system
     }
 
+    /// Context that stays the same between messages, then the rest.
     async fn build_provider_context<'a>(
         &self,
         message: &Message,
         snapshots: &'a mut [Option<String>],
-    ) -> Result<Vec<&'a str>, String> {
-        let mut context_parts = Vec::with_capacity(self.providers.len());
+    ) -> Result<(Vec<&'a str>, Vec<&'a str>), String> {
+        let mut stable = Vec::new();
+        let mut current = Vec::with_capacity(self.providers.len());
         let mut providers = self.providers.iter().zip(snapshots).collect::<Vec<_>>();
         providers.sort_by_key(|(provider, _)| std::cmp::Reverse(provider.priority()));
 
@@ -2023,10 +2029,14 @@ impl AgentRuntime {
                 *snapshot = Some(part);
             }
             if let Some(part) = snapshot.as_deref().filter(|part| !part.is_empty()) {
-                context_parts.push(part);
+                if provider.stable_between_messages() {
+                    stable.push(part);
+                } else {
+                    current.push(part);
+                }
             }
         }
-        Ok(context_parts)
+        Ok((stable, current))
     }
 
     async fn run_evaluators(
@@ -2177,6 +2187,13 @@ impl AgentRuntime {
         );
         self.record_event(EventType::AgentTokens, DataValue::Object(usage));
     }
+}
+
+fn push_section(system: &mut String, text: &str) {
+    if !system.is_empty() {
+        system.push_str("\n\n");
+    }
+    system.push_str(text);
 }
 
 fn content_with_tool_calls(
@@ -2462,3 +2479,7 @@ mod control_tests;
 #[cfg(test)]
 #[path = "runtime/agent_files_tests.rs"]
 mod agent_files_tests;
+
+#[cfg(test)]
+#[path = "runtime/request_layout_tests.rs"]
+mod request_layout_tests;

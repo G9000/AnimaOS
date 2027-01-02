@@ -22,7 +22,6 @@ const options: LogsOptions = {
 
 type Item = LogEvent | { fail: unknown } | { end: true };
 
-/** A stream the test drives by hand. It ends when its signal aborts. */
 class Channel {
   readonly queue: Item[] = [];
   wake: (() => void) | null = null;
@@ -132,7 +131,6 @@ describe('useLogs', () => {
     await act(async () => streams[0].line(3));
 
     const full = Array.from({ length: 500 }, (_, index) => 4 + index);
-    // The daemon's newest seq is far ahead of the page it returned.
     vi.mocked(daemon.logs)
       .mockResolvedValueOnce(page(full, 900))
       .mockResolvedValueOnce(page([504, 505], 900));
@@ -156,7 +154,6 @@ describe('useLogs', () => {
     });
     const { result } = renderHook(() => useLogs(options));
     await waitFor(() => expect(streams).toHaveLength(1));
-    // The stream is open but has said nothing.
     expect(result.current.connected).toBe(false);
     expect(result.current.retrying).toBe(true);
     expect(result.current.error).toBe('Too many log streams are open');
@@ -200,7 +197,6 @@ describe('useLogs', () => {
       expect(result.current.error).toBe('Too many log streams are open'),
     );
     expect(result.current.errorStatus).toBe(429);
-    // It keeps trying, and a stream that opens and delivers clears it.
     await waitFor(() => expect(streams).toHaveLength(1));
     await act(async () => streams[0].line(3));
     expect(result.current.error).toBeNull();

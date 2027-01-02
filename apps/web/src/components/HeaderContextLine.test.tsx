@@ -67,7 +67,6 @@ describe('header context line', () => {
         <SessionContinuity session={session()} />
       </HeaderContextProvider>,
     );
-    // The header owns it: the thread keeps no disclosure of its own.
     expect(screen.queryByText('What anima kept')).not.toBeInTheDocument();
     const link = screen.getByRole('button', { name: 'Show summary' });
     expect(link).toHaveAttribute('title', '214 earlier messages summarized');

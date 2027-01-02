@@ -306,6 +306,7 @@ const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
     ['primary', 'Main model', 'provider OpenAI'],
     ['fallbacks', 'Fallback models'],
     ['side-model', 'Side-task model', 'side tasks'],
+    ['second-opinion', 'Second opinion', 'check review answer'],
     ['api-keys', 'API keys', 'credentials'],
     ['helpers', 'Helpers', 'delegation limits'],
     ['routes', 'Routes'],

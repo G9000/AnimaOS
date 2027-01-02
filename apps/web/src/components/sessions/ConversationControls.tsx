@@ -26,14 +26,12 @@ export interface ConversationControlProps {
   onCancel?: (run: Run) => void;
 }
 
-/** Native mutations stay scoped to an ordinary web conversation. */
 const isOwnChat = (session: Session) =>
   session.kind === 'chat' &&
   ['web', 'api'].includes(session.origin) &&
   !session.parentRunId &&
   session.capabilities.send;
 
-/** Ways to take a chat back or further, in its options. */
 export function ConversationRevisions({
   session,
   messages,
@@ -144,7 +142,6 @@ export function ConversationRevisions({
   );
 }
 
-/** Messages waiting their turn, above the conversation. */
 export function ConversationControls({
   session,
   runs,
@@ -186,8 +183,6 @@ export function ConversationControls({
       setBusy(null);
     }
   };
-  // Simple view: every message waits a moment before its reply starts, so
-  // the queue editor would only flash past.
   if (!showWork || waiting.length === 0 || !onQueuePatch) return null;
   return (
     <div

@@ -13,7 +13,8 @@ const KIND_LABELS: Record<MemoryEntity['kind'], string> = {
   external: 'Thing',
 };
 
-/** Deleting the user entity is soft: it can come back when the companion learns about you (ruling 2). */
+// Why: a deleted user entity can come back when
+// the companion learns about the owner again.
 export const USER_ENTITY_NOTE =
   'Your companion adds this again when it learns about you.';
 
@@ -25,12 +26,8 @@ export interface EntityListProps {
   entities: readonly MemoryEntity[];
   relationships: readonly AgentRelationship[];
   onRemove: (entity: MemoryEntity) => Promise<boolean>;
-  /** Called as a removal starts, so the page knows which entity owns the
-   *  error it then shows. */
   onRemoving: (entity: MemoryEntity) => void;
-  /** The daemon's message for the entity whose removal failed. */
   error: { key: string; message: string } | null;
-  /** After an action the daemon took, so focus can move to the heading. */
   onDone: () => void;
 }
 

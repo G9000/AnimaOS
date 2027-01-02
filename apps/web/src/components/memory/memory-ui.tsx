@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { stripInvisible } from '../../lib/memory';
 import { invisibleNote, revealInvisible } from '../../lib/skills';
 
-/** Characters as the daemon counts them (code points, not UTF-16 units). */
+// Why: the daemon counts code points, not UTF-16 units.
 export function charCount(text: string): number {
   let count = 0;
   for (const _ of text) count += 1;
@@ -14,7 +14,6 @@ export function formatCount(count: number, max: number): string {
   return `${count.toLocaleString('en-US')} / ${max.toLocaleString('en-US')}`;
 }
 
-/** An inline "are you sure": the safe choice has focus, Escape keeps. */
 export function ConfirmRow({
   prompt,
   confirmLabel,
@@ -56,8 +55,6 @@ export function ConfirmRow({
   );
 }
 
-/** Under an editor: how many invisible characters the text holds and, when
- *  some are ones the daemon refuses, a button that removes them. */
 export function InvisibleCharacters({
   text,
   onStrip,

@@ -22,7 +22,6 @@ type ResultsState = {
   loading: boolean;
 };
 
-/** Every async result belongs to an exact agent, conversation and reset generation. */
 export function useChatResults({
   agentId,
   sessionId,
@@ -270,7 +269,6 @@ export function ChatResultsPanel(props: {
   return <InlineResults state={results} />;
 }
 
-/** One fetched state powers the transcript results and the pinned report shelf. */
 export function ChatResultsLayout({
   children,
   ...props
@@ -779,7 +777,7 @@ function Chart({
   );
 }
 
-/** Closed arithmetic only; a bad or undefined operation never runs source text. */
+// Why: only known arithmetic runs; result text is never executed.
 export function evaluateCalculation(
   expression: Calculation,
   values: Record<string, number>,

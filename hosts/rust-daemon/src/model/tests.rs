@@ -26,6 +26,7 @@ fn deterministic_render_preserves_multiline_memory_provider_evidence() {
 fn deterministic_adapter_aggregates_trailing_tool_messages() {
     let adapter = DeterministicModelAdapter;
     let request = ModelGenerateRequest {
+        stable_system_len: None,
         system: "You are helpful".into(),
         messages: vec![
             message("msg-1", "room-1", MessageRole::User, "search both"),
@@ -74,6 +75,7 @@ fn deterministic_adapter_issues_todo_write_and_read_calls() {
     let write_response = block_on(adapter.generate(
         &config_with_tools(&["todo_write", "todo_read"]),
         &ModelGenerateRequest {
+            stable_system_len: None,
             system: "You are helpful".into(),
             messages: vec![message(
                 "msg-1",
@@ -100,6 +102,7 @@ fn deterministic_adapter_issues_todo_write_and_read_calls() {
     let read_response = block_on(adapter.generate(
         &config_with_tools(&["todo_read"]),
         &ModelGenerateRequest {
+            stable_system_len: None,
             system: "You are helpful".into(),
             messages: vec![message("msg-2", "room-1", MessageRole::User, "read todos")],
             temperature: None,
@@ -123,6 +126,7 @@ fn deterministic_adapter_issues_file_tool_calls() {
     let write_response = block_on(adapter.generate(
         &config_with_tools(&["write_file", "read_file", "list_dir"]),
         &ModelGenerateRequest {
+            stable_system_len: None,
             system: "You are helpful".into(),
             messages: vec![message(
                 "msg-1",
@@ -150,6 +154,7 @@ fn deterministic_adapter_issues_file_tool_calls() {
     let read_response = block_on(adapter.generate(
         &config_with_tools(&["read_file"]),
         &ModelGenerateRequest {
+            stable_system_len: None,
             system: "You are helpful".into(),
             messages: vec![message(
                 "msg-2",
@@ -173,6 +178,7 @@ fn deterministic_adapter_issues_file_tool_calls() {
     let list_response = block_on(adapter.generate(
         &config_with_tools(&["list_dir"]),
         &ModelGenerateRequest {
+            stable_system_len: None,
             system: "You are helpful".into(),
             messages: vec![message("msg-3", "room-1", MessageRole::User, "list notes")],
             temperature: None,
@@ -312,6 +318,7 @@ impl ModelStreamSink for Frames {
 fn deterministic_stream_sends_word_deltas_then_the_generated_response() {
     let adapter = DeterministicModelAdapter;
     let request = ModelGenerateRequest {
+        stable_system_len: None,
         system: "You are helpful".into(),
         messages: vec![message(
             "msg-1",

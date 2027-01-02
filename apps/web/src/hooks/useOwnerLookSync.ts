@@ -9,21 +9,13 @@ import {
 } from '../lib/owner-look';
 import { useAgentEvents } from './useAgentEvents';
 
-/** How long a run of switch changes settles before it is saved. */
 const SAVE_DELAY_MS = 250;
 
-/**
- * Keeps this console's look in step with the daemon's, where chat can
- * change it: loads it when the console comes online or back into view, and
- * again whenever the companion finishes a `change_look`; saves the owner's
- * own switches (the Appearance page) back to it. A failed load or save
- * leaves this browser's look as it is.
- */
 export function useOwnerLookSync(agentId: string | null, online: boolean) {
   useEffect(() => {
     if (!online) return;
     let timer: number | undefined;
-    // An unsaved switch change is newer than what the daemon holds.
+    // Why: an unsaved change here is newer than what the daemon holds.
     const load = () => {
       if (timer === undefined)
         void syncLookFromDaemon().catch(() => undefined);

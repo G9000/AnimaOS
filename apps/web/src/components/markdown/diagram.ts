@@ -6,7 +6,6 @@ export interface Diagram {
   height: number;
 }
 
-// A live turn is remounted when the daemon persists its reply.
 export const DiagramCache = createContext<Map<string, Diagram> | null>(null);
 
 interface Request {
@@ -15,7 +14,6 @@ interface Request {
   cancel?: () => void;
 }
 
-// One worker for a batch of diagrams, released when the transcript is ready.
 const queue = new Set<Request>();
 let worker: Worker | undefined;
 
@@ -96,7 +94,6 @@ export function requestDiagram(
     queue.add(request);
     if (queue.size === 1) renderNext();
   };
-  // Settings keeps the conversation mounted behind its own page.
   let pending: IntersectionObserver | undefined;
   if (container && typeof IntersectionObserver !== 'undefined') {
     pending = new IntersectionObserver((entries) => {

@@ -7,12 +7,10 @@ import {
 
 import { COMPANION_UNREACHABLE } from './approvals';
 
-/** The ranges the Usage page offers, in days (spec §15.4). */
 export const USAGE_RANGES_DAYS = [7, 14, 30, 90] as const;
 export type UsageRangeDays = (typeof USAGE_RANGES_DAYS)[number];
 export const DEFAULT_USAGE_RANGE_DAYS: UsageRangeDays = 30;
 
-/** A cost the daemon could not price. */
 export const UNPRICED = '—';
 
 export const USAGE_EMPTY = 'No model calls in this range yet.';
@@ -33,9 +31,7 @@ export interface UsageRange {
   tzOffsetMinutes: number;
 }
 
-/** `days` whole local days ending with today: `to` is the start of the next
- *  local day, `from` is `days` local days earlier. Days are cut at the
- *  browser's current UTC offset (the plan's decision). */
+// Why: days are cut at the browser's current UTC offset.
 export function usageRange(days: number, now: Date): UsageRange {
   const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   const from = new Date(
@@ -46,7 +42,7 @@ export function usageRange(days: number, now: Date): UsageRange {
   return {
     from: from.getTime(),
     to: to.getTime(),
-    // `|| 0` turns the -0 of a UTC browser into 0.
+    // Why: a UTC browser would otherwise give -0.
     tzOffsetMinutes: -now.getTimezoneOffset() || 0,
   };
 }
@@ -71,8 +67,6 @@ const ZERO_TOTALS: UsageTotals = {
   subscriptionCalls: 0,
 };
 
-/** Every day of the range, ascending, with zero totals for the days the
- *  daemon sent nothing for. */
 export function fillDays(
   groups: readonly UsageGroup[],
   range: UsageRange,
@@ -94,7 +88,6 @@ const COUNT_UNITS = [
   { size: 1_000_000_000, suffix: 'B' },
 ] as const;
 
-/** 999 → '999', 1234 → '1.2k', 3_400_000 → '3.4M'. */
 export function formatTokens(count: number): string {
   if (count < 1_000) return String(count);
   let index = 0;
@@ -105,7 +98,7 @@ export function formatTokens(count: number): string {
     index += 1;
   }
   let scaled = Math.round((count / COUNT_UNITS[index].size) * 10) / 10;
-  // 999_950 rounds up to the next unit instead of reading '1000k'.
+  // Why: 999,950 would otherwise read as 1000k.
   if (scaled >= 1_000 && index < COUNT_UNITS.length - 1) {
     index += 1;
     scaled = Math.round((count / COUNT_UNITS[index].size) * 10) / 10;
@@ -131,7 +124,6 @@ export function tokenLabel(
   return `${amount}${unit}${status === 'partial' ? ' reported' : ''}`;
 }
 
-/** Micro-USD as dollars: sub-cent amounts keep four decimals. */
 export function formatCost(micros: number | null): string {
   if (micros === null) return UNPRICED;
   if (micros === 0) return '$0.00';
@@ -172,16 +164,12 @@ export function sourceLabel(source: string): string {
   return SOURCE_LABELS[source] ?? source;
 }
 
-/** A cost cell: the priced total, with a mark when some calls were not
- *  priced. */
 export function costCell(totals: UsageTotals): string {
   if (totals.costMicros === 0 && totals.unpricedCalls > 0) return UNPRICED;
   const cost = formatCost(totals.costMicros);
   return totals.unpricedCalls > 0 ? `${cost} + unpriced` : cost;
 }
 
-/** The session header's line, e.g. '12.3k tokens · $0.04'; null when the
- *  session made no calls. */
 export function sessionUsageLine(
   totals: UsageTotals | null | undefined,
 ): string | null {
@@ -209,7 +197,6 @@ function localDate(ms: number): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-/** 'anima-usage-<first day>-to-<last day>.csv' in local dates. */
 export function usageCsvFilename(range: { from: number; to: number }): string {
   return `anima-usage-${localDate(range.from)}-to-${localDate(range.to - 1)}.csv`;
 }

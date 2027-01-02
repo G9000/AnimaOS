@@ -38,6 +38,7 @@ const PHRASES: readonly [RegExp, string][] = [
   [/^(propose_plan|todo_)/, 'Planning'],
   [/^get_current_time$/, 'Checking the time'],
   [/^change_look$/, 'Changing the look'],
+  [/^offer_second_opinion$/, 'Thinking it through'],
 ];
 
 function phrase(step: ToolStep): string {

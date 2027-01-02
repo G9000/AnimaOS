@@ -1,6 +1,93 @@
 ---
-import LucodeHero from 'lucode-starlight/components/overrides/Hero.astro';
+import orb from '../../../../design/phosphor/brand/orb.svg?url';
+
+const { title, hero, description } = Astro.locals.starlightRoute.entry.data;
+const actions = hero?.actions ?? [];
 ---
 
-<div class="anima-hero-orb" aria-hidden="true"></div>
-<LucodeHero />
+<div class="hero">
+  <div>
+    <h1 id="_top" data-page-title>{hero?.title ?? title}</h1>
+    <p>{hero?.tagline ?? description}</p>
+    <div class="actions">
+      {
+        actions.map(({ text, link, variant }) => (
+          <a href={link} data-variant={variant}>
+            {text}
+          </a>
+        ))
+      }
+    </div>
+  </div>
+  <img class="orb" src={orb} width="336" height="336" alt="" />
+</div>
+
+<style>
+  .hero {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 72rem;
+    margin-inline: auto;
+    padding: 4rem 1.5rem 3rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3rem;
+  }
+  h1 {
+    margin: 0;
+    max-width: 17ch;
+    font-size: clamp(2.25rem, 1.4rem + 3vw, 3.75rem);
+    line-height: 1.04;
+    font-weight: 560;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+    color: var(--foreground);
+  }
+  p {
+    margin: 1.25rem 0 0;
+    max-width: 44ch;
+    font-size: 1.125rem;
+    line-height: 1.6;
+    color: var(--muted-foreground);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 2rem;
+  }
+  .actions a {
+    padding: 0.6rem 1.1rem;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+    color: var(--foreground);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background-color 120ms;
+  }
+  .actions a:hover {
+    background: var(--glass-hover);
+  }
+  .actions a[data-variant='primary'] {
+    border-color: var(--tint-edge);
+    background: var(--tint);
+    color: var(--tint-ink);
+  }
+  .actions a[data-variant='primary']:hover {
+    background: var(--tint-hover);
+  }
+  .orb {
+    flex: none;
+    image-rendering: pixelated;
+  }
+  @media (max-width: 60rem) {
+    .hero {
+      padding-block: 3rem 2.5rem;
+    }
+    .orb {
+      display: none;
+    }
+  }
+</style>

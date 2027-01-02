@@ -38,7 +38,6 @@ function useNow(ticking: boolean): number {
   return now;
 }
 
-/** Stop / Cancel turn: one request at a time, the outcome kept locally. */
 function useSessionAction() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -137,7 +136,7 @@ function AppSessionCard({
           </button>
         )}
       </header>
-      {/* The app wrote these: a text node, never markup. */}
+      {/* Why: the app wrote this, so it is shown as text and never as markup. */}
       <pre
         className="coding-session-screen"
         data-full={full || undefined}
@@ -311,7 +310,6 @@ function AcpSessionCard({
   );
 }
 
-/** An app or coding-agent session as the chat shows it. */
 export function CodingSessionCard({
   session,
   agentId,
@@ -319,9 +317,7 @@ export function CodingSessionCard({
   footer,
 }: {
   session: CodingSessionView;
-  /** The agent that owns the session; without it there is no Stop. */
   agentId?: string;
-  /** The run is still working, so a running clock ticks. */
   active?: boolean;
   footer?: string;
 }) {

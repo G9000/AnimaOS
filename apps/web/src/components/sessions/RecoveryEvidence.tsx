@@ -4,13 +4,12 @@ import { ActionReceiptList } from './ActionReceiptList';
 
 type Evidence = NonNullable<RunRecoverySummary['evidence']>;
 
-/** Saved previews are evidence, not proof of the wider task or its effects. */
+// Why: saved previews do not prove the wider task or its effects.
 export function RecoveryEvidence({
   evidence,
   shownReceiptIds = [],
 }: {
   evidence: Evidence;
-  /** Actions the card above already lists; they are not repeated here. */
   shownReceiptIds?: readonly string[];
 }) {
   const receipts = evidence.actionReceipts.filter(

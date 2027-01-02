@@ -104,7 +104,6 @@ function stream(owned = tracks) {
   } as unknown as MediaStream;
 }
 
-// Independently construct the fixed protocol allocation and canonical PCM WAV header.
 function terminal(frames = 160, limitReached = false) {
   const buffer = new ArrayBuffer(3_840_044);
   const view = new DataView(buffer);

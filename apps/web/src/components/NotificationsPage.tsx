@@ -20,7 +20,6 @@ const STATUS: Record<
   unsupported: 'This browser cannot show notifications',
 };
 
-/** Notifications of this browser, and what reaches the owner without it. */
 export function NotificationsPage() {
   const { permission, request } = useNotificationPermission();
   const [tested, setTested] = useState<boolean | null>(null);

@@ -153,7 +153,7 @@ pub(crate) fn verify_reply(
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-// Unknown fields are allowed: older saved checks carry project fields.
+// Why: unknown fields are allowed because older saved checks carry project fields.
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GoalCheck {
     pub(crate) goal_id: String,

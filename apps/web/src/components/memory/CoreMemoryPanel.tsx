@@ -30,10 +30,6 @@ const DELETE_ENTRY_PROMPT =
 
 type Messages = Partial<Record<CoreMemoryBlockName, string>>;
 
-/** The always-on core memory: what the companion knows about you and its own
- *  notes. The owner adds, edits and deletes entries; the daemon applies the
- *  same budget and duplicate rules it applies to the companion. Entry text is
- *  model-written, so it renders only through `RevealedText`. */
 export function CoreMemoryPanel({
   agentId,
   epoch,
@@ -44,9 +40,7 @@ export function CoreMemoryPanel({
 }: {
   agentId: string;
   epoch: number;
-  /** Bumped by the page's Refresh to read the blocks again. */
   reload?: number;
-  /** Shows only entries with this text, while the owner searches. */
   filter?: string;
   selectedId?: string;
   onCount?: (count: number | null) => void;
@@ -84,8 +78,6 @@ export function CoreMemoryPanel({
     };
   }, [agentId, epoch, reload]);
 
-  /** Runs one edit; true when the daemon took it. A result for another agent
-   *  (the owner switched while it was in flight) is dropped. */
   const run = async (
     block: CoreMemoryBlockName,
     work: () => Promise<CoreMemoryEdit>,

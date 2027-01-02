@@ -189,7 +189,7 @@ function useBrowserReadAloud(
       try {
         owned.synthesis.cancel();
       } catch {
-        /* Browser already stopped. */
+        // Why: the browser may have stopped it already.
       }
     }
     return true;

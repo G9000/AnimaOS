@@ -92,16 +92,11 @@ const GUIDES: Record<
   },
 };
 
-/**
- * Where the owner gets a provider's client ID and secret, step by step.
- * Open by default until the provider is set up, then out of the way.
- */
 export function OAuthGuide({
   provider,
   configured,
 }: {
   provider: OAuthProvider;
-  /** Null until the provider has said where it stands. */
   configured: boolean | null;
 }) {
   const element = useRef<HTMLDetailsElement>(null);

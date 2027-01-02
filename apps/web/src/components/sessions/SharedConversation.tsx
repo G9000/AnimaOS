@@ -8,7 +8,7 @@ import { ConsoleEntry } from '../ConsoleEntry';
 import './conversation-sharing.css';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 
-/** This surface must mount before any owner console bootstrap or SDK calls. */
+// Why: this must mount before any owner sign-in or SDK call.
 export function SharedConversation({
   shareId,
   baseUrl = '',

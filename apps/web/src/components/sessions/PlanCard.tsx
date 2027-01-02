@@ -16,7 +16,6 @@ const SENT: Record<Sent, string> = {
   cancel: 'Plan cancelled. No steps were started.',
 };
 
-/** A revision denies this proposal with feedback. A cancellation has no note. */
 export function PlanCard({
   approval,
   plan,
@@ -136,16 +135,13 @@ export function PlanCard({
   );
 }
 
-/** A plan that already started, with Stop while the run works. */
 export function PlanNoteCard({
   plan,
   working,
   onStop,
 }: {
   plan: Plan;
-  /** The run that made it is still working. */
   working: boolean;
-  /** Stops that run; offered only while it works. */
   onStop?: () => void;
 }) {
   return (

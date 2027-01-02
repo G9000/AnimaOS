@@ -30,10 +30,6 @@ import { MarkdownMessage } from '../MarkdownMessage';
 import { DeliveryReceipt } from '../automations/DeliveryReceipt';
 import { formatTime } from '../ui-bits';
 
-/** An automation run's words in the main chat (the daemon's message
- *  metadata): a reminder or report card, or a note that the text went to
- *  Discord. Names and bodies are the companion's text, so invisible
- *  characters are shown as markers. */
 export function AutomationMessageCard({
   meta,
   actions,

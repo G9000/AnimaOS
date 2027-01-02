@@ -30,6 +30,7 @@ fn context() -> ModelCallContext {
 async fn execution_limits_concurrent_media_cannot_reserve_zero_input() {
     let context = context();
     let request = ModelGenerateRequest {
+        stable_system_len: None,
         system: "test".into(),
         messages: vec![crate::Message {
             id: "m".into(),
@@ -454,6 +455,7 @@ async fn execution_limits_unattested_success_never_refunds_missing_statistics() 
         .generate_controlled(
             &config(),
             &ModelGenerateRequest {
+                stable_system_len: None,
                 system: "test".into(),
                 messages: vec![],
                 temperature: None,
@@ -475,6 +477,7 @@ async fn execution_limits_request_cancel_interrupts_stalled_allowance() {
     context.execution.port = Arc::new(PendingPort);
     let cancel = context.request_cancel.clone();
     let request = ModelGenerateRequest {
+        stable_system_len: None,
         system: "test".into(),
         messages: vec![],
         temperature: None,

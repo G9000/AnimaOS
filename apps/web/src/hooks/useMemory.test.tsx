@@ -95,7 +95,6 @@ describe('useMemory', () => {
     expect(result.current.relationships.map((r) => r.id)).toEqual(['r1']);
     expect(result.current.error).toBeNull();
     expect(daemon.recentMemories).toHaveBeenCalledWith('agent-main', 200);
-    // Facts belong to the owner: they are not read for one agent.
     expect(daemon.listFacts).toHaveBeenCalledWith({
       includeInactive: false,
       limit: 500,
@@ -465,7 +464,6 @@ describe('useMemory', () => {
     });
     expect(trace).toBeNull();
     expect(result.current.error).toBe(MEMORY_GONE);
-    // A memory that is gone is dropped from the lists.
     expect(daemon.recentMemories).toHaveBeenCalledTimes(2);
   });
 

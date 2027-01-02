@@ -23,7 +23,6 @@ export const PHRASE_NOT_UNDERSTOOD =
   'Try “every 2 hours”, “weekdays at 9am”, “every monday at 8:30”, “tomorrow at 15:00”, or “in 20 minutes”, or enter a cron expression.';
 export const AGENT_CREATED_NOTE = 'Created by your companion';
 
-/** The browser's IANA time zone, for wall-clock phrases and presets. */
 export function localTimeZone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -32,8 +31,6 @@ export function localTimeZone(): string {
   }
 }
 
-/** The zone an automation's times read in: its schedule's or active hours',
- *  else this browser's. */
 export function automationTimeZone(
   automation: Pick<Automation, 'trigger' | 'activeHours'>,
 ): string {
@@ -43,8 +40,7 @@ export function automationTimeZone(
   return automation.activeHours?.timeZone ?? localTimeZone();
 }
 
-/** `ms` on `timeZone`'s clock with the zone named ("Oct 19, 07:00 PM EDT"),
- *  so a time set from elsewhere is never read as local. */
+// Why: the zone is named so a time set elsewhere is never read as local.
 export function formatWhenIn(ms: number, timeZone: string): string {
   try {
     return new Date(ms).toLocaleString([], {
@@ -64,7 +60,6 @@ function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** A trigger in words (spec §15.2 "Check-in · every 30 min"). */
 export function describeTrigger(trigger: AutomationTrigger): string {
   switch (trigger.type) {
     case 'interval': {
@@ -101,7 +96,6 @@ const DAYS = [
   'Saturday',
 ] as const;
 
-/** Which days a cron day field means, when it is one people say. */
 function cronDays(field: string): string | null {
   if (field === '*') return 'Every day';
   if (field === '1-5') return 'Weekdays';
@@ -109,8 +103,6 @@ function cronDays(field: string): string | null {
   return /^[0-7]$/.test(field) ? `Every ${DAYS[Number(field) % 7]}` : null;
 }
 
-/** A trigger as a row says it: "Every Friday at 16:00". The zone shows only
- *  when it is not this browser's. */
 export function scheduleSentence(trigger: AutomationTrigger): string {
   const at = (days: string, hour: number, minute: number, zone: string) =>
     `${days} at ${pad(hour)}:${pad(minute)}${zone === localTimeZone() ? '' : ` (${zone})`}`;
@@ -163,8 +155,6 @@ export const RUN_OUTCOME_LABELS: Record<AutomationRunOutcome, string> = {
   stopped: 'Stopped',
 };
 
-/** The automation a successful `create_automation` call made, by its tool
- *  call (and run, when the step knows it). */
 export function automationNoticeFor(
   step: ToolStep,
   automations: readonly Automation[],
@@ -181,7 +171,6 @@ export function automationNoticeFor(
   );
 }
 
-/** A check-in session's automation id (`schedule:<id>`). */
 export function checkinScheduleId(sessionId: string): string | null {
   const id = sessionId.startsWith('schedule:')
     ? sessionId.slice('schedule:'.length)

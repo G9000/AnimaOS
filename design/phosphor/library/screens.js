@@ -184,7 +184,17 @@ const phScreenGroups = [
       [
         'conversation',
         'Compare quotes',
-        'Keep the recommendation, source files and totals together. Review before sending.',
+        'Your question is the heading and the answer is softer. Results sit on lines you can open.',
+      ],
+      [
+        'morning',
+        'Coming back',
+        'Earlier days and finished questions fold to one line. Only work Anima did on its own carries the orb.',
+      ],
+      [
+        'letter',
+        'Open a result',
+        'Open a file beside the chat and close it without losing your place.',
       ],
       [
         'chat',
@@ -339,8 +349,8 @@ const phScreenGroups = [
       ],
       [
         'agent-menu',
-        'Switch agent',
-        'Select the responding agent and keep the active one marked.',
+        'Anima menu',
+        'Reach chats, projects, waiting requests, settings and other agents from one place.',
       ],
       [
         'import',
@@ -441,7 +451,17 @@ const phScreenGroups = [
       [
         'mail-review',
         'Review a draft',
-        'Display the recipient, subject, message and attachment before sending.',
+        'Show the whole email inside the message box. Send it, leave it, or say what to change.',
+      ],
+      [
+        'mail-sent',
+        'Email sent',
+        'Replace the request with one line that opens what was sent.',
+      ],
+      [
+        'mail-open',
+        'Read the sent email',
+        'Show exactly what went out, with the chat still in view.',
       ],
       [
         'receipt',
@@ -707,9 +727,14 @@ const phScreenGroups = [
     'mic',
     [
       [
+        'live-call',
+        'Anima Live',
+        'Try the in-call controls with a sample camera or screen. The microphone, camera and screen capture stay off.',
+      ],
+      [
         'voice',
         'Listening',
-        'Show the original voice wave and live transcript. Playback uses no microphone.',
+        'Talk inside the message box with the chat in view. Dots move only while Anima listens.',
       ],
       [
         'speaking',
@@ -1450,7 +1475,18 @@ const phRelated = [
   ],
   [
     'Chat layouts',
-    ['chat', 'conversation', 'rich', 'diagram', 'plain', 'quiet', 'group', 'today'],
+    [
+      'chat',
+      'conversation',
+      'morning',
+      'letter',
+      'rich',
+      'diagram',
+      'plain',
+      'quiet',
+      'group',
+      'today',
+    ],
   ],
   [
     'Chat states',
@@ -1530,6 +1566,8 @@ const phRelated = [
       'approval',
       'access-rule',
       'mail-review',
+      'mail-sent',
+      'mail-open',
       'quote-changed',
       'done',
     ],
@@ -1620,6 +1658,7 @@ const phRelated = [
   [
     'Voice input',
     [
+      'live-call',
       'voice',
       'recording',
       'transcribe',

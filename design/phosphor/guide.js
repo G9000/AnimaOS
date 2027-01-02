@@ -234,7 +234,7 @@
     Setup: 'key computer user folder memory spark secure eye globe chip lock',
     Navigation:
       'left right down again plus close menu more search settings history external expand collapse filter return undo',
-    Chat: 'send mic chat speaker mail at attach share channel smile',
+    Chat: 'send mic hang-up chat speaker mail at attach share channel smile',
     Work: 'pencil doc focus copy download upload image list drive workflow calendar book agents idea code trash',
     Status:
       'info check alert off inbox bell clock play pause stop snooze pulse',
@@ -668,6 +668,8 @@
     }),
   );
   addFiles('Walkthrough & references', [
+    ['references/anima-app-walkthrough.html', 'Whole app walkthrough'],
+    ['references/anima-app-storyboard.png', 'Whole app storyboard'],
     ['references/anima-first-reply-flow.html', 'First reply walkthrough'],
     ['references/anima-first-reply-storyboard.png', 'First reply storyboard'],
     ['references/anima-onboarding-flow.html', 'Interactive walkthrough'],
@@ -713,7 +715,7 @@
     const pages = $$('[data-page]');
     const section = pages.some((node) => node.dataset.page === requested)
       ? requested
-      : 'overview';
+      : 'today';
     for (const page of pages) page.hidden = page.dataset.page !== section;
     for (const link of $$('[data-section]')) {
       if (link.dataset.section === section)

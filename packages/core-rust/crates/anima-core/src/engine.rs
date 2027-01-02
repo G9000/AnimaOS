@@ -862,6 +862,7 @@ where
                     final_response: Mutex::new(None),
                 };
                 let model_request = ModelGenerateRequest {
+                    stable_system_len: None,
                     system: if execution.is_some() && !definition.persona.is_empty() {
                         format!("{}\n\n{}", definition.persona, definition.system)
                     } else {

@@ -42,6 +42,19 @@
   --ph-field-active: #211920;
   --ph-focus: #fb86be;
   --ph-placeholder: #a7a3ae;
+
+  /* Clear surfaces. The black shows through, so nothing reads as a slab. */
+  --ph-glass: rgb(244 243 239 / 4.5%);
+  --ph-glass-hover: rgb(244 243 239 / 9%);
+  --ph-pane: rgb(12 10 12 / 80%);
+  --ph-edge: rgb(244 243 239 / 16%);
+  --ph-edge-strong: rgb(244 243 239 / 38%);
+  --ph-tint: rgb(239 103 177 / 14%);
+  --ph-tint-hover: rgb(239 103 177 / 24%);
+  --ph-tint-edge: rgb(251 134 190 / 60%);
+  --ph-tint-ink: #ffd3e3;
+  --ph-blur: blur(22px);
+
   --ph-success: #87d7a3;
   --ph-warning: #edbf76;
   --ph-error: #fa9a9a;

@@ -665,6 +665,7 @@ fn trial_request(
         }
     }
     ModelGenerateRequest {
+        stable_system_len: None,
         system,
         messages: vec![Message {
             id: uuid::Uuid::new_v4().to_string(),

@@ -39,7 +39,6 @@ it('undoes a look changed from chat by saving the one before', async () => {
 
   expect(save).toHaveBeenCalledWith(BASE);
   expect(readAppearancePreferences().showWork).toBe(false);
-  // The change is no longer in effect, so there is nothing to undo.
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 });
 

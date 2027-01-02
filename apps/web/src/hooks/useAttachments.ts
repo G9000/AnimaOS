@@ -17,7 +17,6 @@ export interface AttachmentOptions {
   chatKey: string | null;
   agentId: string | null;
   sessionId: string | null;
-  /** A chat clear starts a new attachment draft scope for the same session. */
   clearGeneration?: number;
   ensureSession(): Promise<string>;
   enabled: boolean;

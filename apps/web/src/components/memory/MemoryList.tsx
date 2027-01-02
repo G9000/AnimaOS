@@ -32,12 +32,10 @@ const TRAIL_EMPTY = 'Nothing else cites this memory.';
 
 export interface MemoryListProps {
   memories: readonly MemoryEntry[];
-  /** The loaded facts, for "Where it was used". */
   facts: readonly MemoryFact[];
   onEdit: (memory: Memory, patch: MemoryPatch) => Promise<boolean>;
   onDelete: (memory: Memory) => Promise<boolean>;
   onTrace: (memory: Memory) => Promise<MemoryEvidenceTrace | null>;
-  /** After an action the daemon took, so focus can move to the heading. */
   onDone: () => void;
 }
 
@@ -86,11 +84,12 @@ function MemoryRow({
   );
   const [trail, setTrail] = useState<Trail | null>(null);
   const [busy, setBusy] = useState(false);
-  // Closing the trail while it loads must not let the late answer reopen it.
+  // Why: closing the trail while it loads
+  // must not let the late answer reopen it.
   const trailRequest = useRef(0);
   const displayedMemory =
     mode === 'delete' && deleteSnapshot ? deleteSnapshot : memory;
-  // The daemon refuses a generic edit of a core entry (409); its panel owns it.
+  // Why: the daemon refuses a generic edit of a core entry.
   const coreBlock = coreBlockLabel(memory.tags);
 
   const toggleTrail = async () => {
@@ -298,8 +297,8 @@ function MemoryEditor({
 
   const trimmed = content.trim();
   const length = charCount(trimmed);
-  // The limit applies to text being changed: a memory already over it can
-  // still have its importance or tags edited.
+  // Why: the limit applies to changed text, so a
+  // longer memory can still have its tags edited.
   const contentChanged = trimmed !== memory.content;
   const tooLong = contentChanged && length > MAX_MEMORY_EDIT_CHARS;
   const tags = parseTagInput(tagText);
@@ -322,7 +321,6 @@ function MemoryEditor({
         if (!canSave) return;
         setSaving(true);
         const kept = await onSave(patch);
-        // A kept edit closes the form, which unmounts this component.
         if (!kept) setSaving(false);
       }}
     >

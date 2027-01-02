@@ -19,8 +19,6 @@ function problem(caught: unknown): string {
     : 'Your companion could not be reached.';
 }
 
-/** Reads what the draft asks this console to do, does it on the owner's
- *  word, and keeps its Undo until the next message. */
 export function useComposerIntents({
   draft,
   chatKey,
@@ -43,7 +41,6 @@ export function useComposerIntents({
     readIntent(draft, { look, nowMs: Date.now(), timeZone: localTimeZone() });
   const intent = useMemo(
     () => (enabled && apply ? read() : null),
-    // Read again when the words or the look change, not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [draft, look, enabled, apply === undefined],
   );
@@ -71,10 +68,9 @@ export function useComposerIntents({
     note,
     busy,
     dismissNote: () => setNote(null),
-    /** False when it could not be done: the words go back in the box. */
     run: (shown: ComposerIntent) =>
       attempt(async () => {
-        // "In 20 minutes" counts from now, not from when it was typed.
+        // Why: "in 20 minutes" counts from now, not from when it was typed.
         const current = read();
         const chosen = current?.kind === shown.kind ? current : shown;
         const undo = await apply?.(chosen);

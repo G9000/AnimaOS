@@ -110,7 +110,7 @@ function AccountContents({
   const canMutate = useRef(!disabled);
   canMutate.current = !disabled;
   const acceptSources = (next: ConnectedSource[]) => {
-    // An authorization transition invalidates retained previews immediately.
+    // Why: a sign-in change makes the previews already on screen invalid.
     const authority = (items: ConnectedSource[]) =>
       JSON.stringify(
         items.map((s) => [
@@ -175,7 +175,6 @@ function AccountContents({
       controller.abort();
       window.clearInterval(timer);
     };
-    // This subtree is remounted for each owner/connection generation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId, api]);
 

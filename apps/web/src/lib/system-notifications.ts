@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 
-/** Where desktop notifications stand in this browser. */
 export type NotificationPermissionState =
   | 'unsupported'
   | 'default'
@@ -12,11 +11,7 @@ function currentPermission(): NotificationPermissionState {
   return Notification.permission;
 }
 
-/**
- * The browser's notification permission, kept current: the owner can change
- * it from the site settings while the page is open, and the Permissions API
- * says so where it exists. Asking is always the owner's click.
- */
+// Why: the owner can change permission from the browser while the page is open.
 export function useNotificationPermission() {
   const [permission, setPermission] =
     useState<NotificationPermissionState>(currentPermission);
@@ -50,8 +45,6 @@ export function useNotificationPermission() {
   return { permission, request };
 }
 
-/** Shows a desktop notification; a click brings this tab forward. Returns
- *  whether one was shown. */
 export function showSystemNotification(
   title: string,
   options: { body: string; tag: string },

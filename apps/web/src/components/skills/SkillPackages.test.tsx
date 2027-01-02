@@ -208,7 +208,6 @@ describe('skill package review', () => {
     const { container } = render(
       <SkillDraftCard draft={draft} onApprove={approve} onReject={vi.fn()} />,
     );
-    // The proposal folds its steps and files under "See steps".
     await userEvent.click(screen.getByText('See steps'));
     const script = screen.getByText(/^scripts\/example\.sh \(/);
     expect(script).toBeVisible();

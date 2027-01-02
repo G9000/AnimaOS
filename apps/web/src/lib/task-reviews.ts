@@ -7,12 +7,8 @@ import type {
 
 import { proposalSkillName } from './learning';
 
-/** A finished task is worth looking back at from this many tool calls. */
 export const REVIEW_MIN_ACTIONS = 3;
 
-/** What the review line under a finished task shows. In Free mode lessons
- *  are kept at once and each can be undone; in Strict mode they wait in the
- *  Inbox. A used budget is a quiet cost guard, never a dead button. */
 export type TaskReviewView =
   | { kind: 'none' }
   | { kind: 'offer'; remaining: number | null; limit: number | null }
@@ -20,7 +16,6 @@ export type TaskReviewView =
   | { kind: 'reviewing' }
   | { kind: 'learned'; lessons: LearningProposal[] }
   | { kind: 'suggested'; count: number }
-  /** A new skill waits in Skills, where it is kept or discarded. */
   | { kind: 'skillWaits' }
   | { kind: 'skillKept'; name: string | null }
   | { kind: 'nothing' }
@@ -31,7 +26,6 @@ export function taskReviewView(
   policy: LearningPolicy | null,
 ): TaskReviewView {
   if (review) {
-    // An automatic review that found nothing, or failed, stays silent.
     const manual = review.trigger === 'manual';
     switch (review.state) {
       case 'queued':
@@ -70,7 +64,6 @@ export function taskReviewView(
         };
     }
   }
-  // Free mode reviews long tasks by itself; there is nothing to press.
   if (policy === null || policy.mode !== 'strict') return { kind: 'none' };
   if (policy.remaining === 0)
     return { kind: 'used', nextAtMs: policy.nextAvailableAtMs ?? null };
@@ -81,7 +74,6 @@ export function taskReviewView(
   };
 }
 
-/** Whether the daemon reviews this run by itself once it finishes. */
 export function autoReviews(run: Run, policy: LearningPolicy | null): boolean {
   if (policy === null || (policy.mode === 'strict' && !policy.autoEnabled))
     return false;
@@ -90,7 +82,6 @@ export function autoReviews(run: Run, policy: LearningPolicy | null): boolean {
   );
 }
 
-/** "3:42 PM", or "tomorrow at 3:42 PM", in the owner's own time zone. */
 export function nextReviewTime(atMs: number, now = Date.now()): string {
   const at = new Date(atMs);
   const time = at.toLocaleTimeString([], {
@@ -102,7 +93,6 @@ export function nextReviewTime(atMs: number, now = Date.now()): string {
     : `tomorrow at ${time}`;
 }
 
-/** The learning routes the chat's review lines use. */
 export interface TaskReviewApi {
   policy(
     agentId: string,

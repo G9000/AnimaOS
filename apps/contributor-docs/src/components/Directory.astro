@@ -1,0 +1,86 @@
+---
+/** A plain list of places to go: an icon, a name, and what you will find there. */
+interface Props {
+  items: { icon: string; title: string; href: string; text: string }[];
+}
+
+const { items } = Astro.props;
+const folder = '../../../../design/phosphor/icons/';
+const icons = import.meta.glob<string>(
+  '../../../../design/phosphor/icons/*.svg',
+  { eager: true, import: 'default', query: '?url' },
+);
+const iconUrl = (name: string) => {
+  const url = icons[`${folder}${name}.svg`];
+  if (!url) throw new Error(`Unknown pixel icon: ${name}`);
+  return url;
+};
+---
+
+<ul class="directory not-content">
+  {
+    items.map(({ icon, title, href, text }) => (
+      <li>
+        <a class="row" href={href}>
+          <img
+            class="anima-pixel"
+            src={iconUrl(icon)}
+            width="24"
+            height="24"
+            alt=""
+          />
+          <strong>{title}</strong>
+          <span>{text}</span>
+        </a>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .directory {
+    list-style: none;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    border-top: 1px solid var(--border);
+  }
+  li {
+    margin: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(9rem, 13rem) 1fr;
+    align-items: baseline;
+    gap: 1rem;
+    padding: 1rem 0;
+    color: var(--foreground);
+    text-decoration: none;
+  }
+  img {
+    align-self: start;
+  }
+  strong {
+    font-weight: 560;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 0.25em;
+    transition: text-decoration-color 120ms;
+  }
+  .row:hover strong {
+    text-decoration-color: var(--tint-edge);
+  }
+  span {
+    color: var(--muted-foreground);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+  @media (max-width: 40rem) {
+    .row {
+      grid-template-columns: 1.5rem 1fr;
+    }
+    span {
+      grid-column: 2;
+    }
+  }
+</style>

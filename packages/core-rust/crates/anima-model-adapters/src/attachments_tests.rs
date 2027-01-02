@@ -21,6 +21,7 @@ fn image(mime: &str, payload: &str) -> Attachment {
 
 fn request() -> ModelGenerateRequest {
     ModelGenerateRequest {
+        stable_system_len: None,
         system: "System".into(),
         temperature: None,
         max_tokens: None,

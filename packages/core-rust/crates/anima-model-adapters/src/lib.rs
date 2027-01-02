@@ -36,7 +36,7 @@ pub use chatgpt::{
 };
 pub use image::OpenAiImageAdapter;
 #[cfg(feature = "kokoro")]
-pub use kokoro::{onnx_environment, KokoroEngine};
+pub use kokoro::{onnx_cpu, onnx_environment, KokoroEngine};
 pub use models::{
     canonical_provider_id, context_window_tokens, estimate_cost_micros, model_info, model_table,
     price_usage, CostEstimate, ModelInfo, ModelPricing, CONTEXT_WINDOW_SETTING, PRICING_TABLE_DATE,
@@ -152,5 +152,7 @@ impl std::fmt::Debug for ProviderAdapterConfig {
 
 #[cfg(test)]
 mod attachments_tests;
+#[cfg(test)]
+mod prompt_reuse_tests;
 #[cfg(test)]
 mod tests;

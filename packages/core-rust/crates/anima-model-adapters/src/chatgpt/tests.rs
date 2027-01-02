@@ -346,6 +346,7 @@ async fn attachment_error_subscription_http_and_frames_keep_static_diagnostics()
 #[test]
 fn attachment_subscription_request_keeps_images_and_tool_history() {
     let mut request = ModelGenerateRequest {
+        stable_system_len: None,
         system: "System".into(),
         temperature: None,
         max_tokens: None,
@@ -465,6 +466,7 @@ fn subscription_request_keeps_anima_tool_history_and_disables_storage() {
         ("args".into(), DataValue::Object(BTreeMap::new())),
     ]));
     let request = ModelGenerateRequest {
+        stable_system_len: None,
         system: "Use Anima permissions".into(),
         temperature: Some(0.7),
         max_tokens: Some(1000),
@@ -520,6 +522,7 @@ fn subscription_request_omits_all_tool_controls_when_tools_are_absent_or_empty()
 #[test]
 fn subscription_no_tools_request_preserves_historical_function_call_and_result() {
     let request = ModelGenerateRequest {
+        stable_system_len: None,
         system: "Finish using the recorded result".into(),
         temperature: None,
         max_tokens: None,
@@ -666,6 +669,7 @@ async fn server(app: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
 
 fn request() -> ModelGenerateRequest {
     ModelGenerateRequest {
+        stable_system_len: None,
         system: "System".into(),
         messages: vec![message(MessageRole::User, "Hi", None)],
         temperature: None,

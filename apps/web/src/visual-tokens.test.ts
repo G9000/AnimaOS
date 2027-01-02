@@ -134,8 +134,7 @@ describe('Phosphor console visual contract', () => {
   });
 
   it('contains no legacy blue or purple accent tokens in production sources', () => {
-    // The owner-picked orb palette may offer violet; it is a choice, not an
-    // app accent.
+    // Why: the owner picks the orb's colours, so violet is allowed there.
     const accents = productionPaths
       .filter(
         (path) =>
@@ -199,7 +198,6 @@ describe('Phosphor console visual contract', () => {
     expect(
       cssRule(read('friendly.css'), '.friendly-shell .workspace-mobile-safe'),
     ).toContain('padding-bottom: 0');
-    // Settings render inside the app frame, so they take no safe area of their own.
     expect(read('components/SettingsPanel.tsx')).not.toContain('--safe-area-');
     expect(read('components/SettingsPanel.tsx')).not.toContain('fixed inset-0');
     expect(styles.match(/env\(safe-area-inset-bottom/g)).toHaveLength(1);

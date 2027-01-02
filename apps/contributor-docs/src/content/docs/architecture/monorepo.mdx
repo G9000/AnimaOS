@@ -14,7 +14,6 @@ animaos/
 ├── apps/
 │   ├── web/                # Web console (React, thin client of the daemon)
 │   ├── web-e2e/            # Playwright journeys for the console
-│   ├── playground/         # Interactive playground
 │   ├── docs/               # Public docs (Astro + Starlight)
 │   └── contributor-docs/   # This site
 ├── hosts/
@@ -39,7 +38,7 @@ animaos/
 └── dist-workspace.toml     # cargo-dist release config (only `anima` ships)
 ```
 
-Workspace names are `core-rust`, `rust-daemon`, `anima`, `workspace-dev`, and `@animaos/{sdk,cli,ui,web,web-e2e,playground,docs,contributor-docs,landing}`. Inspect the corresponding `package.json` for available scripts.
+Workspace names are `core-rust`, `rust-daemon`, `anima`, `workspace-dev`, and `@animaos/{sdk,cli,ui,web,web-e2e,docs,contributor-docs,landing}`. Inspect the corresponding `package.json` for available scripts.
 
 ## Rust Workspace
 
@@ -64,8 +63,8 @@ Details are under [Rust Core](/architecture/rust-core/).
 ## Dependency Shape
 
 ```
- sdk ◀── cli    web   playground        thin clients
-   └──────┬──────┴────────┘
+ sdk ◀── cli    web                     thin clients
+   └──────┬──────┘
           │  HTTP / SSE
           ▼
    hosts/anima  ──wraps──▶  hosts/rust-daemon (anima-daemon)
@@ -97,7 +96,7 @@ The TypeScript surfaces are thin clients of the Rust daemon. They own no executi
 
 - `sdk`: daemon HTTP/SSE clients (agents, sessions, runs, approvals, memories, connectors, automations, skills, logs, and more) and daemon-health helpers.
 - `cli`: the `animaos` command with `run`, `chat`, `create`, `launch`, `agents` and `assistant`.
-- `ui`: shared React UI primitives used by the web console and playground.
+- `ui`: shared React UI primitives.
 
 ### `hosts/rust-daemon/`
 

@@ -9,8 +9,8 @@ function publicHost(hostname: string): boolean {
     return false;
   if (host.startsWith('[')) {
     const address = host.slice(1, -1);
-    // Accept global unicast literals only; this also excludes mapped IPv4,
-    // unspecified, loopback, private, link-local and multicast addresses.
+    // Why: this excludes private, loopback,
+    // link-local, multicast and mapped IPv4 addresses.
     const first = Number.parseInt(address.split(':')[0], 16);
     return (
       first >= 0x2000 && first <= 0x3fff && !address.startsWith('2001:db8:')
@@ -34,7 +34,7 @@ function publicHost(hostname: string): boolean {
   return true;
 }
 
-/** Syntax/literal checks only. No DNS lookup or background request occurs. */
+// Why: this only checks the address and never makes a request.
 function safeSourceUrl(value: string): boolean {
   if (
     byteLength(value) > 2048 ||
@@ -56,7 +56,7 @@ function safeSourceUrl(value: string): boolean {
   }
 }
 
-/** Fail closed on an invalid projection; preserve complete URL bytes and rank. */
+// Why: an invalid list is refused whole, and addresses are kept exactly.
 export function webSources(value: unknown): WebSource[] {
   if (!Array.isArray(value) || value.length > 5) return [];
   const sources: WebSource[] = [];

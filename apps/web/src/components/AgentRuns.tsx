@@ -65,7 +65,6 @@ function readDraft(id: string): Draft {
         goalId: typeof saved.goalId === 'string' ? saved.goalId : null,
       };
   } catch {
-    /* A draft still works when browser storage is unavailable. */
   }
   return freshDraft();
 }
@@ -73,7 +72,6 @@ function storeDraft(id: string, draft: Draft) {
   try {
     sessionStorage.setItem(storageKey(id), JSON.stringify(draft));
   } catch {
-    /* Keep the in-memory draft. */
   }
 }
 const message = (error: unknown) =>

@@ -6,7 +6,6 @@ function UnavailableView() {
   );
 }
 
-// Keep route and selection changes synchronous. Only the view waits for its code.
 export function lazyView<Props extends object>(
   load: () => Promise<ComponentType<Props>>,
   fallback: ReactNode = <p role="status">Loading settings…</p>,

@@ -15,7 +15,6 @@ import {
   SettingsSection,
 } from '../settings/SettingsKit';
 
-/** The daemon accepts at most this many. */
 export const MAX_FALLBACKS = 3;
 
 interface Row extends ModelChoice {
@@ -26,7 +25,6 @@ function sameChoice(a: ModelChoice, b: ModelChoice): boolean {
   return a.provider === b.provider && a.model.trim() === b.model.trim();
 }
 
-/** Why a row can't be saved, or null when it can. */
 function problem(
   row: Row,
   index: number,
@@ -40,10 +38,6 @@ function problem(
   return null;
 }
 
-/**
- * The models tried, in order, when the main one fails before it starts
- * replying (spec 2026-10-19). Order matters, so rows move up and down.
- */
 export function FallbackModels({
   primary,
   fallbacks,
@@ -56,7 +50,6 @@ export function FallbackModels({
   fallbacks: readonly ModelChoice[];
   providers: readonly DaemonProvider[] | null;
   agentName?: string;
-  /** Resolves true when the daemon took the new list. */
   save: (fallbacks: ModelChoice[]) => Promise<boolean>;
   disabled?: boolean;
 }) {
@@ -67,7 +60,6 @@ export function FallbackModels({
   );
   const [busy, setBusy] = useState(false);
 
-  // An accepted save, or another agent, replaces the draft.
   useResetOnChange([savedKey], () => {
     setRows(
       (JSON.parse(savedKey) as ModelChoice[]).map((choice, key) => ({
@@ -83,7 +75,6 @@ export function FallbackModels({
       (providers ?? [])
         .map((provider) => provider.id)
         .filter((id) => !isMockProvider(id))
-        // A row keeps showing its own provider, even an unlisted or mock one.
         .concat(rows.map((row) => row.provider))
         .filter((id, i, all) => all.indexOf(id) === i),
     [providers, rows],
@@ -103,8 +94,6 @@ export function FallbackModels({
       return copy;
     });
   const add = () => {
-    // The first configured provider other than the primary's, else the first
-    // real one.
     const real = (providers ?? []).filter((p) => !isMockProvider(p.id));
     const provider =
       real.find((p) => p.configured && p.id !== primary.provider)?.id ??

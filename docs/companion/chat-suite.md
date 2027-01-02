@@ -1,6 +1,6 @@
 # Conversation controls
 
-Each direct web chat has **Model & thinking**, **Tools**, **Second opinion**, **Reports**, and **Share** controls above the conversation. These controls apply to the selected chat.
+Each direct web chat has **Model & thinking**, **Tools**, **Reports**, and **Share** controls above the conversation. These controls apply to the selected chat.
 
 ## Model and thinking
 
@@ -24,9 +24,19 @@ Updates and pin changes use optimistic revisions. A stale update returns a confl
 
 ## Second opinions
 
-Choose a separate reviewer in Model & thinking, then request a second opinion on the latest saved answer. `/review [focus]` requests the same operation with an optional focus. Opening the panel alone does not call a model. The API can also select a saved answer by message ID.
+Second opinions are off by default. Turn them on under **Settings → Model and skills → Second opinion**. Your agent then puts a **Second opinion** button under a reply when a wrong answer would matter or it is unsure, such as money, health, legal or difficult technical questions. Greetings and routine answers get no button. The button does nothing until you select it, so offering one starts no extra model call. Spoken replies never offer one.
 
-The reviewer receives the saved answer, its preceding owner prompt and bounded status summaries of recorded actions. This is limited evidence, not independent confirmation that an action succeeded. Quoted content is treated as untrusted. The reviewer has no tools, does not run the answer again, and cannot modify the primary model or perform an action. A model alias or another transport for the same underlying model does not qualify as an independent reviewer.
+`/review [focus]` checks the latest saved answer at any time, even while the setting is off. The API can also select a saved answer by message ID.
+
+Choose who gives the opinion in the same setting:
+
+- **Same model** (default): the model this chat uses, with a clean start.
+- **Another model**: one model you pick for every chat.
+- **One of your agents**: that agent's own model and personality. It does not use its memory, knowledge or tools, and nothing is added to its chats.
+
+A reviewer set for one chat through the API wins over this setting.
+
+Every reviewer sees only the saved answer, its preceding owner prompt and bounded status summaries of recorded actions. This is limited evidence, not independent confirmation that an action succeeded. The same model can repeat its own mistakes, so choose another model or agent when you want a more independent check. Quoted content is treated as untrusted. The reviewer has no tools, does not run the answer again, and cannot modify the primary model or perform an action.
 
 Review records show running, completed, failed, cancelled, unavailable or interrupted status. They support explicit cancellation. Each provider attempt has a 60-second deadline; at most two physical review attempts run concurrently, within the existing shared execution budgets. Findings are bounded. A restart marks unfinished reviews interrupted and does not replay them. Clearing or deleting the conversation cancels its review work. A completed review is advice, not an approval.
 

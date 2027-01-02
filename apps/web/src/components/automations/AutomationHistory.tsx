@@ -12,15 +12,11 @@ import { DeliveryReceipt } from './DeliveryReceipt';
 import { daemon } from '../../lib/daemon-api';
 import { revealInvisible } from '../../lib/skills';
 
-/** Goes to the main chat, at this run's card when it is loaded. */
 export type ShowInChat = (target: {
   automationId: string;
-  /** Absent when the whole automation is meant, not one run. */
   runId?: string | null;
 }) => void;
 
-/** An automation's latest runs, newest first (spec §9.1, §15.4). Everything a
- *  run said is in the main chat, so each run offers to show it there. */
 export function AutomationHistory({
   agentId,
   automation,
@@ -32,7 +28,6 @@ export function AutomationHistory({
 }: {
   agentId: string;
   automation: Automation;
-  /** `LiveState.automationsVersion`: a new run reads the list again. */
   version: number;
   online: boolean;
   onResend?: AutomationCardActions['onResend'];

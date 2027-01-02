@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
+mod recall;
 mod routing;
 
 pub(super) async fn fixture(

@@ -20,11 +20,9 @@ import { useSessionLedger, type SessionLedger } from './useSessionRuns';
 import { useLatest } from './useLatest';
 import { useRenderScope } from './useRenderScope';
 
-/** Live events of one kind settle this long before what they change is read. */
 export const LIVE_REFRESH_DELAY_MS = 150;
 
 type Refresh = 'sessions' | 'session' | 'messages' | 'runs';
-/** The refreshes that belong to the open session, not the whole sidebar. */
 const SESSION_REFRESHES: readonly Refresh[] = ['session', 'messages', 'runs'];
 
 export interface LiveSessionTarget {
@@ -33,58 +31,33 @@ export interface LiveSessionTarget {
 }
 
 export interface LiveSessionOptions {
-  /** The companion whose event stream the page reads (one connection). */
   agentId: string | null;
-  /** The open session (a helper's too), or null for a new chat. */
   session: LiveSessionTarget | null;
-  /** Who a finished reply in the open session is credited to. */
   replyName: string;
-  /** The sidebar listing's active runs for the open session, if listed. */
   listedActiveRuns: number | null;
-  /** The open session's loaded history. */
   messages: readonly SessionMessage[];
-  /** Runs whose end the view waits for, such as a Telegram reply's. */
   watchedRunIds?: readonly string[];
   refreshSessions: () => void;
   refreshMessages: () => void;
-  /** Reads the open session's own record again, for one the sidebar does
-   *  not list (S3b-G). */
   refreshSession?: () => void;
 }
 
 export interface LiveSessionView {
   status: AgentStreamStatus;
-  /** Every live run of the companion and its helpers. */
   state: LiveState;
-  /** The open session's runs, oldest first: the stream's view of each,
-   *  then the ledger's record for the rest. */
   runs: LiveRun[];
-  /** The open session's reply in progress. */
   activeRun: Run | null;
-  /** The open session's runs still going, as the open stream counts them
-   *  (its snapshot has every active run); null while it is not open. */
   activeRunCount: number | null;
-  /** The newest finished reply, for a polite live region (spec §15.5). */
   announcement: string;
-  /** The open session's ledger: its runs on screen, the number of the read
-   *  they came from (null before the session's first), and how many reads
-   *  have begun. */
   ledger: SessionLedger;
-  /** Reads the open session's ledger again. */
   refreshRuns: () => void;
-  /** Reads the sidebar, the open session's messages and its ledger again
-   *  once a burst settles, as a stream event's refreshes do (S3b-F). */
   refreshAllSoon: () => void;
-  /** Shows a run the daemon just accepted into the open session until the
-   *  stream or a later ledger read has it. */
   seedRun: (run: Run) => void;
 }
 
-/** An accepted run shown before the stream or the ledger has it. */
 interface SeededRun {
   key: string;
   run: Run;
-  /** The ledger reads begun when it was accepted. */
   after: number;
 }
 
@@ -100,16 +73,6 @@ function clearTimers(timers: Map<Refresh, number>, kinds: readonly Refresh[]) {
   }
 }
 
-/**
- * The companion's event stream as the open session uses it (spec §6,
- * §15.5): session events refresh the sidebar, message events the open
- * session (and `session.updated` its record), and lifecycle events its
- * ledger runs, each after a 150 ms settle; a snapshot or resync refreshes
- * the sidebar, messages and ledger. Without the stream
- * the ledger is read again when the listing's count of active runs moves,
- * and, once per run, when history shows a run the view thinks is still
- * going (or one it waits for).
- */
 export function useLiveSession({
   agentId,
   session,
@@ -125,8 +88,6 @@ export function useLiveSession({
   const sessionId = session?.sessionId ?? null;
   const key =
     sessionAgentId && sessionId ? `${sessionAgentId}\u0000${sessionId}` : null;
-  // Its reads are numbered as they begin, so a caller can wait for one
-  // that began after something happened.
   const ledger = useSessionLedger(sessionAgentId, sessionId);
   const refreshLedger = ledger.refresh;
   const refreshRuns = useCallback(() => {
@@ -145,19 +106,16 @@ export function useLiveSession({
     setAnnounced(null);
   }
   const timersRef = useRef(new Map<Refresh, number>());
-  // A companion's refreshes end with it (and with the view); the open
-  // session's end when another opens, which reads its own on open.
   useEffect(() => {
     const timers = timersRef.current;
     return () => clearTimers(timers, ['sessions', ...SESSION_REFRESHES]);
   }, [agentId]);
   useEffect(() => {
-    // A reply announced in the session left behind is not read again when
-    // it is reopened.
+    // Why: an old announcement must not be read
+    // aloud again when the chat is reopened.
     const timers = timersRef.current;
     return () => clearTimers(timers, SESSION_REFRESHES);
   }, [key]);
-  /** Runs `refresh` once events of one kind settle. */
   const refreshSoon = (kind: Refresh, refresh: () => void) => {
     clearTimers(timersRef.current, [kind]);
     timersRef.current.set(
@@ -169,7 +127,6 @@ export function useLiveSession({
     );
   };
 
-  /** Finished replies already announced, so a repeat is not read again. */
   const announcedRunsRef = useRef(new Set<string>());
   const announce = (openKey: string, runId: string) => {
     const done = announcedRunsRef.current;
@@ -178,7 +135,7 @@ export function useLiveSession({
     if (done.size > MAX_FINISHED_LIVE_RUNS)
       done.delete(done.values().next().value as string);
     const text = `${replyName} replied.`;
-    // A second reply differs by a trailing space so it is read again.
+    // Why: a trailing space makes screen readers read the same reply again.
     setAnnounced((current) => ({
       key: openKey,
       text:
@@ -194,7 +151,6 @@ export function useLiveSession({
 
   const onEvent = (event: AgentEvent) => {
     if (event.type === 'stream.snapshot' || event.type === 'stream.resync') {
-      // A new stream, or one that fell behind: read again what is shown.
       refreshAllSoon();
       return;
     }
@@ -208,8 +164,6 @@ export function useLiveSession({
       event.sessionId !== sessionId
     )
       return;
-    // The open session's own change (a summary, or its deletion elsewhere)
-    // shows through its messages too.
     if (
       event.type === 'message.created' ||
       sessionChange ||
@@ -218,7 +172,6 @@ export function useLiveSession({
       refreshSoon('messages', refreshMessages);
     if (lifecycle || event.type === 'session.cleared')
       refreshSoon('runs', refreshRuns);
-    // Its title, trimmed context and compaction error live on its record.
     if (
       (event.type === 'session.updated' || event.type === 'session.cleared') &&
       refreshSession
@@ -228,8 +181,6 @@ export function useLiveSession({
   };
   const live = useAgentEvents(agentId, onEvent);
 
-  // Accepted runs fill the gap between the daemon's answer and the
-  // stream's `run.queued` or the ledger's next read (spec §15.2).
   const [seeds, setSeeds] = useState(NO_SEEDS);
   const keyRef = useLatest(key);
   const seedRun = useCallback(
@@ -271,8 +222,7 @@ export function useLiveSession({
     ? runs.filter((item) => !isTerminalRunStatus(item.run.status)).length
     : null;
 
-  // Without the stream nothing says a run ended: the listing's count moving
-  // does (the sidebar polls).
+  // Why: without the stream, only the listing's count shows that a run ended.
   const listedRef = useRef<{ key: string; count: number } | null>(null);
   useEffect(() => {
     if (!key || listedActiveRuns === null) return;
@@ -283,17 +233,12 @@ export function useLiveSession({
       previous?.key === key &&
       previous.count !== listedActiveRuns
     )
-      // The ledger updates only after the awaited daemon request settles.
       // eslint-disable-next-line react/set-state-in-effect
       void refreshRuns();
   }, [key, listedActiveRuns, streamOpen, refreshRuns]);
 
-  // A run's messages are committed when it ends: history showing a run the
-  // view thinks is still going, or one it waits for, prompts one read of
-  // the ledger. A run checked once is not read again, found or not. A
-  // finished run's messages committed drop its steps and tool cards from
-  // live state (S3b-B): the transcript renders it from history from then
-  // on, so the stream's own copy just holds memory.
+  // Why: history holding an unfinished run means
+  // its end was missed; each run is checked once.
   const checkedRef = useRef(new Set<string>());
   useEffect(() => {
     checkedRef.current.clear();
@@ -323,7 +268,6 @@ export function useLiveSession({
       checkedRef.current.add(runId);
       stale = true;
     }
-    // The ledger updates only after the awaited daemon request settles.
     // eslint-disable-next-line react/set-state-in-effect
     if (stale) void refreshRuns();
   }, [key, messages, runs, watchedRunIds, refreshRuns, trimFinishedRun]);

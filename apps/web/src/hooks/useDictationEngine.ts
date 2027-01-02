@@ -30,8 +30,7 @@ function initialEngine(
   return preference === 'local' ? 'local' : 'browser';
 }
 
-/** The control is keyed by chat and preference. Resolve the engine before
- * requesting the mic. A failed local operation never switches speech services. */
+// Why: a failed local engine must never switch speech to another service.
 export function useDictationEngine(
   preference: VoiceSettings['dictationEngine'],
   scope?: NativeVoiceScope,
@@ -44,7 +43,7 @@ export function useDictationEngine(
   const revision = useWhisperRevision(
     initial === 'checking' && choice !== 'local',
   );
-  // Another tab can finish installing while the current draft is being dictated.
+  // Why: another tab can finish installing while this draft is being dictated.
   const engine = revision !== checked && !recording ? 'checking' : choice;
   const agent = scope?.agentId;
   const session = scope?.sessionId;

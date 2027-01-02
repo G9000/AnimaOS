@@ -21,7 +21,6 @@ type Props = {
   ) => Promise<WorkspaceContextView>;
 };
 
-/** Changing agents unmounts all drafts and pending requests from the previous agent. */
 export function WorkspaceContextPanel(props: Props) {
   const [attempt, setAttempt] = useState(0);
   const reload = useCallback(() => setAttempt((value) => value + 1), []);

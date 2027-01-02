@@ -37,7 +37,8 @@ With an execution context, including [Harness](/architecture/rust-core/anima-har
 
 ```rust
 pub struct ModelGenerateRequest {
-    pub system: String,            // assembled system prompt
+    pub system: String,            // assembled system prompt, always complete
+    pub stable_system_len: Option<usize>, // leading bytes expected to repeat next time
     pub messages: Vec<Message>,    // conversation so far
     pub temperature: Option<f64>,
     pub max_tokens: Option<u32>,
@@ -58,6 +59,8 @@ pub enum ModelStreamFrame {
 }
 ```
 
+`stable_system_len` is a hint for reusing a provider's prompt cache. Use `None` for a one-off call. `cacheable_system()` returns the two parts, and an adapter may ignore it and send `system` as one text.
+
 `TokenUsage` carries `prompt_tokens`, `completion_tokens`, `total_tokens`, `cached_prompt_tokens` (included in prompt) and `reasoning_tokens` (included in completion). Errors are plain `String`s; adapters format them predictably (`"{Provider} API error ({status}): {body}"`, optional trailing `(retry after Ns)`) so `classify_model_error` can read a `ModelFailureKind` back out: rate limited, overloaded, billing, auth failed, model not found, timeout, transport, context too long, bad request or other.
 
 Real implementations live in [anima-model-adapters](/architecture/rust-core/model-adapters/), not in the core and not in the daemon.
@@ -73,6 +76,7 @@ pub trait Provider: Send + Sync {
     fn description(&self) -> &str;
     fn priority(&self) -> u8 { 0 }                       // higher runs earlier
     fn refresh_each_model_request(&self) -> bool { false }
+    fn stable_between_messages(&self) -> bool { false }  // goes with the fixed instructions
     async fn get(&self, runtime: &AgentRuntime, message: &Message)
         -> Result<ProviderResult, String>;
 }
@@ -83,7 +87,7 @@ pub struct ProviderResult {
 }
 ```
 
-Providers inject dynamic context under `## Context` as `[name]: text`. By default each provider is called once per run and its text is reused; set `refresh_each_model_request` for context that must be reread. An `Err` fails the run.
+Providers inject dynamic context as `[name]: text` under `## Current context`, or under `## Context` when `stable_between_messages` returns true. By default each provider is called once per run and its text is reused; set `refresh_each_model_request` for context that must be reread. An `Err` fails the run.
 
 The daemon registers two providers for every agent (`components.rs`): `recent_memories` (relevant saved memories for the owner's message, lexical first, topped up with semantic matches, bounded to six records) and `local_time`.
 

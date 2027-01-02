@@ -42,6 +42,7 @@ export type PhosphorIconName =
   | 'focus'
   | 'folder'
   | 'globe'
+  | 'hang-up'
   | 'hash'
   | 'history'
   | 'idea'

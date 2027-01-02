@@ -73,6 +73,7 @@ fn decode_fixture(bytes: &[u8]) -> Result<(AgentConfig, ModelGenerateRequest), &
     Ok((
         config,
         ModelGenerateRequest {
+            stable_system_len: None,
             system,
             messages,
             temperature,

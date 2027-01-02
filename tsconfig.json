@@ -22,9 +22,6 @@
       "path": "./packages/ui"
     },
     {
-      "path": "./apps/playground"
-    },
-    {
       "path": "./apps/docs"
     },
     {

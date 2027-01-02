@@ -14,33 +14,23 @@ import { pendingApprovals, type LiveState } from '../lib/session-events';
 import { useResetOnChange } from './useResetOnChange';
 export interface ApprovalsOptions {
   agentId: string;
-  /** The companion stream's pending approvals. */
   streamApprovals: LiveState['approvals'];
-  /** While open, the stream's pending approvals are the ones shown. */
   streamOpen: boolean;
-  /** `LiveState.epoch`: bumped by every snapshot and resync. */
   epoch: number;
-  /** Bumped when the policy changed outside this page: read it again. */
   policyRevision?: number;
 }
 
 export interface ApprovalsView {
-  /** Waiting for the owner, oldest first. */
   pending: Approval[];
-  /** Decided in the last 30 days, newest first. */
   decided: Approval[];
   hasMoreDecided: boolean;
   loadMoreDecided: () => void;
-  /** Null until read. */
   policy: ApprovalPolicy | null;
   rules: ApprovalRule[];
-  /** The tools a rule can cover. */
   tools: ApprovalTool[];
   error: string | null;
-  /** True when the daemon kept the rule. */
   addRule: (tool: string, matcher: ApprovalMatcher) => Promise<boolean>;
   removeRule: (rule: ApprovalRule) => Promise<void>;
-  /** Reads the lists again, as a decision made without the stream needs. */
   refresh: () => void;
 }
 
@@ -52,7 +42,6 @@ function message(error: unknown): string {
     : COMPANION_UNREACHABLE;
 }
 
-/** The Approvals page's data (spec §15.4, §15.5 `useApprovals`). */
 export function useApprovals({
   agentId,
   streamApprovals,
@@ -66,8 +55,8 @@ export function useApprovals({
   const [policy, setPolicy] = useState<ApprovalPolicy | null>(null);
   const [rules, setRules] = useState<ApprovalRule[]>([]);
   const [tools, setTools] = useState<ApprovalTool[]>([]);
-  // Each source keeps its own error, so one read failing neither hides
-  // the others' results nor is cleared by an unrelated success.
+  // Why: one failed read must not hide the
+  // others or be cleared by their success.
   const [errors, setErrors] = useState<Record<ErrorSource, string | null>>({
     pending: null,
     decided: null,
@@ -83,8 +72,6 @@ export function useApprovals({
   );
   const [reads, setReads] = useState(0);
   const refresh = useCallback(() => setReads((value) => value + 1), []);
-  // A settled approval leaves the stream's pending set: the decided list
-  // has a new entry.
   const pendingKey = Object.keys(streamApprovals).sort().join('\u0000');
   useResetOnChange([agentId, policyRevision], () => {
     setPolicy(null);
@@ -93,7 +80,6 @@ export function useApprovals({
   });
   const loadMore = useRef<AbortController | null>(null);
 
-  // No load-more outlives the list it would extend.
   useEffect(() => () => loadMore.current?.abort(), []);
 
   useEffect(() => {

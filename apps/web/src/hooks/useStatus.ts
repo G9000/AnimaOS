@@ -5,9 +5,7 @@ import { daemon } from '../lib/daemon-api';
 import { STATUS_POLL_MS, statusErrorMessage } from '../lib/status';
 
 export interface StatusOptions {
-  /** False while the daemon is offline: nothing is read. */
   enabled: boolean;
-  /** `LiveState.epoch`: bumped by every snapshot and resync. */
   epoch: number;
 }
 
@@ -15,14 +13,10 @@ export interface StatusView {
   status: DaemonStatus | null;
   loaded: boolean;
   error: string | null;
-  /** The HTTP status of the failed read, when the daemon refused it. */
   errorStatus: number | null;
   refresh: () => void;
 }
 
-/** The Health page's data (spec §15.4): the status aggregate, read on mount,
- *  on an epoch change, and every `STATUS_POLL_MS`. A failed read keeps the
- *  last status; an unchanged answer keeps its object. */
 export function useStatus({ enabled, epoch }: StatusOptions): StatusView {
   const [status, setStatus] = useState<DaemonStatus | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -30,7 +24,6 @@ export function useStatus({ enabled, epoch }: StatusOptions): StatusView {
     message: string;
     status: number | null;
   } | null>(null);
-  // The newest read wins; a late answer to an older one is dropped.
   const sequence = useRef(0);
   const unmounted = useRef(false);
   const stopped = useRef(false);
@@ -50,7 +43,7 @@ export function useStatus({ enabled, epoch }: StatusOptions): StatusView {
     } catch (error) {
       if (unmounted.current || mine !== sequence.current) return;
       const failed = statusErrorMessage(error);
-      // An older daemon will not grow the route while the page is open.
+      // Why: an older daemon will not gain this route while the page is open.
       stopped.current = failed.status === 404;
       setFailure(failed);
     }
@@ -67,7 +60,6 @@ export function useStatus({ enabled, epoch }: StatusOptions): StatusView {
   useEffect(() => {
     if (!enabled) return;
     stopped.current = false;
-    // State changes only after the awaited daemon response, including failures.
     // eslint-disable-next-line react/set-state-in-effect
     void load();
     const timer = setInterval(() => {

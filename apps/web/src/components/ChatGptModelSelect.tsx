@@ -116,8 +116,8 @@ export function ChatGptModelSelect({
         type="button"
         className="ui-button"
         disabled={disabled || connectionPending || metadata.busy}
-        // While the picker believes ChatGPT is disconnected, the button
-        // re-reads instead: the account may have been connected elsewhere.
+        // Why: the account may have been connected
+        // elsewhere, so re-read instead of refreshing.
         onClick={() =>
           void (
             snapshot?.state === 'disconnected'

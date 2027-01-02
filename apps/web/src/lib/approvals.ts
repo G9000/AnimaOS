@@ -12,17 +12,13 @@ import {
 import { daemon } from './daemon-api';
 import type { LiveState } from './session-events';
 
-/** The daemon's bound on a matcher value (`MAX_MATCHER_VALUE_CHARS`). */
 export const MAX_MATCHER_VALUE_CHARS = 512;
 
-/** What the owner sees when a request never reached the daemon. */
 export const COMPANION_UNREACHABLE =
   'Could not reach your companion. Try again.';
 export const REPEAT_ACCESS_EXPIRED =
   'Repeat access is unavailable. If the request is still pending, choose Allow once or Deny.';
 
-/** Sends the owner's decision with the approval's own revision; answers
- *  null when it went through, otherwise the message to show. */
 export type ApprovalDecide = (
   approval: Approval,
   input: Omit<ApprovalDecisionInput, 'revision'>,
@@ -51,12 +47,11 @@ export const MATCHER_KIND_LABELS: Record<ApprovalMatcherKind, string> = {
   any: 'Any call of this tool',
 };
 
-/** What a rule or allowance covers, in words. */
 export function describeMatcher(
   tool: string,
   matcher: ApprovalMatcher,
 ): string {
-  // The model chose these values: show hidden characters as escapes.
+  // Why: the model chose these values, so hidden characters are shown.
   const value = revealHiddenCharacters(matcher.value);
   tool = revealHiddenCharacters(tool);
   switch (matcher.kind) {
@@ -71,8 +66,8 @@ export function describeMatcher(
   }
 }
 
-/** Commands that can run or fetch almost anything: a rule starting with
- *  one of them is no real limit. `python` also covers `python3.12`. */
+// Why: these can run or fetch almost anything,
+// so a rule on them is no real limit.
 const BROAD_COMMANDS: ReadonlySet<string> = new Set([
   'curl',
   'wget',
@@ -101,8 +96,6 @@ const BROAD_COMMANDS: ReadonlySet<string> = new Set([
   'ssh',
 ]);
 
-/** True when a rule or allowance on this matcher would let the companion
- *  run almost anything, including changing its own approval settings. */
 export function isBroadExecMatcher(
   riskClass: RiskClass,
   matcher: ApprovalMatcher,
@@ -111,8 +104,6 @@ export function isBroadExecMatcher(
   if (matcher.kind === 'any') return true;
   if (matcher.kind !== 'command_prefix') return false;
   const [word = ''] = matcher.value.trim().split(/\s+/);
-  // Like the daemon's `is_wrapper`: `/usr/bin/python3`, `bash.exe` and
-  // `Python` count as the command they name.
   const base = word.split(/[/\\]/).pop() ?? word;
   const first = base.toLowerCase().replace(/\.exe$/, '');
   return BROAD_COMMANDS.has(first) || /^python[\d.]*$/.test(first);
@@ -120,8 +111,8 @@ export function isBroadExecMatcher(
 
 const HIDDEN_CHARACTERS = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 
-/** Writes zero-width and direction-changing characters out as `\u{…}`, so
- *  text cannot look different from what it is. */
+// Why: hidden and direction-changing characters
+// can make text look like something else.
 export function revealHiddenCharacters(text: string): string {
   return text.replace(
     HIDDEN_CHARACTERS,
@@ -152,7 +143,6 @@ export const decideApproval: ApprovalDecide = async (approval, input) => {
   }
 };
 
-/** How an approval ended, in a few words. */
 export function approvalOutcome(approval: Approval): string {
   const resolution = approval.resolution;
   switch (approval.status) {
@@ -177,7 +167,6 @@ export function approvalOutcome(approval: Approval): string {
   }
 }
 
-/** When it was settled, or asked while it is still pending. */
 export function resolvedAt(approval: Approval): number {
   return approval.resolution?.resolvedAtMs ?? approval.createdAtMs;
 }
@@ -191,9 +180,6 @@ export function formatWhen(ms: number): string {
   });
 }
 
-/** Approvals waiting for the owner: the stream's while it is open (every
- *  pending one of the companion and its helpers), else the listed
- *  sessions' counts. */
 export function pendingApprovalCount(
   approvals: LiveState['approvals'],
   streamOpen: boolean,

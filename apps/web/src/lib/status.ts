@@ -29,7 +29,6 @@ export interface HealthCard {
   link?: { label: string; hash: string };
 }
 
-/** What a failed status read says, and the HTTP status behind it. */
 export function statusErrorMessage(error: unknown): {
   message: string;
   status: number | null;
@@ -51,7 +50,6 @@ export function approvalsSummary(pending: number): string {
     : `${pending} requests are waiting for you`;
 }
 
-/** `45s`, `12m`, `3h 05m`, `2d 4h`. */
 export function formatUptime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
   if (total < 60) return `${total}s`;
@@ -65,13 +63,10 @@ export function formatUptime(seconds: number): string {
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
-/** The Health page's cards, in a fixed order (spec §15.4). Every string may
- *  hold daemon text, so the page shows them through `RevealedText`. */
 export function healthCards(status: DaemonStatus): HealthCard[] {
   const { readiness, storage, automations, runs } = status;
   const history = storage.history;
   const configured = status.providers.filter((provider) => provider.configured);
-  // The daemon calls a connector that is up `ready`.
   const notReady = status.connectors.filter(
     (connector) => connector.enabled && connector.status !== 'ready',
   );

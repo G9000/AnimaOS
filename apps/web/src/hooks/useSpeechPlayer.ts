@@ -52,8 +52,8 @@ interface SpeechSnapshot {
   readonly cleanupCertain: boolean;
 }
 
-// A single page owner survives component unmount while aborted fetch, DELETE, or
-// a browser play promise is still unsettled. No second operation is queued.
+// Why: only one sound may be active, even
+// while a cancelled one is still ending.
 let pageOwner: SpeechOwner | null = null;
 let ownerView: SpeechSnapshot | null = null;
 const ownerSubscribers = new Set<() => void>();
@@ -149,7 +149,8 @@ function detachPlayer(owner: SpeechOwner): boolean {
     owner.player = null;
     owner.url = null;
   } else {
-    // The browser may still own a player or URL. Keep their owner until reload.
+    // Why: the browser may still hold the
+    // player, so keep its owner until reload.
     owner.cleanupCertain = false;
     owner.phase = 'cleanup';
     owner.blob = null;
@@ -162,8 +163,7 @@ function retire(owner: SpeechOwner) {
   if (owner.retired) return;
   owner.retired = true;
   owner.blob = null;
-  // Establish the DELETE obligation before abort or media cleanup can release
-  // a fully settled owner. Its 2s signal is independent of the POST signal.
+  // Why: cancel must be owed before cleanup can release the owner.
   const needsCancel =
     owner.postStarted &&
     !owner.cancelStarted &&
@@ -304,7 +304,7 @@ export function useSpeechPlayer(
         }
       };
       player.src = url;
-      // Install rejection observation immediately, including a synchronous throw.
+      // Why: a rejected play promise must be handled at once.
       Promise.resolve(player.play()).then(
         () => {
           owned.playSettled = true;

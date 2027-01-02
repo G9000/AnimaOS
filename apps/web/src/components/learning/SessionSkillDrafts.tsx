@@ -8,8 +8,6 @@ import { SkillSupportingFiles } from '../skills/SkillSupportingFiles';
 
 type Outcome = 'kept' | 'discarded';
 
-/** Skill drafts anima proposed in this conversation, offered where they were
- *  learned (spec §15.4). The Skills page keeps the full review and editor. */
 export function SessionSkillDrafts({
   sessionId,
   version,
@@ -18,7 +16,6 @@ export function SessionSkillDrafts({
   onReview,
 }: {
   sessionId: string;
-  /** `LiveState.skillsVersion`: drafts are read again when it moves. */
   version: number;
   epoch: number;
   enabled: boolean;
@@ -46,7 +43,6 @@ export function SessionSkillDrafts({
             ),
           );
         },
-        // The Skills page reports read errors; here a draft is optional.
         () => undefined,
       );
     return () => controller.abort();

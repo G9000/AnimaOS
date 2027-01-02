@@ -139,7 +139,6 @@ export function BrowserTaskControls({
       mounted.current = false;
       controller.current?.abort();
     };
-    // The owner/run identity owns the read; changing a draft does not reload it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, api]);
 

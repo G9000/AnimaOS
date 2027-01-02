@@ -15,8 +15,8 @@ it('does not mount owner children until access is verified', async () => {
   expect(screen.queryByText('Owner workspace')).not.toBeInTheDocument();
   resolve(Response.json({}));
   expect(await screen.findByText('Owner workspace')).toBeInTheDocument();
-  // A launch URL can still contain its one-time login code before the owner
-  // unlocks this gate. The preflight must send only its origin as referrer.
+  // Why: the launch URL can hold a one-time login
+  // code, so only its origin may be sent as referrer.
   expect(fetch).toHaveBeenCalledWith('/api/capabilities', expect.objectContaining({ method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error', referrerPolicy: 'origin' }));
 });
 

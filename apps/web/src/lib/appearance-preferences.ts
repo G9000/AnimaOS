@@ -21,16 +21,13 @@ export const APPEARANCE_ACCENT_HEX: Record<AppearanceAccent, string> = {
   paper: '#ECE6DA',
 };
 
-/** The preset accents, or `custom` for the owner's own colour. */
 export type AccentChoice = AppearanceAccent | 'custom';
 export const DEFAULT_CUSTOM_ACCENT = '#e94dab';
 
-/** `#` and six hex digits. */
 export function isHexColour(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 }
 
-/** The accent in effect, as `#rrggbb`. */
 export function accentHex({
   accent,
   customAccent,
@@ -46,8 +43,8 @@ function relativeLuminance(channels: number[]) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-// Keep the owner's hue for focus and links, lifting or darkening only as
-// needed for 4.5:1 against raised fields in the active theme.
+// Why: links and focus need 4.5:1 contrast
+// against raised fields in either theme.
 function accentInk(channels: number[], light: boolean): string {
   const surface = relativeLuminance(light ? [231, 228, 231] : [34, 34, 38]);
   const toward = light ? 0 : 255;
@@ -89,16 +86,11 @@ export type AppearanceDensity = (typeof APPEARANCE_DENSITIES)[number];
 export interface AppearancePreferences {
   theme: AppearanceTheme;
   accent: AccentChoice;
-  /** The owner's own accent as `#rrggbb`, kept while a preset is chosen. */
   customAccent: string;
   textSize: AppearanceTextSize;
   density: AppearanceDensity;
   reduceMotion: boolean;
-  /** Do/Plan and the model picker on the chat input. Off keeps the input
-   *  to attachments; the model lives in Settings. */
   advancedInput: boolean;
-  /** Each tool step, its timing and results while the agent works. Off
-   *  shows one plain line of what it is doing and then only the answer. */
   showWork: boolean;
 }
 
@@ -114,7 +106,6 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
 };
 
 const STORAGE_KEY = 'anima.appearance';
-/** Fired in this tab when the preferences change. */
 export const APPEARANCE_CHANGED = 'anima:appearance';
 const CHANGED = APPEARANCE_CHANGED;
 let remembered: AppearancePreferences | null = null;
@@ -174,7 +165,6 @@ export function readAppearancePreferences(): AppearancePreferences {
       return cachedPreferences;
     }
   } catch {
-    // Private browsing or malformed older data falls back to defaults.
   }
   return remembered ?? DEFAULT_APPEARANCE_PREFERENCES;
 }
@@ -220,8 +210,8 @@ const CUSTOM_ACCENT_VARIABLES = Object.keys(
   customAccentVariables(DEFAULT_CUSTOM_ACCENT),
 );
 
-/** Apply only this browser's display choices. Also used before sign-in and
- * by the read-only viewer, where the owner workspace must stay unmounted. */
+// Why: also used by the read-only viewer, where
+// the owner workspace must stay unmounted.
 export function useDocumentAppearance(): AppearancePreferences {
   const [appearance] = useAppearancePreferences();
   useLayoutEffect(() => {
@@ -236,7 +226,6 @@ export function useDocumentAppearance(): AppearancePreferences {
       root.dataset.appearanceTheme = effectiveTheme;
       root.dataset.appearanceThemeChoice = appearance.theme;
       root.dataset.appearanceAccent = appearance.accent;
-      // The presets live in CSS; the owner's own colour is set here.
       const custom =
         appearance.accent === 'custom'
           ? customAccentVariables(appearance.customAccent, effectiveTheme)

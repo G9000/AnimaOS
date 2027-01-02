@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { useDocumentAppearance } from '../lib/appearance-preferences';
 import { AnimaWordmark } from './AnimaWordmark';
 
-/** Entry screens have their own scroll area and no owner navigation. */
 export function ConsoleEntry({
   title,
   children,

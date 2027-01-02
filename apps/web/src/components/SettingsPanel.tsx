@@ -66,6 +66,7 @@ import { UnrestrictedNotice } from './settings/UnrestrictedNotice';
 import { DelegationSettings } from './models/DelegationSettings';
 import { AddKeyForm } from './models/AddKeyForm';
 import { ProviderKeys } from './models/ProviderKeys';
+import { SecondOpinionSettings } from './models/SecondOpinionSettings';
 import { SideModel } from './models/SideModel';
 import { OrbStyleDialog } from './OrbStyleDialog';
 import { ErrorBanner, labelCls, primaryBtnCls } from './ui-bits';
@@ -661,6 +662,11 @@ export function SettingsPanel({
               save={(fallbacks) => saveSettings({ fallbacks })}
             />
             <SideModel providers={listed} disabled={controlsDisabled} />
+            <SecondOpinionSettings
+              providers={listed}
+              agents={agents.filter((item) => item.workspaceRole !== 'helper')}
+              disabled={controlsDisabled}
+            />
             <DelegationSettings
               key={'delegation:' + agent.id}
               primary={{ provider: agent.provider, model: agent.model }}

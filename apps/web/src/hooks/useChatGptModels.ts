@@ -10,7 +10,6 @@ const readError =
 const refreshError =
   'Model metadata refresh could not be confirmed. Availability is unverified.';
 
-/** Local picker state only. Mount/reconciliation GETs never trigger an upstream refresh. */
 export function useChatGptModels(scopeKey: string, enabled = true) {
   const owner = useRenderScope(scopeKey, enabled);
   const context = useLatest(owner);
@@ -56,7 +55,8 @@ export function useChatGptModels(scopeKey: string, enabled = true) {
       } catch {
         if (!current()) return;
         if (refresh) {
-          // Reconcile a possibly completed mutation with GET; never replay POST.
+          // Why: the change may have completed, so
+          // check with a read and never send it again.
           setResult({ owner, snapshot: null, busy: true, error: refreshError });
           try {
             const snapshot = await client.models({ signal: controller.signal });
@@ -144,8 +144,6 @@ export function useChatGptModels(scopeKey: string, enabled = true) {
     busy: enabled && (result?.owner !== owner || result?.busy === true),
     error: result?.owner === owner ? result.error : null,
     refresh: () => request(true),
-    /** Re-reads the snapshot without contacting ChatGPT, e.g. after the
-     *  account was connected somewhere this picker did not see. */
     reload: () => request(false),
   };
 }

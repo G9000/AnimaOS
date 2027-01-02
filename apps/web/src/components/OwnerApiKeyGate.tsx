@@ -41,7 +41,7 @@ async function ownerAccessStatus(
   return response.status;
 }
 
-/** Owner bootstrap and console launch-code exchange must live inside this gate. */
+// Why: owner sign-in and the launch-code exchange must stay inside this gate.
 export function OwnerApiKeyGate({ children, sessionClaim }: { children: ReactNode; sessionClaim?: Promise<ConsoleSessionClaim> }) {
   const [phase, setPhase] = useState<
     'checking' | 'ready' | 'login' | 'approval' | 'unavailable'

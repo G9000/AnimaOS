@@ -21,10 +21,6 @@ const SKILLS = formatHashRoute({
   section: 'skills',
 });
 
-/** The review line under a finished task: what looking back found, kept
- *  lessons with Undo (Free), suggestions waiting in the Inbox (Strict), a
- *  skill it kept or that waits, or an offer to look back while the budget
- *  allows. */
 export function TaskReviewAction({ run }: { run: Run }) {
   const reviews = useTaskReviews();
   const [busy, setBusy] = useState(false);
@@ -33,7 +29,6 @@ export function TaskReviewAction({ run }: { run: Run }) {
   const policy = reviews?.policy ?? null;
   const auto = autoReviews(run, policy);
 
-  // An automatic review is admitted just after its task; look for it.
   useEffect(() => {
     if (auto && !review) reviews?.refreshSoon();
   }, [auto, review, reviews]);
@@ -169,7 +164,6 @@ export function TaskReviewAction({ run }: { run: Run }) {
   }
 }
 
-/** "Learned: … · Undo", then "Forgot that lesson." once undone. */
 function KeptLesson({
   review,
   lesson,

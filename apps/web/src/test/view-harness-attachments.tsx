@@ -16,7 +16,6 @@ import {
   type scriptedAgentEvents,
 } from './live';
 
-/** Existing attachment/recovery/voice journeys retain the parent suite's setup. */
 export function registerAttachmentJourneys({
   openLiveSession,
   mockProviders,
@@ -107,7 +106,6 @@ export function registerAttachmentJourneys({
     expect(calls[1][3]).toBe(calls[0][3]);
   });
 
-  /** Reads aloud and listens at once, then leaves the chat through Search. */
   async function leaveWhileTalking(
     command: string,
     check: (voice: {
@@ -313,8 +311,7 @@ export function registerAttachmentJourneys({
       createdAtMs: 1,
     }));
     render(<ViewHarness />);
-    // The composer is replaced once the session record loads; type into the
-    // one that stays.
+    // Why: the message box is replaced once the session loads.
     await waitFor(() =>
       expect(screen.getByPlaceholderText('Message Alpha…')).toBeEnabled(),
     );

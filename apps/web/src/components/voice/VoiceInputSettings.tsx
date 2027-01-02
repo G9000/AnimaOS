@@ -27,7 +27,7 @@ const transcription = {
   browser: 'In the browser',
 };
 
-/** The microphones the browser names; it names them after access is given. */
+// Why: browsers name microphones only after access is given.
 function useMicrophones() {
   const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
   const [revision, setRevision] = useState(0);
@@ -61,7 +61,6 @@ function useMicrophones() {
   return { inputs, refresh: () => setRevision((value) => value + 1) };
 }
 
-/** Which microphone dictation uses, and how speech becomes text. */
 export function VoiceInputSettings({ settings }: { settings: VoiceSettings }) {
   const {
     dictationEngine: engine,

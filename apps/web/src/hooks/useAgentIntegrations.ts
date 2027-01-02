@@ -13,7 +13,6 @@ import { useConnectorLifetime } from './useConnectorLifetime';
 type ConnectorBusy =
   'connect' | 'replace' | 'approve' | 'restart' | 'disconnect' | null;
 
-/** The companion's connectors and their setup actions (Connectors page). */
 export function useAgentIntegrations(
   agentId: string | null,
   online = true,
@@ -77,7 +76,6 @@ export function useAgentIntegrations(
   }, [refresh]);
 
   useEffect(() => {
-    // State changes only after the awaited connector response, including failures.
     // eslint-disable-next-line react/set-state-in-effect
     void refresh();
   }, [refresh]);

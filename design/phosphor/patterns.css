@@ -101,7 +101,7 @@
 }
 .ph-scene :is(kbd, pre) {
   padding: 3px 7px;
-  background: var(--ph-panel);
+  border: 1px solid var(--ph-edge);
   color: var(--ph-sub);
   border-radius: var(--ph-radius);
 }
@@ -146,20 +146,24 @@
   font-weight: 510;
   font-size: 14px;
   line-height: 1.3;
-  background: var(--ph-panel);
+  border: 1px solid var(--ph-edge);
+  background: transparent;
   color: var(--ph-ink);
   transition:
+    border-color var(--ph-quick),
     background-color var(--ph-quick),
     color var(--ph-quick);
 }
 .ph-scene .ph-action:hover:enabled {
-  background: var(--ph-raised);
+  border-color: var(--ph-edge-strong);
+  background: var(--ph-glass);
   color: var(--ph-ivory);
 }
 .ph-scene .ph-action:active:enabled {
-  background: var(--ph-line-strong);
+  background: var(--ph-glass-hover);
 }
 .ph-scene .ph-action:is(.quiet, .link) {
+  border-color: transparent;
   background: transparent;
   color: var(--ph-sub);
   padding-inline: 0;
@@ -168,34 +172,30 @@
   color: var(--scene-em);
 }
 .ph-scene .ph-action:is(.quiet, .link):hover:enabled {
+  border-color: transparent;
   background: transparent;
   color: var(--ph-petal);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 .ph-scene .ph-action.primary {
-  font-weight: 570;
-  color: var(--ph-on-action);
-  background: var(--ph-action);
+  border-color: var(--ph-tint-edge);
+  color: var(--ph-tint-ink);
+  background: var(--ph-tint);
 }
 .ph-scene .ph-action.primary:hover:enabled {
-  color: var(--ph-on-action);
-  background: var(--ph-action-hover);
+  color: var(--ph-tint-ink);
+  background: var(--ph-tint-hover);
 }
 .ph-scene .ph-action.primary:active:enabled {
-  background: var(--ph-action-pressed);
+  background: var(--ph-tint);
 }
 .ph-scene .ph-action.primary:focus-visible {
-  box-shadow:
-    inset 0 -3px var(--ph-on-action),
-    0 2px var(--ph-focus);
-}
-.ph-scene .primary .ph-pixel {
-  filter: brightness(0);
+  box-shadow: inset 0 -2px var(--ph-focus);
 }
 .ph-scene .ph-action.danger {
+  border-color: color-mix(in srgb, var(--ph-error) 55%, transparent);
   color: var(--ph-error);
-  background: #291618;
 }
 .ph-scene .ph-action.icon-only {
   width: 36px;
@@ -203,15 +203,16 @@
   min-height: 36px;
   flex: none;
   padding: 0;
+  border-color: transparent;
+}
+.ph-scene .ph-action.primary:disabled,
+.ph-scene .ph-action:disabled {
+  border-color: var(--ph-line);
+  color: var(--ph-muted);
   background-color: transparent;
 }
-.ph-scene .ph-action.icon-only.primary {
-  background-color: var(--ph-action);
-}
-.ph-scene .ph-action:disabled,
-.ph-scene .ph-action.icon-only.primary:disabled {
-  color: var(--ph-muted);
-  background-color: var(--ph-field);
+.ph-scene .ph-action:is(.quiet, .link, .icon-only):disabled {
+  border-color: transparent;
 }
 .ph-scene .ph-action:disabled img {
   filter: grayscale(1);
@@ -239,8 +240,8 @@
   padding: 5px 9px;
   font: 440 12px/1.4 var(--ph-sans);
   color: var(--ph-sub);
+  border: 1px solid var(--ph-edge);
   border-radius: 3px;
-  background: var(--ph-field);
 }
 .ph-scene .ph-file-chip {
   padding: 0 0 0 10px;
@@ -265,6 +266,9 @@
 .ph-scene .ph-stack > button,
 .ph-scene .ph-page > button,
 .ph-scene .ph-setmain > button,
+.ph-scene .ph-inset > button.ph-action,
+.ph-scene .ph-thread > button.ph-action,
+.ph-scene .ph-split > div > button.ph-action,
 .ph-scene .ph-window > button {
   align-self: flex-start;
 }
@@ -286,15 +290,18 @@
 }
 .ph-scene .ph-inset {
   gap: 12px;
-  padding: 16px;
-  background: #101012;
-  border-radius: 3px;
+  padding-block: 16px;
+  border-block: 1px solid var(--scene-rule);
 }
-.ph-scene .ph-inset .ph-control {
-  background-color: var(--ph-raised);
+/* The lines around a group already separate its first and last rows. */
+.ph-scene .ph-inset > .ph-item:first-child {
+  padding-top: 0;
+  min-height: 38px;
 }
-.ph-scene .ph-inset .ph-control:focus {
-  background-color: var(--ph-field-active);
+.ph-scene .ph-inset > .ph-item:last-child {
+  padding-bottom: 0;
+  min-height: 38px;
+  border: 0;
 }
 .ph-scene .ph-cols {
   display: grid;
@@ -400,7 +407,35 @@
 }
 .ph-scene .ph-control {
   min-height: 42px;
+  border: 1px solid var(--ph-edge);
+  background-color: var(--ph-glass);
   font-size: 15px;
+}
+.ph-scene .ph-control:enabled:hover,
+.ph-scene .ph-control.is-hover {
+  border-color: var(--ph-edge-strong);
+  background-color: var(--ph-glass);
+}
+.ph-scene .ph-control:enabled:focus,
+.ph-scene .ph-control.is-focused {
+  border-color: var(--ph-tint-edge);
+  border-radius: var(--ph-radius);
+  background-color: var(--ph-glass);
+  box-shadow: inset 0 -1px var(--ph-focus);
+}
+.ph-scene select.ph-control option,
+.ph-scene select.ph-control optgroup {
+  background: var(--ph-panel);
+}
+.ph-scene :is(.ph-check, .ph-choice) input:checked {
+  border-color: var(--ph-tint-edge);
+  background-color: var(--ph-tint);
+}
+.ph-scene .ph-check input:checked::after {
+  filter: none;
+}
+.ph-scene .ph-choice input:checked::after {
+  background: var(--ph-focus);
 }
 .ph-scene textarea.ph-control {
   padding: 10px 13px;
@@ -408,6 +443,9 @@
   min-height: 92px;
   max-height: 260px;
   field-sizing: content;
+}
+.ph-scene .ph-block > .ph-check {
+  margin-right: 24px;
 }
 .ph-scene fieldset {
   border: 0;
@@ -431,25 +469,27 @@
   appearance: none;
   width: 34px;
   height: 19px;
+  border: 1px solid var(--ph-edge-strong);
   border-radius: 3px;
-  background: var(--ph-line-strong);
-  padding: 3px;
+  background: transparent;
+  padding: 2px;
 }
 .ph-scene .ph-toggle input::before {
   display: block;
   content: '';
   width: 13px;
   height: 13px;
-  background: var(--ph-sub);
+  background: var(--ph-muted);
   border-radius: 1px;
   transition: transform var(--ph-quick);
 }
 .ph-scene .ph-toggle input:checked {
-  background: var(--ph-action);
+  border-color: var(--ph-tint-edge);
+  background: var(--ph-tint);
 }
 .ph-scene .ph-toggle input:checked::before {
   transform: translateX(15px);
-  background: var(--ph-on-action);
+  background: var(--ph-focus);
 }
 .ph-scene .ph-toggle input:focus-visible {
   outline: none;
@@ -462,7 +502,8 @@
   gap: 10px;
   padding: 0 12px;
   min-height: 42px;
-  background-color: var(--ph-field);
+  border: 1px solid var(--ph-edge);
+  background-color: var(--ph-glass);
   border-radius: 3px;
 }
 .ph-scene .ph-filter input,
@@ -488,8 +529,8 @@
 }
 .ph-scene .ph-filter:focus-within,
 .ph-scene .ph-secret > div:focus-within {
-  background: var(--ph-field-active);
-  box-shadow: inset 0 -2px var(--ph-focus);
+  border-color: var(--ph-tint-edge);
+  box-shadow: inset 0 -1px var(--ph-focus);
 }
 .ph-scene .ph-range {
   display: flex;
@@ -538,7 +579,8 @@
 }
 .ph-scene .ph-segments button {
   font-size: 13px;
-  padding: 8px 12px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
   border-radius: var(--ph-radius);
   color: var(--ph-muted);
 }
@@ -546,9 +588,8 @@
   color: var(--ph-ink);
 }
 .ph-scene .ph-segments button[aria-pressed='true'] {
-  color: var(--ph-focus);
-  background: var(--ph-field-active);
-  font-weight: 540;
+  border-color: var(--ph-tint-edge);
+  color: var(--ph-tint-ink);
 }
 .ph-scene .ph-table-wrap {
   width: 100%;
@@ -621,7 +662,7 @@
 .ph-scene progress {
   width: 100%;
   grid-column: 1/-1;
-  height: 4px;
+  height: 2px;
   border: 0;
   appearance: none;
   background: var(--ph-line);
@@ -666,7 +707,7 @@
 }
 .ph-scene .ph-skeleton i {
   display: block;
-  background: var(--ph-panel);
+  background: var(--ph-glass-hover);
   height: 13px;
   border-radius: 2px;
 }
@@ -678,9 +719,7 @@
 .ph-window-head,
 .ph-project-title,
 .ph-compose,
-.ph-compose-tools,
-.ph-byline,
-.ph-byline > div {
+.ph-byline {
   display: flex;
   align-items: center;
 }
@@ -696,7 +735,6 @@
   flex-wrap: wrap;
   gap: 8px 16px;
   padding: 10px 16px;
-  background: var(--ph-panel);
   border-bottom: 1px solid var(--scene-rule);
 }
 .ph-scene .ph-update .ph-item {
@@ -710,51 +748,190 @@
   gap: 8px;
   justify-content: center;
 }
-.ph-update .ph-action:not(.primary, .quiet) {
-  background: var(--ph-field);
-}
 .ph-appbar .ph-caption {
   margin: 0;
 }
 .ph-appbar .ph-home {
-  gap: 8px;
-  min-height: 38px;
+  gap: 12px;
+  min-height: 48px;
+  text-align: left;
 }
-.ph-appbar .ph-context {
-  gap: 6px;
-  font-size: 13px;
-  color: var(--ph-sub);
+.ph-home > span {
+  display: grid;
+  gap: 2px;
 }
-.ph-appbar .ph-context span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.ph-scene .ph-home small {
+  font-size: 12px;
+  line-height: 16px;
+}
+.ph-scene .ph-home .ph-flag::before {
+  display: none;
+}
+.ph-home > .ph-pixel {
+  filter: grayscale(1);
+  opacity: 0.8;
+}
+.ph-scene .ph-orb {
+  display: block;
+  flex: none;
+  image-rendering: pixelated;
 }
 .ph-appbar .ph-app-actions {
   margin-left: auto;
-  gap: 2px;
+  gap: 16px;
   flex: none;
 }
-.ph-appbar .ph-app-actions .quiet {
-  margin-right: 12px;
+.ph-scene .ph-app-actions .icon-only {
+  margin-inline: -8px;
 }
 .ph-scene .ph-thread {
   display: flex;
   flex-direction: column;
   min-height: 490px;
-  padding-top: 26px;
-  padding-bottom: 14px;
+  padding-top: 8px;
+  padding-bottom: 24px;
 }
 .ph-scene .ph-transcript {
   padding-bottom: 30px;
 }
-.ph-scene .ph-turn + .ph-turn {
-  margin-top: 26px;
+/* What you asked is the heading. The answer under it is softer. */
+.ph-scene .ph-turn {
+  position: relative;
 }
 .ph-scene .ph-turn p {
-  font: 400 clamp(15px, 1.8cqw, 16px)/1.6 var(--ph-sans);
-  color: var(--ph-ink);
+  font: 400 16px/1.6 var(--ph-sans);
+  color: var(--ph-sub);
   letter-spacing: -0.012em;
+}
+.ph-scene .ph-asked {
+  padding-top: 14px;
+}
+.ph-scene * + .ph-asked {
+  margin-top: 30px;
+}
+.ph-scene .ph-asked h3 {
+  font: 600 18px/1.45 var(--ph-sans);
+  letter-spacing: -0.018em;
+  white-space: pre-wrap;
+}
+.ph-scene .ph-turn > time {
+  position: absolute;
+  right: 100%;
+  margin: 3px 22px 0 0;
+  color: var(--ph-muted);
+  font: 400 12px/20px var(--ph-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ph-scene .ph-turn + .ph-turn:not(.ph-asked) {
+  margin-top: 8px;
+}
+.ph-scene .ph-turn + .ph-turn:is(.ph-said, .ph-away) {
+  margin-top: 26px;
+}
+.ph-scene .ph-away-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--ph-muted);
+  font: 510 14px/1.5 var(--ph-sans);
+  letter-spacing: -0.012em;
+}
+/* Copy, read aloud and more wait at the end of an answer. */
+.ph-scene .ph-turn-tools {
+  display: flex;
+  gap: 2px;
+  margin: 8px 0 0 -10px;
+  opacity: 0;
+  transition: opacity var(--ph-quick);
+}
+.ph-scene .ph-turn:is(:hover, :focus-within, :last-child) > .ph-turn-tools {
+  opacity: 1;
+}
+.ph-scene .ph-turn-tools .ph-pixel {
+  filter: grayscale(1);
+  opacity: 0.7;
+}
+.ph-scene .ph-turn-tools .icon-only:is(:hover, :focus-visible) .ph-pixel {
+  filter: none;
+  opacity: 1;
+}
+/* Earlier days and finished questions fold to one line each. */
+.ph-scene .ph-day {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 24px;
+  color: var(--ph-muted);
+  font: 510 14px/1.4 var(--ph-sans);
+  letter-spacing: -0.012em;
+}
+.ph-scene .ph-transcript > .ph-day:first-child,
+.ph-scene .ph-transcript > details:first-child .ph-day {
+  margin-top: 0;
+}
+.ph-scene .ph-day span {
+  font-weight: 400;
+}
+.ph-scene summary.ph-day:hover {
+  color: var(--ph-ink);
+}
+.ph-scene :is(.ph-fold > summary, summary.ph-day) {
+  cursor: pointer;
+  list-style: none;
+}
+.ph-scene :is(.ph-fold > summary, summary.ph-day)::-webkit-details-marker {
+  display: none;
+}
+.ph-scene .ph-fold > summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.ph-scene .ph-fold > summary > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-scene .ph-fold > summary span {
+  color: var(--ph-muted);
+}
+.ph-scene .ph-fold > summary:hover strong {
+  color: var(--scene-em);
+}
+.ph-scene .ph-fold[open] {
+  padding-bottom: 26px;
+}
+.ph-scene .ph-fold[open] > summary {
+  grid-template-columns: 1fr;
+  padding: 12px 0 8px;
+}
+.ph-scene .ph-fold[open] > summary span {
+  display: none;
+}
+.ph-scene .ph-fold[open] > summary strong {
+  font: 600 18px/1.45 var(--ph-sans);
+  white-space: normal;
+}
+/* A result is a line you can open. */
+.ph-scene .ph-turn .ph-result {
+  margin-top: 16px;
+  border-top: 1px solid var(--scene-rule);
+}
+.ph-scene .ph-turn .ph-result + .ph-result {
+  margin-top: 0;
+  border-top: 0;
+}
+.ph-scene .ph-open {
+  color: var(--scene-em);
+  font-weight: 510;
 }
 .ph-scene .ph-byline {
   gap: 10px;
@@ -764,22 +941,6 @@
 }
 .ph-scene .ph-byline time {
   font-size: 11px;
-}
-.ph-scene .ph-byline > div {
-  margin-left: auto;
-}
-.ph-scene .ph-byline .icon-only {
-  width: 30px;
-  min-height: 30px;
-  height: 30px;
-}
-.ph-scene .ph-byline .ph-pixel {
-  filter: grayscale(1);
-  opacity: 0.75;
-}
-.ph-scene .ph-byline .icon-only:hover img {
-  filter: none;
-  opacity: 1;
 }
 .ph-scene .ph-turn .ph-inset,
 .ph-scene .ph-transcript > .ph-feedback,
@@ -795,30 +956,63 @@
   color: var(--ph-focus);
 }
 .ph-scene .ph-write {
+  position: sticky;
+  z-index: 2;
+  bottom: 20px;
   margin-top: auto;
-  padding-top: 22px;
+}
+/* Chat text stops at the lower edge of the box. */
+.ph-scene .ph-write::after {
+  content: '';
+  position: absolute;
+  height: 21px;
+  inset: 100% 0 auto;
+  background: var(--ph-canvas);
+}
+/* One clear line. The chat stays visible as it passes behind. */
+.ph-scene .ph-box {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--ph-edge);
+  border-radius: var(--ph-radius);
+  background: var(--ph-glass);
+  -webkit-backdrop-filter: var(--ph-blur);
+  backdrop-filter: var(--ph-blur);
+  transition: border-color var(--ph-move);
+}
+.ph-scene .ph-box:has(textarea:focus) {
+  border-color: var(--ph-edge-strong);
 }
 .ph-scene .ph-compose {
+  position: relative;
   align-items: flex-end;
-  gap: 9px;
-  padding: 5px 0 9px;
-  border-bottom: 1px solid var(--ph-line-strong);
+  padding: 5px;
 }
-.ph-scene .ph-compose:has(textarea:focus) {
-  border-color: var(--ph-focus);
+.ph-scene .ph-compose .ph-action {
+  min-height: 44px;
+}
+.ph-scene .ph-compose .icon-only {
+  width: 44px;
+  height: 44px;
+}
+.ph-scene .ph-compose .ph-action:not(.icon-only) {
+  padding-inline: 14px;
+}
+.ph-scene .ph-compose .ph-action:not(.icon-only):hover {
+  text-decoration: none;
 }
 .ph-scene .ph-compose textarea {
   flex: 1;
   border: 0;
   color: var(--ph-ink);
   background: transparent;
-  min-height: 36px;
+  min-height: 44px;
   max-height: 156px;
-  padding: 6px 0;
+  padding: 10px 8px 10px 4px;
   resize: none;
   field-sizing: content;
   font-size: 16px;
-  line-height: 1.5;
+  line-height: 24px;
   outline: none;
   caret-color: var(--ph-focus);
 }
@@ -827,32 +1021,110 @@
   color: var(--ph-placeholder);
   opacity: 1;
 }
-.ph-scene .ph-compose-tools {
-  gap: 16px;
-  margin-top: 5px;
-}
-.ph-scene .ph-compose-tools span {
+.ph-scene .ph-heard {
+  display: grid;
   flex: 1;
+  align-self: center;
+  padding: 8px 14px;
 }
-.ph-scene .ph-compose-tools .ph-action {
-  font: 430 12px/1.5 var(--ph-sans);
-  color: var(--ph-muted);
+/* Dots move only while Anima works, listens or speaks. */
+.ph-scene .ph-working {
+  position: absolute;
+  inset: auto 0 0;
+  height: 28px;
+  pointer-events: none;
 }
-.ph-scene .ph-compose-tools .ph-pixel {
-  filter: grayscale(1);
-  opacity: 0.8;
+.ph-scene .ph-working img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 28px;
+  object-fit: cover;
+  object-position: 50% 100%;
+  opacity: 0;
+  animation: ph-swap 3s ease-in-out infinite;
+}
+.ph-scene .ph-working img:first-child {
+  opacity: 0.75;
+}
+.ph-scene .ph-working img:nth-child(2) {
+  animation-delay: -1s;
+}
+.ph-scene .ph-working img:nth-child(3) {
+  animation-delay: -2s;
+}
+@keyframes ph-swap {
+  0%,
+  70%,
+  100% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.8;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ph-scene .ph-working img {
+    animation: none;
+  }
+}
+/* Anything waiting for you opens inside the message box. */
+.ph-scene .ph-box.asking {
+  border-color: var(--ph-tint-edge);
+  background: var(--ph-pane);
+}
+.ph-scene .ph-asking {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px 14px;
+}
+.ph-scene .ph-asking h3 {
+  font: 570 18px/1.4 var(--ph-sans);
+  letter-spacing: -0.018em;
+}
+.ph-scene .ph-asking > p {
+  font-size: 15px;
+}
+.ph-scene .ph-asking > div > h3 + p {
+  margin-top: 2px;
+}
+.ph-scene .ph-asking .ph-actions {
+  margin: 2px 0 0;
+}
+.ph-scene .ph-asking .ph-action.quiet {
+  padding-inline: 10px;
+}
+.ph-scene .asking .ph-compose {
+  border-top: 1px solid var(--ph-edge);
+}
+.ph-scene .ph-asking legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ph-scene .ph-letter {
+  display: grid;
+  gap: 12px;
+}
+.ph-scene .ph-letter p {
+  font-size: 15px;
 }
 .ph-scene .ph-greeting {
   margin-top: clamp(60px, 13cqw, 145px);
 }
 .ph-scene .ph-greeting + .ph-write {
   margin-top: 0;
-  padding: 0;
 }
 .ph-scene .ph-greeting ~ .ph-actions {
-  margin-top: 2px;
+  margin-top: 14px;
 }
 .ph-scene .ph-underlay {
+  display: flex;
+  flex-direction: column;
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -870,18 +1142,11 @@
 .ph-scene .ph-window {
   padding: 23px;
   width: min(100%, 480px);
-  border-radius: 4px;
-  background: #111113;
-  box-shadow: 0 22px 55px #000b;
-}
-.ph-scene .ph-window .ph-inset {
-  background: var(--ph-panel);
-}
-.ph-scene .ph-window :is(.ph-control, .ph-filter) {
-  background-color: var(--ph-raised);
-}
-.ph-scene .ph-window :is(.ph-control:focus, .ph-filter:focus-within) {
-  background-color: var(--ph-field-active);
+  border: 1px solid var(--ph-edge);
+  border-radius: 3px;
+  background: var(--ph-pane);
+  -webkit-backdrop-filter: var(--ph-blur);
+  backdrop-filter: var(--ph-blur);
 }
 .ph-scene .ph-window .ph-item {
   padding-block: 12px;
@@ -898,6 +1163,7 @@
 }
 .ph-scene .ph-scrim:is(.left, .right) .ph-window {
   width: min(100%, 386px);
+  border-width: 0 1px;
   border-radius: 0;
 }
 .ph-scene .ph-scrim.command {
@@ -939,8 +1205,10 @@
   right: 18px;
   width: min(355px, calc(100% - 36px));
   padding: 16px;
-  background: var(--ph-panel);
-  box-shadow: 0 12px 40px #000c;
+  border: 1px solid var(--ph-edge);
+  background: var(--ph-pane);
+  -webkit-backdrop-filter: var(--ph-blur);
+  backdrop-filter: var(--ph-blur);
   border-radius: 3px;
 }
 .ph-scene .ph-toast .ph-action {
@@ -979,10 +1247,9 @@
   color: var(--ph-sub);
 }
 .ph-scene .ph-setgroup button:hover {
-  background: var(--ph-field);
+  color: var(--ph-ink);
 }
 .ph-scene .ph-setgroup button[aria-current] {
-  background: var(--ph-field-active);
   color: var(--ph-focus);
 }
 .ph-scene .ph-setgroup button:not([aria-current]) img {
@@ -1170,13 +1437,6 @@
     flex-wrap: wrap;
     min-height: 60px;
   }
-  .ph-scene .ph-appbar .ph-context {
-    display: none;
-  }
-  .ph-scene .ph-runstate {
-    flex-basis: 100%;
-    order: 3;
-  }
   .ph-scene .ph-control,
   .ph-scene .ph-filter input,
   .ph-scene .ph-secret .ph-control {
@@ -1194,13 +1454,6 @@
   }
   .ph-scene .ph-thread {
     min-height: 462px;
-    padding-top: 23px;
-  }
-  .ph-scene .ph-compose-tools {
-    gap: 10px;
-  }
-  .ph-scene .ph-compose-tools button:last-child {
-    display: none;
   }
   .ph-scene .ph-media {
     gap: 9px;
@@ -1211,9 +1464,6 @@
   .ph-scene .ph-item {
     gap: 9px;
   }
-  .ph-scene .ph-inset {
-    padding: 12px;
-  }
   .ph-scene table {
     font-size: 13px;
   }
@@ -1221,7 +1471,19 @@
     padding: 10px 5px;
   }
 }
+@container scene (max-width: 860px) {
+  .ph-scene .ph-turn > time {
+    position: static;
+    display: block;
+    margin: 0 0 2px;
+  }
+}
 @container scene (max-width: 598px) {
+  .ph-scene .ph-fold > summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 10px 0;
+  }
   .ph-scene .ph-split {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1281,10 +1543,7 @@
     width: 65px;
   }
   .ph-scene .ph-appbar .ph-app-actions {
-    gap: 0;
-  }
-  .ph-scene .ph-compose {
-    gap: 4px;
+    gap: 14px;
   }
   .ph-scene .ph-actions {
     gap: 6px 11px;
@@ -1315,16 +1574,17 @@
       .ph-tabs button,
       .ph-segments button,
       .ph-setgroup button,
-      .ph-byline button.icon-only,
+      .ph-turn-tools button.icon-only,
       .ph-home,
-      .ph-context,
       summary
     ) {
     min-height: 44px;
   }
-  .ph-scene button.icon-only,
-  .ph-scene .ph-byline button.icon-only {
+  .ph-scene button.icon-only {
     width: 44px;
+  }
+  .ph-scene .ph-turn-tools {
+    opacity: 1;
   }
 }
 @media (forced-colors: active) {
@@ -1393,6 +1653,78 @@
 .ph-scene .ph-voice .ph-actions {
   justify-content: center;
 }
+.ph-scene .ph-live-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  color: var(--ph-focus);
+}
+.ph-scene .ph-live-head time {
+  color: var(--ph-sub);
+  font: 13px var(--ph-mono);
+}
+.ph-scene .ph-live-head button {
+  margin-inline-start: auto;
+}
+.ph-scene .ph-live .ph-live-orb {
+  width: min(66%, 260px);
+  border: 2px dotted
+    color-mix(in srgb, var(--ph-pink) 46%, var(--ph-line-strong));
+  border-radius: 50%;
+}
+/* The picture is the call: it fills the view and controls float on it. */
+.ph-scene .ph-live {
+  position: relative;
+  isolation: isolate;
+}
+.ph-scene .ph-live .ph-live-share {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: grid;
+  place-content: center;
+  background: var(--ph-panel);
+}
+.ph-scene .ph-live .ph-live-share[hidden] {
+  display: none;
+}
+.ph-scene .ph-live:has(.ph-live-share:not([hidden])) .ph-live-head {
+  margin-bottom: auto;
+}
+.ph-scene .ph-live > h3 {
+  margin: 0;
+  color: var(--ph-sub);
+  font-size: 13px;
+  font-weight: 500;
+}
+/* Small round controls, icons only. */
+.ph-scene .ph-live .ph-actions {
+  gap: 12px;
+  margin: 0;
+}
+.ph-scene .ph-live .ph-actions .ph-action {
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ph-edge);
+  border-radius: 50%;
+  background: var(--ph-pane);
+  font-size: 0;
+  gap: 0;
+}
+.ph-scene .ph-live .ph-actions .ph-pixel {
+  width: 16px;
+  height: 16px;
+}
+.ph-scene .ph-live .ph-actions .danger {
+  background: #c82e49;
+}
+.ph-scene .ph-live .ph-actions [aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--ph-focus);
+}
 .ph-scene [data-voice-panel] .ph-item {
   flex-wrap: wrap;
 }
@@ -1418,9 +1750,6 @@
 .ph-scene .ph-sound [hidden] {
   display: none;
 }
-.ph-scene .ph-voice .wave-play {
-  background: var(--ph-panel);
-}
 
 .ph-scene .ph-chart {
   display: flex;
@@ -1442,11 +1771,14 @@
 }
 .ph-chart > div > i {
   display: block;
-  background: var(--ph-action);
+  background: conic-gradient(
+      var(--ph-action) 25%,
+      transparent 0 50%,
+      var(--ph-action) 0 75%,
+      transparent 0
+    )
+    0 100% / 4px 4px;
   width: min(82%, 44px);
-}
-.ph-chart > div:nth-child(4) > i {
-  background: var(--ph-petal);
 }
 .ph-scene .ph-brand-header {
   padding: 20px var(--scene-pad);
@@ -1517,36 +1849,28 @@
   }
 }
 
-.ph-scene .ph-control.is-hover {
-  background: var(--ph-field-hover);
-}
-.ph-scene .ph-control.is-focused {
-  background: var(--ph-field-active);
-  box-shadow: inset 0 -2px var(--ph-focus);
-}
 .ph-scene .ph-control[aria-invalid='true'] {
-  background: #271719;
-  box-shadow: inset 0 -2px var(--ph-error);
+  border-color: var(--ph-error);
 }
 .ph-scene .ph-control:disabled {
+  border-color: var(--ph-line);
   color: var(--ph-muted);
-  background: #111;
+  background-color: transparent;
   cursor: not-allowed;
 }
 .ph-scene .ph-control[readonly]:not(.ph-secret input) {
+  border-color: var(--ph-line);
   color: var(--ph-sub);
-  background: #111;
+  background-color: transparent;
 }
 .ph-scene .ph-action.primary.is-hover {
-  background-color: var(--ph-action-hover);
+  background-color: var(--ph-tint-hover);
 }
 .ph-scene .ph-action.primary.is-pressed {
-  background-color: var(--ph-action-pressed);
+  background-color: var(--ph-tint);
 }
 .ph-scene .ph-action.primary.is-focused {
-  box-shadow:
-    inset 0 -3px var(--ph-on-action),
-    0 2px var(--ph-focus);
+  box-shadow: inset 0 -2px var(--ph-focus);
 }
 .ph-scene .ph-states {
   display: flex;
@@ -1561,7 +1885,8 @@
   position: relative;
 }
 .ph-scene .ph-tip [role='tooltip'] {
-  background: var(--ph-raised);
+  border: 1px solid var(--ph-edge);
+  background: var(--ph-black);
   padding: 9px 12px;
   max-width: min(192px, 78cqw);
   width: max-content;
@@ -1657,12 +1982,6 @@
 .ph-panes .ph-handle:is(:hover, :focus-within)::after {
   background: var(--ph-focus);
 }
-.ph-panes .ph-write {
-  margin-top: auto;
-}
-.ph-panes .ph-compose-tools button:last-child {
-  display: none;
-}
 .ph-panes .ph-actions {
   margin-top: 0;
 }
@@ -1673,7 +1992,7 @@
   text-align: center;
 }
 .ph-scene .ph-window[aria-label='Search settings'] .ph-list {
-  max-height: 350px;
+  max-height: 480px;
   overflow: auto;
   scrollbar-width: thin;
 }
@@ -1706,4 +2025,127 @@
   .ph-scene .ph-appbar:has(~ .ph-settings) .ph-caption {
     display: none;
   }
+}
+
+/* Standalone buttons follow the same clear treatment as .ph-action. */
+.ph-button {
+  border: 1px solid var(--ph-edge);
+  background: transparent;
+}
+.ph-button:hover:enabled,
+a.ph-button:hover {
+  border-color: var(--ph-edge-strong);
+  background: var(--ph-glass);
+}
+.ph-button--back,
+.ph-button--back:hover:enabled {
+  border-color: transparent;
+  background: transparent;
+}
+.ph-button--primary,
+.ph-button--primary:active:enabled,
+a.ph-button--primary:active {
+  border-color: var(--ph-tint-edge);
+  background: var(--ph-tint);
+  color: var(--ph-tint-ink);
+}
+.ph-button--primary:hover:enabled,
+a.ph-button--primary:hover {
+  border-color: var(--ph-tint-edge);
+  background: var(--ph-tint-hover);
+}
+.ph-button--primary img {
+  filter: none;
+}
+.ph-button--primary:focus-visible {
+  box-shadow: inset 0 -2px var(--ph-focus);
+}
+.ph-button:disabled {
+  border-color: var(--ph-line);
+  background: transparent;
+  color: var(--ph-muted);
+}
+.ph-scene .ph-settings-name {
+  font-size: 16px;
+  font-weight: 570;
+}
+.ph-scene .ph-scrim.menu {
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 72px clamp(16px, 3cqw, 32px) 24px;
+}
+.ph-scene .ph-scrim.menu .ph-window {
+  width: min(100%, 360px);
+  padding: 14px 18px;
+}
+.ph-scene .ph-panes .ph-turn > time {
+  position: static;
+  display: block;
+  margin: 0 0 2px;
+}
+/* A line that opens needs no extra mark, and answers in progress need no tools. */
+.ph-scene :is(.ph-fold > summary, summary.ph-day)::after {
+  content: none;
+}
+.ph-scene
+  .ph-thread:has(.ph-working, .asking)
+  .ph-turn:last-child
+  > .ph-turn-tools {
+  display: none;
+}
+.ph-scene .ph-underlay > :is(.ph-thread, .ph-settings) {
+  flex: 1;
+}
+/* On a narrow screen an opened file takes the chat's place until you close it. */
+@container scene (max-width: 740px) {
+  .ph-scene .ph-panes.beside > div:first-child {
+    display: none;
+  }
+  .ph-scene .ph-panes.beside > div:last-child {
+    border: 0;
+  }
+}
+/* Standalone fields and choices are clear too. */
+.ph-control {
+  border: 1px solid var(--ph-edge);
+  background-color: var(--ph-glass);
+}
+.ph-control:enabled:hover {
+  border-color: var(--ph-edge-strong);
+  background-color: var(--ph-glass);
+}
+.ph-control:enabled:focus {
+  border-color: var(--ph-tint-edge);
+  border-radius: var(--ph-radius);
+  background-color: var(--ph-glass);
+}
+select.ph-control option {
+  background: var(--ph-panel);
+}
+:is(.ph-check, .ph-choice) input:checked {
+  border-color: var(--ph-tint-edge);
+  background-color: var(--ph-tint);
+}
+.ph-check input:checked::after {
+  filter: none;
+}
+.ph-choice input:checked::after {
+  background: var(--ph-focus);
+}
+.ph-composer {
+  align-items: center;
+  padding: 5px;
+  border: 1px solid var(--ph-edge);
+  border-radius: var(--ph-radius);
+  background: var(--ph-glass);
+}
+.ph-composer:has(textarea:focus) {
+  border-color: var(--ph-edge-strong);
+}
+.ph-composer .ph-button {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
 }

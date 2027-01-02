@@ -44,6 +44,7 @@ fn cut_bytes(text: &str, max_bytes: usize) -> &str {
 
 pub(crate) fn title_request(first_message: &str, reply: &str) -> ModelGenerateRequest {
     ModelGenerateRequest {
+        stable_system_len: None,
         system: TITLE_SYSTEM.to_string(),
         messages: vec![Message {
             id: "title-input".into(),

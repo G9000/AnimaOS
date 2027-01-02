@@ -225,6 +225,7 @@ mod tests {
 
     fn request(messages: Vec<Message>) -> ModelGenerateRequest {
         ModelGenerateRequest {
+            stable_system_len: None,
             system: String::new(),
             messages,
             temperature: None,

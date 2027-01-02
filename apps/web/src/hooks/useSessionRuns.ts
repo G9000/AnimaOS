@@ -4,8 +4,6 @@ import type { Run } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import { useLatest } from './useLatest';
 
-/** Ledger runs a session view reads for outcomes its stream no longer
- *  carries: failures, stops, and restarts (spec §4.1, §15.2). */
 export const SESSION_RUNS_LIMIT = 20;
 
 const NO_RUNS: Run[] = [];
@@ -17,21 +15,12 @@ function httpStatus(error: unknown): unknown {
 }
 
 export interface SessionLedger {
-  /** The session's recent runs, newest first. */
   runs: Run[];
-  /** The number (in `started` order) of the read on screen; null until
-   *  this session's first read lands. */
   landed: number | null;
-  /** Reads begun so far, for any session: a read numbered above this
-   *  began after now. */
   started: () => number;
-  /** Reads the ledger directly without an intermediate render. */
   refresh: () => Promise<void>;
 }
 
-/** The session's ledger runs and which read they came from; read again
- *  when `refreshKey` or the session changes. A failed read keeps what the
- *  view shows, and the newest read wins. */
 export function useSessionLedger(
   agentId: string | null,
   sessionId: string | null,
@@ -51,8 +40,7 @@ export function useSessionLedger(
     const { key, agentId, sessionId } = targetRef.current;
     if (!key || !agentId || !sessionId) return;
     const read = ++readsRef.current;
-    // A read the view no longer wants (another session opened, a newer
-    // read began, or the view closed) is aborted, not just ignored (T20).
+    // Why: stop a read nobody wants instead of only ignoring it.
     const controller = new AbortController();
     active.current?.abort();
     active.current = controller;
@@ -63,13 +51,11 @@ export function useSessionLedger(
       });
       if (!controller.signal.aborted) setLoaded({ key, runs, landed: read });
     } catch (caught) {
-      // A daemon without the route, or a deleted session, has none.
       if (!controller.signal.aborted && httpStatus(caught) === 404)
         setLoaded({ key, runs: [], landed: read });
     }
   }, [targetRef]);
   useEffect(() => {
-    // Updates follow the awaited daemon response, including its failure.
     // eslint-disable-next-line react/set-state-in-effect
     void refresh();
     return () => {
@@ -85,8 +71,6 @@ export function useSessionLedger(
   );
 }
 
-/** The session's recent runs, newest first; read again when `refreshKey`
- *  changes. A failed read keeps what the view shows. */
 export function useSessionRuns(
   agentId: string | null,
   sessionId: string | null,

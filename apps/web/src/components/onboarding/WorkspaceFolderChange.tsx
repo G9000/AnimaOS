@@ -6,7 +6,6 @@ import {
   type WorkspaceConfigInput,
 } from '../../lib/daemon-api';
 
-/** Changes the daemon's shared project root; it never imports or resets agents. */
 export function WorkspaceFolderChange({
   workspace,
   disabled,
@@ -44,8 +43,8 @@ export function WorkspaceFolderChange({
     if (!mounted.current) return;
     let expectedRoot = checked?.rootPath;
     if (checked && state.workspace?.rootPath !== expectedRoot) {
-      // A missing folder is created and canonicalized by PUT, so validation
-      // may now return a different spelling (notably Windows' extended paths).
+      // Why: saving may return another spelling of
+      // the folder, such as a Windows extended path.
       const validated = await daemon.validateWorkspace(checked);
       if (!mounted.current) return;
       expectedRoot = validated.workspace?.rootPath;
@@ -114,11 +113,12 @@ export function WorkspaceFolderChange({
         mission: fresh.workspace.mission,
         values: fresh.workspace.values,
       };
-      // Once sent, a transport error is uncertain. Only a read may reconcile it.
+      // Why: after sending, a transport error is
+      // uncertain and only a read may settle it.
       setUncertain(true);
       try {
-        // PUT returns the persisted workspace. Its successful response is
-        // authoritative; another GET must not turn completion into uncertainty.
+        // Why: the save response is authoritative; a
+        // failed re-read must not make it uncertain.
         const saved = await daemon.putWorkspace(input);
         if (!mounted.current) return;
         finish(saved);

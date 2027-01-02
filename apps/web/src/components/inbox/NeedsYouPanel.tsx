@@ -75,9 +75,6 @@ function clock(ms: number): string {
   });
 }
 
-/** The "Needs you" inbox: everything waiting on the owner in one place, and
- *  what the agent did today. Decisions here are the same ones the chat and
- *  Settings offer. */
 export function NeedsYouPanel({
   items,
   agentName,
@@ -368,7 +365,6 @@ export function NeedsYouPanel({
   );
 }
 
-/** A memory edit is saved or not; advice is only read. */
 function LessonActions({
   memory,
   disabled,

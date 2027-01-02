@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Anima · Setup</title>
+    <meta
+      name="claude:search"
+      content="Animated design mock-up of the setup screens of the Anima assistant. Anima asks one question at a time, such as Where should I work, with two answers and flowing pink dots. Beside each question are live windows to drag: eyes that follow the pointer, a glowing orb in its home folder, dots streaming to the model it thinks with, sample replies, and a card saying what Anima may do."
+    />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="setup.css" />
+    <script src="downloads/offline.js" defer></script>
+    <script src="setup-dots.js" defer></script>
+    <script src="setup.js" defer></script>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="dots" aria-hidden="true"></canvas>
+      <div aria-hidden="true">
+        <div class="win" id="main">
+          <i></i><i></i><i></i><i></i>
+          <p class="tag"></p>
+          <p class="cap"></p>
+        </div>
+        <div class="win" id="near">
+          <i></i><i></i><i></i><i></i>
+          <p class="cap"></p>
+        </div>
+        <div class="win" id="card"></div>
+      </div>
+      <section class="talk" aria-labelledby="ask">
+        <h1 class="word">
+          <img
+            src="brand/anima-wordmark.svg"
+            alt="Anima"
+            width="112"
+            draggable="false"
+          />
+        </h1>
+        <button id="back" class="corner" type="button">
+          <img src="icons/left.svg" width="16" height="16" alt="" />Back
+        </button>
+        <p id="left" class="corner"></p>
+        <div id="say">
+          <h2 id="ask" tabindex="-1"></h2>
+          <p id="note" hidden></p>
+          <!-- Extra parts some questions need. setup.js shows the one a question names. -->
+          <div data-panel="code" hidden>
+            <code id="code">KXBT-4829</code>
+            <button id="copy-code" class="plain" type="button">Copy</button>
+          </div>
+          <div data-panel="key" hidden>
+            <label>
+              <span>Provider</span>
+              <select id="provider">
+                <option>Anthropic</option>
+                <option>OpenAI</option>
+                <option>Google</option>
+                <option>OpenRouter</option>
+              </select>
+            </label>
+            <label>
+              <span>API key</span>
+              <input id="key" readonly value="Sample key, nothing to type" />
+            </label>
+          </div>
+          <div data-panel="write" hidden>
+            <textarea
+              id="mine"
+              aria-label="Your description"
+              placeholder="You’re calm and a bit sarcastic. Keep it short. Call me out when I’m putting things off."
+            ></textarea>
+            <div class="row">
+              <button id="copy" class="plain" type="button">
+                <img src="icons/copy.svg" width="16" height="16" alt="" /><span
+                  >Copy a prompt</span
+                >
+              </button>
+              <button id="see" class="plain" type="button">See it</button>
+              <button id="try" class="plain" type="button" disabled>
+                Try it
+              </button>
+              <button id="use" class="plain" type="button" disabled>
+                Use this
+              </button>
+            </div>
+          </div>
+          <div id="answers"></div>
+          <p id="more" hidden></p>
+        </div>
+      </section>
+      <div id="shade" hidden>
+        <div
+          id="chooser"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="chooser-title"
+        >
+          <p id="chooser-title">
+            <strong>Choose a folder</strong>
+            <small
+              >In the app, your computer’s own folder window opens here.</small
+            >
+          </p>
+          <div id="folders"></div>
+          <button id="cancel" type="button">Cancel</button>
+        </div>
+      </div>
+      <div id="sheet" hidden>
+        <div
+          id="paper"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="paper-title"
+        >
+          <p id="paper-title">
+            <strong
+              >A prompt for ChatGPT, or any assistant that knows you</strong
+            >
+            <small
+              >It asks you a few questions, then writes the description. Paste
+              its answer into the box.</small
+            >
+          </p>
+          <pre id="prompt" tabindex="0">
+Help me write a personality for my personal AI assistant. I'll paste your answer into its settings.
+
+Start with what you already know about me from our chats: how I talk, what makes me laugh, how direct I like people to be, and what annoys me. Tell me your guess in a few lines and ask me to correct it. If you don't know me yet, ask me up to four short questions, one at a time. Ask about how it should talk to me, how much it should joke or push back, what it should be like when I'm having a bad day, and anything it should never do.
+
+Then write the personality. Rules:
+
+- Speak to the assistant as "you". Write in the language I use with you.
+- Describe a character, not a job. Include a few things it likes, a few it can't stand, and one small flaw.
+- Be specific about how it writes: sentence length, capital letters, emoji, slang, humor.
+- Don't make it a copy of me, or of a real person.
+- Don't invent a human life, a body or shared memories. It is an AI.
+- Leave out private facts about me, such as health, money, addresses, work secrets or other people's names.
+- Leave out rules about tools, passwords, permissions or spending. My assistant already has its own.
+- Keep it under 3,000 characters.
+
+Give me only the finished text in one code block, with these headings:
+
+## Personality and temperament
+## How you write
+## When things are hard
+## Example replies
+
+Under Example replies, write five short exchanges about different everyday things. Start that section with: "These show the feel. Never reuse the lines."</pre>
+          <div class="row">
+            <button id="copy-prompt" class="plain" type="button">Copy</button>
+            <button id="shut" class="plain" type="button">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- For looking through the design. It is not part of the app. -->
+    <footer>
+      <button type="button" data-jump="meet">1. Met before?</button>
+      <button type="button" data-jump="where">2. Where?</button>
+      <button type="button" data-jump="touch">3. What may I do?</button>
+      <button type="button" data-jump="think">4. Think with?</button>
+      <button type="button" data-jump="how">5. How to be?</button>
+      <button type="button" data-jump="grow">6. Grow?</button>
+      <button type="button" data-jump="none">No model found</button>
+      <button type="button" data-jump="quiet">No answer</button>
+      <button type="button" id="again">Replay</button>
+      <a href="index.html">Design home</a>
+    </footer>
+  </body>
+</html>

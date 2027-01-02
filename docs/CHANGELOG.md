@@ -2,8 +2,11 @@
 
 ## 2027-01-01
 
+- Both documentation sites have a new look and home page. Add [How a turn works](../apps/contributor-docs/src/content/docs/architecture/rust-core/agent-loop.mdx) and [Crash safety](../apps/contributor-docs/src/content/docs/architecture/rust-core/crash-safety.mdx), which covers what is saved during a turn, what happens after a restart and what is still missing. Update the [tool step](../apps/contributor-docs/src/content/docs/architecture/rust-core/anima-core/agent-runtime.mdx#step-persistence) and [model request limits](../apps/contributor-docs/src/content/docs/architecture/rust-core/model-adapters.mdx#providermodeladapter).
+- [Second opinions](companion/chat-suite.md#second-opinions) are off by default. When they are on, the agent offers one only on replies worth checking. The reviewer is the chat's own model with a clean start, another model, or one of your agents. Add `GET` and `PUT /api/settings/second-opinion` to the [Rust daemon inventory](../hosts/rust-daemon/README.md#second-opinions).
+- Explain when the local memory search model [leaves memory and loads again](../hosts/rust-daemon/README.md#environment-variables), and the shrunk copy it opens.
+- Explain how a chat [keeps the tools it found](companion/runtime-capabilities.md#deferred-tool-discovery) for later messages, how [the system prompt is ordered](../apps/contributor-docs/src/content/docs/architecture/rust-core/anima-core/agent-runtime.mdx#system-prompt) and how [each provider reuses earlier text](../apps/contributor-docs/src/content/docs/architecture/rust-core/model-adapters.mdx#prompt-reuse). Record that Claude cost estimates leave out the charge for saving text for reuse.
 - Add [`anima doctor`](../apps/docs/src/content/docs/doctor.mdx), a terminal check-up for an installed Anima. It replaces the old terminal app behind `animaos launch`, and its pages are gone. `launch` and `run` always print plain text and still accept `--no-tui`, which now does nothing.
-
 - Agents are now small 3D characters that act out what they are doing. Describe where they appear and how an owner's picture becomes one in the [console design guide](../apps/web/DESIGN.md#agent-characters).
 
 ## 2026-12-30

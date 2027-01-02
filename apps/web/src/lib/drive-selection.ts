@@ -30,7 +30,6 @@ function selectedId(value: string): string | null {
   return path.exec(url.pathname)?.[1] ?? null;
 }
 
-/** Local parsing only: no file fetch, resource discovery or permission grant. */
 export function parseDriveSelection(value: string): {
   ids: string[] | null;
   error: string | null;
@@ -64,7 +63,7 @@ export function parseDriveSelection(value: string): {
   return { ids, error: null };
 }
 
-/** Restrict anchors to actual Google OAuth authorization endpoints, not redirects. */
+// Why: only Google's own sign-in addresses may become links.
 export function googleDriveConsentUrl(value: string): string | null {
   let url: URL;
   try {

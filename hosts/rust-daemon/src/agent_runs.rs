@@ -2426,6 +2426,10 @@ impl AgentRunCoordinator {
             automatic_mcp: self.mcp.as_ref().is_some_and(|manager| {
                 manager.tool_access(&agent_id) == crate::mcp::McpToolAccess::Automatic
             }),
+            // A spoken reply has no button, and the extra step would delay it.
+            second_opinion: owner_chat
+                && !spoken
+                && self.state.read().await.second_opinion().enabled,
         };
         let mut tools = tool_scope::select(&original_config, &ready_mcp, scope);
         let desktop_enabled = tools.iter().any(|tool| tool.name == "desktop_observe")
@@ -2755,6 +2759,9 @@ impl AgentRunCoordinator {
                 .with_origins(delegated_parent.clone(), peer_sources.clone())
                 .with_plan_review(plan_review.clone())
             });
+        if let Some(catalog) = &tool_catalog {
+            catalog.recall_from_chat(runtime.messages());
+        }
         if let Some(catalog) = tool_catalog.as_mut().filter(|_| route_owner_request) {
             catalog.prepare_owner(&*self.state.read().await, &content.text);
             if navigation.is_some_and(|ids| ids.start_route_id.is_some()) {

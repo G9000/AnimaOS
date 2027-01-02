@@ -64,7 +64,6 @@ const AFTER_DRAIN: Partial<Record<SystemAction, string>> = {
   update: 'Anima will update',
 };
 
-/** Stop and Quit end the server; the console then cannot reach it. */
 const ENDS_SERVER: ReadonlySet<SystemAction> = new Set(['stop', 'quit']);
 
 export const withV = (version: string) =>
@@ -126,7 +125,6 @@ export function useAnimaApp(
   const [stopped, setStopped] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
-  // Where the switch is being moved to, until the app answers.
   const [autostartTo, setAutostartTo] = useState<boolean | null>(null);
   const [autostartError, setAutostartError] = useState<string | null>(null);
   const [result, setResult] = useState<{
@@ -137,10 +135,8 @@ export function useAnimaApp(
   const hadWindowsChannel = useRef(false);
   const reading = useRef(false);
   const acting = useRef(false);
-  // The action the console last sent that takes the server away for a while.
   const away = useRef<SystemAction | null>(null);
   const sequence = useRef(0);
-  // Whether any status has been read: an unreachable daemon is the page's news.
   const seen = useRef(false);
   const unmounted = useRef(false);
 
@@ -183,7 +179,6 @@ export function useAnimaApp(
         setStopped(true);
         return;
       }
-      // The server answers again: whatever was stopping is over.
       setStopped(false);
       setReconnecting(
         away.current === 'update' &&
@@ -220,7 +215,6 @@ export function useAnimaApp(
       } else if (seen.current || cause instanceof DaemonHttpError) {
         setError(errorText(cause));
       }
-      // Otherwise the daemon is unreachable and the page says so itself.
     } finally {
       reading.current = false;
     }
@@ -265,7 +259,6 @@ export function useAnimaApp(
       options = { expectedVersion: supervised.update.available };
     }
     acting.current = true;
-    // A newer answer than any read that is still on its way.
     sequence.current += 1;
     setBusy(true);
     setError(null);
@@ -291,14 +284,14 @@ export function useAnimaApp(
     } catch (cause) {
       if (unmounted.current) return;
       if (ENDS_SERVER.has(action) && cause instanceof DaemonConnectionError) {
-        // The server went away before it could answer.
         away.current = action;
         setStopped(true);
       } else if (
         action === 'update' &&
         cause instanceof DaemonConnectionError
       ) {
-        // The update may already be underway. Reconnect before offering another action.
+        // Why: the update may already be underway, so
+        // reconnect before offering another action.
         away.current = action;
         setReconnecting(true);
       } else {
@@ -312,7 +305,7 @@ export function useAnimaApp(
   }
 
   async function changeAutostart(enabled: boolean) {
-    // A read already on its way would show the old setting again.
+    // Why: a read already on its way would show the old setting again.
     sequence.current += 1;
     setAutostartTo(enabled);
     setAutostartError(null);
@@ -343,8 +336,6 @@ export function useAnimaApp(
   };
 }
 
-/** The Anima app: its version, state and folders, and
- *  the lifecycle buttons. Renders nothing for a daemon without `/api/system`. */
 export function AnimaAppCard({
   client = systemApi,
 }: {

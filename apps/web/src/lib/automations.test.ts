@@ -58,7 +58,7 @@ describe('automation labels', () => {
       Date.UTC(2026, 9, 19, 23, 0),
       'America/New_York',
     );
-    // Windows ICU uses day-first dates and GMT offsets for this locale.
+    // Why: Windows formats this locale with the day first and GMT offsets.
     expect(shown).toMatch(/(?:Oct\s19|19\sOct)/);
     expect(shown).toMatch(/07:00\sPM/i);
     expect(shown).toMatch(/(?:EDT|GMT-4)$/);

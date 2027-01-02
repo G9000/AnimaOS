@@ -43,7 +43,6 @@ function setup(initial: Partial<LiveSessionOptions> = {}) {
   return { ...view, events, refreshSessions, refreshMessages };
 }
 
-/** Lets the scripted stream deliver what was pushed, then runs due timers. */
 async function flush(ms = 0) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -120,7 +119,7 @@ describe('useLiveSession', () => {
     refreshSessions.mockClear();
     refreshMessages.mockClear();
 
-    // A second approval of a run already waiting comes without a run event.
+    // Why: a second approval in a waiting run arrives without a run event.
     events.streams[0].push(
       approvalEvent(
         'approval.requested',
@@ -183,7 +182,6 @@ describe('useLiveSession', () => {
     await flush();
     rerender({ session: { agentId: 'agent-main', sessionId: 'chat:b' } });
     await flush();
-    // Opening chat:b reads its ledger once; room-7's refresh is gone.
     const opened = vi.mocked(daemon.sessionRuns).mock.calls.length;
     expect(opened).toBe(runs + 1);
     await flush(LIVE_REFRESH_DELAY_MS * 2);
@@ -227,7 +225,6 @@ describe('useLiveSession', () => {
     rerender({ session: { agentId: 'agent-main', sessionId: 'chat:b' } });
     expect(result.current.announcement).toBe('');
     await flush();
-    // Back in room-7 the old reply is not announced again.
     rerender({});
     expect(result.current.announcement).toBe('');
     await flush();
@@ -282,7 +279,6 @@ describe('useLiveSession', () => {
     const accepted = runFixture('run_1', { sessionId: 'room-7' });
     act(() => {
       result.current.seedRun(accepted);
-      // Another session's run is not shown here.
       result.current.seedRun(runFixture('run_x', { sessionId: 'chat:b' }));
     });
     expect(result.current.runs.map((item) => item.run.id)).toEqual(['run_1']);
@@ -345,7 +341,6 @@ describe('useLiveSession', () => {
     rerender({ messages: [reply] });
     await flush();
     expect(vi.mocked(daemon.sessionRuns).mock.calls.length).toBe(reads + 1);
-    // Checked once: a later page of the same history reads nothing more.
     rerender({ messages: [{ ...reply }] });
     await flush();
     expect(vi.mocked(daemon.sessionRuns).mock.calls.length).toBe(reads + 1);

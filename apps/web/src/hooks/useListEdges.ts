@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 
-/** Keep cropped labels out of the gap next to fixed controls. Rows stay in
- * the layout and tab order so keyboard navigation can scroll them into view. */
+// Why: rows keep their place and tab order
+// so keyboard users can scroll to them.
 export function useListEdges(selector: string) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -10,7 +10,7 @@ export function useListEdges(selector: string) {
     const threshold = 0.96;
     const rows = new IntersectionObserver(
       (entries) => {
-        // In a very short list even the middle row can be partially visible.
+        // Why: in a very short list even the middle row can be partly visible.
         const maxHeight = root.clientHeight / 2;
         for (const entry of entries) {
           const fits = entry.boundingClientRect.height <= maxHeight;

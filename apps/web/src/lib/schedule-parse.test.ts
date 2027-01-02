@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { parseClock, parseSchedule, zonedTimeToUtc } from './schedule-parse';
 
-/** 2026-01-05 08:00 UTC, a Monday. */
 const NOW = Date.UTC(2026, 0, 5, 8, 0);
 const utc = { nowMs: NOW, timeZone: 'UTC' };
 const kualaLumpur = { nowMs: NOW, timeZone: 'Asia/Kuala_Lumpur' };
@@ -39,7 +38,6 @@ describe('parseSchedule', () => {
       expression: '30 8 * * 1',
       timeZone: 'UTC',
     });
-    // Kuala Lumpur is UTC+8: 15:00 there tomorrow is 07:00 UTC on the 6th.
     expect(parseSchedule('tomorrow at 15:00', kualaLumpur)).toEqual({
       type: 'once',
       atMs: Date.UTC(2026, 0, 6, 7, 0),
@@ -109,7 +107,7 @@ describe('parseSchedule', () => {
   });
 
   it('crosses a daylight-saving change on the wall clock', () => {
-    // New York springs forward on 2026-03-08: 09:00 EDT is 13:00 UTC.
+    // Why: New York clocks go forward on 2026-03-08, so 09:00 is 13:00 UTC.
     expect(
       parseSchedule('tomorrow at 9:00', {
         nowMs: Date.UTC(2026, 2, 7, 12, 0),

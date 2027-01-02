@@ -9,13 +9,10 @@ import {
 
 export type DaemonConnection = 'unknown' | 'online' | 'offline';
 
-/** Full agent snapshots are re-read this often without the event stream. */
 export const BOOTSTRAP_POLL_MS = 5_000;
-/** With the stream open, agent summaries are re-read this often (spec §15.5). */
 export const BOOTSTRAP_SUMMARY_POLL_MS = 30_000;
 
 export interface DaemonBootstrapOptions {
-  /** The companion's event stream is open: poll summaries, not snapshots. */
   live?: boolean;
 }
 
@@ -34,7 +31,6 @@ export interface DaemonBootstrap {
   workspace: DaemonWorkspaceState | null;
   refreshAgents(): Promise<void>;
   retryConnection(): Promise<void>;
-  /** Reads every agent's summary, keeping each one's last messages. */
   refreshSummaries(): Promise<void>;
   retryProviders(): Promise<void>;
   refreshWorkspace(): Promise<void>;
@@ -125,8 +121,6 @@ export function useDaemonBootstrap(
   const refreshAgents = useCallback(() => readAgents(false), [readAgents]);
   const retryConnection = useCallback(() => readAgents(true), [readAgents]);
 
-  /** Agent records without transcripts (`view=summary`); each keeps the
-   *  messages of its last full snapshot. */
   const refreshSummaries = useCallback(async () => {
     const requestGeneration = ++agentRequestGenerationRef.current;
     const mutationEpoch = collectionMutationEpochRef.current;
@@ -210,7 +204,7 @@ export function useDaemonBootstrap(
       ) {
         return;
       }
-      // The workspace is optional context: never fail the bootstrap over it.
+      // Why: the workspace is optional, so it must not fail startup.
       setWorkspace(null);
     }
   }, []);
@@ -264,7 +258,6 @@ export function useDaemonBootstrap(
     mountedRef.current = true;
     // eslint-disable-next-line react/set-state-in-effect
     void retryConnection();
-    // Both helpers publish only after their awaited daemon request settles.
     // eslint-disable-next-line react/set-state-in-effect
     void retryProviders();
     // eslint-disable-next-line react/set-state-in-effect
@@ -278,8 +271,6 @@ export function useDaemonBootstrap(
     };
   }, [retryConnection, retryProviders, refreshWorkspace]);
 
-  // Polling starts once the first read settled and waits for each poll to
-  // settle; with the stream open it reads summaries every 30 s instead.
   useEffect(() => {
     if (!loaded) return;
     let active = true;

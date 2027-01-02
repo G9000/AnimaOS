@@ -143,7 +143,6 @@ describe('task review line', () => {
     const user = userEvent.setup();
     const api = renderList(policy({ remaining: 1 }));
     expect(await screen.findByText('1 of 2 left')).toBeVisible();
-    // The daemon lists the admitted review from now on.
     api.listReviews.mockResolvedValue([
       review({ trigger: 'manual', state: 'queued' }),
     ]);
@@ -261,7 +260,6 @@ describe('a skill made from a task', () => {
       '#/models/skills',
     );
 
-    // Kept, by the owner or by the agent itself.
     api.listReviews.mockResolvedValue([review({ proposals: [made] })]);
     act(() => learningReviewsChanged());
     expect(

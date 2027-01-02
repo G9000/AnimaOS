@@ -33,7 +33,7 @@ Not every crate is I/O-free. `anima-model-adapters` makes HTTP calls with `reqwe
 | Engine and host         | Rust       | Single binary, long-lived process, explicit boundaries |
 | Terminal check-up       | Rust       | Part of the installed program, nothing extra to run    |
 | SDK, CLI                | TypeScript | Familiar async patterns                                |
-| Web console, playground | TypeScript | React ecosystem, Vite tooling                          |
+| Web console             | TypeScript | React ecosystem, Vite tooling                          |
 | Docs sites              | Astro      | Starlight                                              |
 
 The SDK owns the request/response types shared by the CLI and UI. A client in another language only needs the daemon's HTTP/SSE contract (`/openapi.json` on a running daemon).

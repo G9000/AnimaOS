@@ -3,7 +3,6 @@ import type { WorkspaceFileEntry } from '@animaos/sdk';
 import { revealInvisible } from '../lib/skills';
 import { PhosphorIcon } from './PhosphorIcon';
 
-/** Workspace files for `@`; the input keeps focus and moves through them. */
 export function ComposerFileMenu({
   id,
   files,
@@ -14,13 +13,12 @@ export function ComposerFileMenu({
   id: string;
   files: readonly WorkspaceFileEntry[];
   activePath: string | null;
-  /** Shown instead of files: loading, none, or why they could not load. */
   status: string | null;
   onPick(file: WorkspaceFileEntry): void;
 }) {
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
-    // jsdom has no scrollIntoView.
+    // Why: jsdom has no scrollIntoView.
     list.current
       ?.querySelector<HTMLElement>('[aria-selected="true"]')
       ?.scrollIntoView?.({ block: 'nearest' });

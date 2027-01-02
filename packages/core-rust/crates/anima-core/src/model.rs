@@ -32,10 +32,25 @@ impl ModelStopReason {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelGenerateRequest {
+    /// The complete instructions. Any adapter may send them as one text.
     pub system: String,
+    /// Leading bytes of `system` expected to stay the same on the next request
+    /// of this conversation. `None` for one-off calls. A hint for reusing a
+    /// provider's prompt cache, never a statement about trust or permission.
+    pub stable_system_len: Option<usize>,
     pub messages: Vec<Message>,
     pub temperature: Option<f64>,
     pub max_tokens: Option<u32>,
+}
+
+impl ModelGenerateRequest {
+    /// The instructions as (same next time, may change), when this request
+    /// expects to be followed by another. An adapter that sends the second part
+    /// after the messages lets the provider reuse everything before it.
+    pub fn cacheable_system(&self) -> Option<(&str, &str)> {
+        let (stable, changing) = self.system.split_at_checked(self.stable_system_len?)?;
+        (!stable.trim().is_empty()).then(|| (stable, changing.trim_start()))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -282,6 +297,7 @@ mod tests {
             .stream(
                 &config(),
                 &ModelGenerateRequest {
+                    stable_system_len: None,
                     system: String::new(),
                     messages: vec![],
                     temperature: None,

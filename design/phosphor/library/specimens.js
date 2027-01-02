@@ -48,7 +48,6 @@ function phSpecimens() {
     shell,
     page,
     chips,
-    turn,
     user,
     reply,
     composer,
@@ -724,12 +723,16 @@ function phSpecimens() {
       '',
       'skill-draft',
     ),
-    box(
-      p('Allow this file change?') +
-        actions(
-          quiet('Decline', '!decline'),
-          primary('Allow once', '!approved', 'check'),
-        ),
+    composer(
+      '',
+      '',
+      phPatterns.asking(
+        'Replace guide.pdf?',
+        'Field guide / print, saved on Friday',
+        '',
+        primary('Replace', '!approved'),
+        quiet('Don’t replace', '!decline'),
+      ),
     ),
     notice('Reminder · Confirm paper stock.', 'pending', link('Open', 'due')),
     notice('Weekly report posted.', 'good', link('Read report', 'weekly')),
