@@ -117,6 +117,7 @@ export function CustomApprovalRules({
 
 function AbilityToggle({
   id,
+  grants,
   label,
   help,
   checked,
@@ -124,6 +125,7 @@ function AbilityToggle({
   onChange,
 }: {
   id: string;
+  grants: readonly string[];
   label: string;
   help: string;
   checked: boolean;
@@ -140,6 +142,7 @@ function AbilityToggle({
         <input
           id={`settings-${id}`}
           type="checkbox"
+          data-tool-grants={grants.join(' ')}
           aria-labelledby={`settings-${id}-label`}
           aria-describedby={`settings-${id}-help`}
           checked={checked}
@@ -497,7 +500,7 @@ export function CustomToolGrants({
                   role="switch"
                   aria-label={group.label}
                   aria-checked={mixed ? 'mixed' : enabled}
-                  data-tool-grants={available.join(' ')}
+                  data-tool-group={available.join(' ')}
                   data-mixed={mixed || undefined}
                   checked={enabled}
                   disabled={!available.length}
@@ -543,6 +546,7 @@ export function CustomToolGrants({
             />
             <AbilityToggle
               id="desktop-observe"
+              grants={['desktop_observe']}
               label="Read a selected window"
               help="Shares accessible text and controls with the model. Choose a window without private information."
               checked={canObserve}
@@ -556,6 +560,7 @@ export function CustomToolGrants({
             />
             <AbilityToggle
               id="desktop-act"
+              grants={['desktop_act']}
               label="Interact with window controls"
               help="Requires window reading. The agent can press a button or fill in an editable field."
               checked={canAct}
@@ -570,6 +575,7 @@ export function CustomToolGrants({
           <AbilityToggle
             key={id}
             id={id}
+            grants={grants}
             label={label}
             help={help}
             checked={grants.every((name) => tools.includes(name))}
@@ -589,6 +595,7 @@ export function CustomToolGrants({
               <label key={name}>
                 <input
                   type="checkbox"
+                  data-tool-grants={name}
                   checked={tools.includes(name)}
                   onChange={(event) =>
                     changeGrants([name], event.target.checked)

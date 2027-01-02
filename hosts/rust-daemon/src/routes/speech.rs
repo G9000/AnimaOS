@@ -1,8 +1,8 @@
 use super::{
     contracts::{
-        LocalSpeechRequest, SpeechCapabilities, SpeechReason, SpeechRequest, TalkRequest,
-        TalkWarmRequest, VoicePackInstallRequest, VoicePackStatus, VoicePreviewRequest,
-        VoiceProvider,
+        valid_live_model, LiveInput, LiveModels, LiveStart, LocalSpeechRequest, SpeechCapabilities,
+        SpeechReason, SpeechRequest, TalkRequest, TalkWarmRequest, VoicePackInstallRequest,
+        VoicePackStatus, VoicePreviewRequest, VoiceProvider,
     },
     jobs::{authorize, no_store},
     json_response, ApiError, ApiErrorKind, AppState,
@@ -320,7 +320,7 @@ pub(super) async fn generate_ming(
     generate_reply(state, agent, session, request, Some(Model::Ming)).await
 }
 
-async fn talk_request<T: serde::de::DeserializeOwned>(
+async fn talk_request<T: serde::de::DeserializeOwned, const LIMIT: usize>(
     state: &AppState,
     agent: &str,
     session: &str,
@@ -331,7 +331,7 @@ async fn talk_request<T: serde::de::DeserializeOwned>(
         return Err(invalid());
     }
     check_scope(&*state.daemon.read().await, agent, session).map_err(error)?;
-    let bytes = to_bytes(request.into_body(), 1024)
+    let bytes = to_bytes(request.into_body(), LIMIT)
         .await
         .map_err(|_| invalid())?;
     serde_json::from_slice(&bytes).map_err(|_| invalid())
@@ -348,10 +348,11 @@ pub(super) async fn warm_talk(
     Path((agent, session)): Path<(String, String)>,
     request: Request,
 ) -> Response {
-    let input: TalkWarmRequest = match talk_request(&state, &agent, &session, request).await {
-        Ok(input) => input,
-        Err(response) => return response,
-    };
+    let input: TalkWarmRequest =
+        match talk_request::<_, 1024>(&state, &agent, &session, request).await {
+            Ok(input) => input,
+            Err(response) => return response,
+        };
     let Some(operation) = operation_id(&input.operation_id) else {
         return invalid();
     };
@@ -378,7 +379,8 @@ pub(super) async fn talk(
 ) -> Response {
     use axum::response::sse::{Event, Sse};
     use futures::StreamExt;
-    let input: TalkRequest = match talk_request(&state, &agent, &session, request).await {
+    let input: TalkRequest = match talk_request::<_, 1024>(&state, &agent, &session, request).await
+    {
         Ok(input) => input,
         Err(response) => return response,
     };
@@ -409,6 +411,82 @@ pub(super) async fn talk(
         Ok(stream) => no_store(
             Sse::new(stream.map(|frame| Event::default().json_data(frame))).into_response(),
         ),
+        Err(e) => error(e),
+    }
+}
+
+#[utoipa::path(get, path="/api/voice/live/models", tag="voice",
+    responses((status=200,description="Voice models the local engine host can run. Empty without a host. Loads nothing",body=LiveModels),
+    (status=403,description="Owner required")))]
+pub(super) async fn live_models(State(state): State<AppState>, request: Request) -> Response {
+    if let Err(response) = authorize(&state, &request, true) {
+        return response;
+    }
+    no_store(json_response(
+        StatusCode::OK,
+        &state.speech.live_models().await,
+    ))
+}
+
+#[utoipa::path(post, path="/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}", tag="voice",
+    params(("agent_id"=String,Path),("session_id"=String,Path),("operation_id"=String,Path)), request_body=LiveStart,
+    responses((status=200,description="Local duplex voice, captions and proposed tasks",content_type="text/event-stream"),
+    (status=400,description="Invalid request"), (status=403,description="Owner required"),
+    (status=404,description="Scope unavailable"),(status=409,description="Duplicate or cancelled"),
+    (status=429,description="Busy")))]
+pub(super) async fn open_live(
+    State(state): State<AppState>,
+    Path((agent, session, id)): Path<(String, String, String)>,
+    request: Request,
+) -> Response {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    use futures::StreamExt;
+    let start = match talk_request::<LiveStart, 1024>(&state, &agent, &session, request).await {
+        Ok(start) if start.consent && start.model.as_deref().is_none_or(valid_live_model) => start,
+        Ok(_) => return invalid(),
+        Err(response) => return response,
+    };
+    let Some(operation) = operation_id(&id) else {
+        return invalid();
+    };
+    match state
+        .speech
+        .open_live(state.daemon, agent, session, operation, start)
+        .await
+    {
+        Ok(stream) => no_store(
+            Sse::new(stream.map(|frame| Event::default().json_data(frame)))
+                .keep_alive(KeepAlive::default())
+                .into_response(),
+        ),
+        Err(e) => error(e),
+    }
+}
+
+#[utoipa::path(put, path="/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}", tag="voice",
+    params(("agent_id"=String,Path),("session_id"=String,Path),("operation_id"=String,Path)), request_body=LiveInput,
+    responses((status=204,description="Accepted one second of 16 kHz mono PCM16-LE with one bounded JPEG in screen mode, or a task disposition"),
+    (status=400,description="Invalid input"), (status=403,description="Owner required"),
+    (status=404,description="Scope unavailable"), (status=409,description="Cancelled"), (status=429,description="Busy")))]
+pub(super) async fn live_input(
+    State(state): State<AppState>,
+    Path((agent, session, id)): Path<(String, String, String)>,
+    request: Request,
+) -> Response {
+    let input = match talk_request::<LiveInput, 393216>(&state, &agent, &session, request).await {
+        Ok(input) => input,
+        Err(response) => return response,
+    };
+    let Some(operation) = operation_id(&id) else {
+        return invalid();
+    };
+    match &input {
+        LiveInput::Audio { pcm, .. } if pcm.len() != 42668 => return invalid(),
+        LiveInput::Resolve { key, .. } if operation_id(key).is_none() => return invalid(),
+        _ => {}
+    }
+    match state.speech.live_input(&agent, &session, operation, input) {
+        Ok(()) => no_store(StatusCode::NO_CONTENT.into_response()),
         Err(e) => error(e),
     }
 }

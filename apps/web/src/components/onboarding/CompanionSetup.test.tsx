@@ -411,6 +411,67 @@ describe('CompanionSetup', () => {
     expect(testProvider).not.toHaveBeenCalled();
   });
 
+  it('explains each imported model separately without sending a test message', async () => {
+    vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
+    const saved = {
+      tools: [],
+      readOnly: true,
+      alreadyLocal: false,
+      deniedActions: [],
+    };
+    vi.mocked(daemon.inspectWorkspace).mockResolvedValue({
+      found: true,
+      reviewRevision: 'v1',
+      companyName: 'Studio',
+      agents: [
+        { ...saved, name: 'Chat', provider: 'chatgpt', model: 'gpt-test' },
+        {
+          ...saved,
+          name: 'Local agent',
+          provider: 'ollama',
+          model: 'qwen3:8b',
+        },
+        { ...saved, name: 'Writer', provider: 'openai', model: 'gpt-test' },
+        { ...saved, name: 'Reader', provider: 'moonshot', model: 'kimi-k2' },
+        {
+          ...saved,
+          name: 'Kept',
+          provider: 'openai',
+          model: 'gpt-test',
+          alreadyLocal: true,
+        },
+      ],
+      providerAvailable: false,
+    });
+    localProviders.mockResolvedValue({ servers: servers(false) });
+    renderSetup({
+      providers: [
+        { ...providers[0], configured: false },
+        {
+          id: 'chatgpt',
+          configured: true,
+          label: 'ChatGPT',
+          requiresKey: false,
+          apiKeyEnvs: [],
+        },
+        { ...providers[0], id: 'moonshot', label: 'Moonshot' },
+      ],
+    });
+    const user = userEvent.setup();
+    await openExisting(user);
+    await user.click(button('Check folder'));
+    expect(
+      await screen.findByText(/Local agent.*start.*Ollama/i),
+    ).toBeVisible();
+    expect(screen.getByText(/Chat.*signed in to ChatGPT/i)).toBeVisible();
+    expect(screen.getByText(/Writer.*add your OpenAI key/i)).toBeVisible();
+    expect(screen.getByText(/Reader.*Moonshot key.*configured/i)).toBeVisible();
+    expect(screen.queryByText(/Kept.*key/i)).toBeNull();
+    expect(screen.getByText(/resume offline/i)).toBeVisible();
+    expect(button('Resume workspace')).toBeEnabled();
+    expect(testProvider).not.toHaveBeenCalled();
+  });
+
   it('can inspect and resume a saved workspace before a provider is configured', async () => {
     vi.spyOn(daemon, 'getWorkspace').mockResolvedValue(freshWorkspace);
     vi.mocked(daemon.inspectWorkspace).mockResolvedValue({
@@ -438,9 +499,8 @@ describe('CompanionSetup', () => {
     await openExisting(user);
     await user.click(button('Check folder'));
     expect(await screen.findByText('Saved')).toBeVisible();
-    expect(
-      screen.getByText(/resume offline until you add the key/),
-    ).toBeVisible();
+    expect(screen.getByText(/resume offline/i)).toBeVisible();
+    expect(screen.queryByText(/add the key/i)).toBeNull();
     await user.click(button('Resume workspace'));
     await waitFor(() =>
       expect(resume).toHaveBeenCalledWith('/data/workspace', {

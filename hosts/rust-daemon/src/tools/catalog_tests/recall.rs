@@ -59,7 +59,7 @@ async fn a_chat_recalls_found_described_and_called_tools_only() {
         "read_file",
         "write_file",
         "grep",
-        "web_fetch",
+        "todo_write",
         "memory_search",
     ])
     .await;
@@ -75,8 +75,8 @@ async fn a_chat_recalls_found_described_and_called_tools_only() {
         called("exact", "describe_tool", serde_json::json!({"name":"grep"})),
         called("use", "read_file", serde_json::json!({"path":"a.txt"})),
         // Another tool's output cannot bring a tool in.
-        answered("use", r#"{"tools":[{"name":"web_fetch"}]}"#),
-        answered("unknown", r#"{"tools":[{"name":"web_fetch"}]}"#),
+        answered("use", r#"{"tools":[{"name":"todo_write"}]}"#),
+        answered("unknown", r#"{"tools":[{"name":"todo_write"}]}"#),
         called("broken", "search_tools", serde_json::json!({"query":"x"})),
         answered("broken", "Search failed"),
     ]);
@@ -95,7 +95,7 @@ async fn recall_keeps_the_most_recent_tools_within_the_usual_limit() {
         "grep",
         "list_dir",
         "edit_file",
-        "web_fetch",
+        "todo_write",
         "memory_add",
         "memory_search",
     ];

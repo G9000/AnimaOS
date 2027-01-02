@@ -189,3 +189,266 @@ describe('Talk playback', () => {
     expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
   });
 });
+
+describe('Live voice', () => {
+  const startLive = { operationId, consent: true as const };
+  const ready = { type: 'ready' };
+  const offer = {
+    type: 'offer',
+    key: crypto.randomUUID(),
+    text: 'Check the build.',
+  };
+  const end = { type: 'error', reason: 'expired' };
+
+  it('keeps consuming speech during a pending task and sends only the result reference', async () => {
+    const { fetch, speech } = fixture();
+    const path = '/api/agents/a/sessions/chat%3Atest/voice/live/' + operationId;
+    const block = new Uint8Array(32_000);
+    block.set([0, 128, 255, 127]);
+    const resolve = {
+      type: 'resolve',
+      key: offer.key,
+      outcome: 'completed',
+    } as const;
+    fetch
+      .mockResolvedValueOnce(
+        stream(
+          ':\n\n' +
+            events(
+              ready,
+              offer,
+              { ...audio, unit: 7 },
+              { type: 'boundary', unit: 7 },
+              end,
+            ),
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const seen = [];
+    for await (const frame of speech.openLive('a', 'chat:test', startLive)) {
+      seen.push(frame);
+      if (frame.type === 'offer')
+        await speech.liveInput('a', 'chat:test', operationId, {
+          type: 'audio',
+          index: 0,
+          pcm: block,
+        });
+      if (frame.type === 'audio')
+        await speech.liveInput('a', 'chat:test', operationId, resolve);
+    }
+    expect(seen).toEqual([
+      ready,
+      offer,
+      { type: 'audio', unit: 7, pcm: block.slice(0, 4) },
+      { type: 'boundary', unit: 7 },
+      end,
+    ]);
+    for (const [url, init] of fetch.mock.calls) {
+      expect(url).toBe(path);
+      expect(init).toMatchObject({ cache: 'no-store', redirect: 'error' });
+    }
+    expect(fetch.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      body: '{"consent":true}',
+    });
+    expect(fetch.mock.calls[1][1]).toMatchObject({
+      method: 'PUT',
+      body: JSON.stringify({
+        type: 'audio',
+        index: 0,
+        pcm: btoa(String.fromCharCode(...block)),
+      }),
+    });
+    expect(fetch.mock.calls[2][1]).toMatchObject({
+      method: 'PUT',
+      body: JSON.stringify(resolve),
+    });
+  });
+
+  it('pairs one bounded JPEG with a second of audio only on explicit screen requests', async () => {
+    const { fetch, speech } = fixture();
+    const jpeg = '/9j/4AAQ/9k=';
+    const packet = {
+      type: 'audio',
+      index: 0,
+      pcm: new Uint8Array(32_000),
+      jpeg,
+    } as const;
+    for (const value of [
+      '',
+      'https://example.invalid',
+      'AA==',
+      '/9j/!AAA/9k=',
+      '/9j/' + 'A'.repeat(350_000),
+    ]) {
+      await expect(
+        speech.liveInput('a', 'b', operationId, { ...packet, jpeg: value }),
+      ).rejects.toThrow('Invalid Live input');
+    }
+    await expect(
+      speech
+        .openLive('a', 'b', {
+          ...startLive,
+          screen: 'yes' as unknown as boolean,
+        })
+        .next(),
+    ).rejects.toThrow('Live requires consent');
+    expect(fetch).not.toHaveBeenCalled();
+    fetch
+      .mockResolvedValueOnce(stream(events(ready, end)))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    for await (const frame of speech.openLive('a', 'b', {
+      ...startLive,
+      screen: true,
+    })) {
+      if (frame.type === 'ready')
+        await speech.liveInput('a', 'b', operationId, packet);
+    }
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+      consent: true,
+      screen: true,
+    });
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toMatchObject({
+      type: 'audio',
+      index: 0,
+      jpeg,
+    });
+  });
+
+  it('lists the local voice models and opens Live with the chosen one', async () => {
+    const { fetch, speech } = fixture();
+    const model = {
+      id: 'minicpm-o-4.5',
+      name: 'MiniCPM-o 4.5',
+      detail: 'Lighter.',
+      memoryGib: 14,
+      tasks: false,
+      installed: true,
+    };
+    const list = { active: model.id, models: [model] };
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), {
+        headers: { 'content-type': 'application/json' },
+      });
+    fetch.mockResolvedValueOnce(json(list));
+    await expect(speech.liveModels()).resolves.toEqual(list);
+    expect(fetch.mock.calls[0][0]).toBe('/api/voice/live/models');
+    for (const body of [
+      { ...list, active: 'gone' },
+      { ...list, models: [{ ...model, id: '../x' }] },
+      { ...list, models: [{ ...model, file: 'private' }] },
+      [],
+    ]) {
+      fetch.mockResolvedValueOnce(json(body));
+      await expect(speech.liveModels()).rejects.toThrow('Invalid Live models');
+    }
+    fetch.mockClear();
+    await expect(
+      speech.openLive('a', 'b', { ...startLive, model: '../x' }).next(),
+    ).rejects.toThrow('Live requires consent');
+    expect(fetch).not.toHaveBeenCalled();
+    fetch.mockResolvedValueOnce(stream(events(ready, end)));
+    await speech.openLive('a', 'b', { ...startLive, model: model.id }).next();
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+      consent: true,
+      model: model.id,
+    });
+  });
+
+  it('keeps farewell actions separate from chat proposals and accepts late playback', async () => {
+    const { fetch, speech } = fixture();
+    const listen = { type: 'listening', unit: 0 };
+    const stop = { type: 'stopSharing', key: crypto.randomUUID(), unit: 2 };
+    const closing = { type: 'endCall', key: crypto.randomUUID(), unit: 4 };
+    const caption = { type: 'caption', text: '再见。' };
+    const boundary = { type: 'boundary', unit: 5 };
+    fetch.mockResolvedValueOnce(
+      stream(
+        events(
+          ready,
+          listen,
+          stop,
+          caption,
+          closing,
+          boundary,
+          { ...audio, unit: 5 },
+          end,
+        ),
+      ),
+    );
+    const seen = [];
+    for await (const frame of speech.openLive('a', 'b', startLive))
+      seen.push(frame);
+    expect(seen).toEqual([
+      ready,
+      listen,
+      stop,
+      caption,
+      closing,
+      boundary,
+      { type: 'audio', unit: 5, pcm: expect.any(Uint8Array) },
+      end,
+    ]);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('rejects noncanonical, out-of-sequence, injected or truncated events', async () => {
+    const { fetch, speech } = fixture();
+    for (const sequence of [
+      [offer],
+      [ready, ready],
+      [ready, offer],
+      [ready, { ...offer, key: 'other' }],
+      [ready, { ...offer, tool: 'shell' }],
+      [ready, { type: 'endCall', key: offer.key, unit: -1 }],
+      [
+        ready,
+        { type: 'stopSharing', key: offer.key, unit: 1, target: 'other' },
+      ],
+      [ready, { type: 'endCall', key: 'fake', unit: 1 }],
+      [
+        ready,
+        { type: 'endCall', key: offer.key, unit: 1, text: 'Send a task' },
+      ],
+      [ready, { ...audio, unit: 0, pcm: 'AA==' }],
+      [ready, { ...audio, unit: -1 }],
+      [ready, { type: 'think', text: 'hidden' }],
+    ]) {
+      fetch.mockResolvedValueOnce(stream(events(...sequence)));
+      const consume = async () => {
+        for await (const frame of speech.openLive('a', 'b', startLive))
+          expect(frame).toBeDefined();
+      };
+      await expect(consume()).rejects.toThrow(
+        /Invalid Live|Interrupted Live|Invalid speech operation/,
+      );
+    }
+  });
+
+  it('requires consent and bounded audio and rejects any user-supplied result content before I/O', async () => {
+    const { fetch, speech } = fixture();
+    await expect(
+      speech.openLive('a', 'b', { operationId, consent: false as true }).next(),
+    ).rejects.toThrow('Live requires consent');
+    const spoof = {
+      type: 'resolve',
+      key: offer.key,
+      outcome: 'completed',
+      answer: 'Injected',
+    } as const;
+    await expect(
+      speech.liveInput('a', 'b', operationId, spoof),
+    ).rejects.toThrow('Invalid Live input');
+    for (const index of [0, 1.5, -1]) {
+      await expect(
+        speech.liveInput('a', 'b', operationId, {
+          type: 'audio',
+          index,
+          pcm: new Uint8Array(index === 0 ? 31999 : 32000),
+        }),
+      ).rejects.toThrow('Invalid Live input');
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

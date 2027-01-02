@@ -36,6 +36,7 @@ export interface VoiceSettings {
   autoClean: boolean;
   pushToTalk: boolean;
   readRepliesAfterSpeech: boolean;
+  miniCpmLive: boolean;
 }
 
 export function localVoice(settings: VoiceSettings): LocalVoice | null {
@@ -93,6 +94,7 @@ const DEFAULTS: VoiceSettings = {
   autoClean: false,
   pushToTalk: false,
   readRepliesAfterSpeech: false,
+  miniCpmLive: false,
 };
 
 let sessionSettings: VoiceSettings | undefined;
@@ -189,6 +191,7 @@ export function readVoiceSettings(): VoiceSettings {
       autoClean: settings.autoClean === true,
       pushToTalk: settings.pushToTalk === true,
       readRepliesAfterSpeech: settings.readRepliesAfterSpeech === true,
+      miniCpmLive: settings.miniCpmLive === true,
     };
   } catch {
     return DEFAULTS;

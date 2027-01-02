@@ -38,6 +38,13 @@ export interface DaemonCapabilities {
   schemaVersion: 1;
   /** Missing on older daemons. Do not infer API support from frontend code or health. */
   runtime?: RuntimeCapabilityObservation;
+  /** Operator-defined destinations. No endpoint credentials, permissions or connectivity claims. */
+  executionTargets?: Array<{
+    id: string;
+    label: string;
+    backend: 'local' | 'docker' | 'ssh';
+    maxTimeoutMs: number;
+  }>;
   /** Owner-selected shared context; membership never transfers agent permissions. */
   projects?: { version: 1; sharedAgents: true; selectedContext: true };
   /** Configuration inventory only; execution still validates interpreter/process custody. */

@@ -1,6 +1,7 @@
 //! Explicit speech for one saved owner-selected reply. Payloads and audio are ephemeral.
 pub(crate) mod assets;
 pub(crate) mod kokoro;
+pub(crate) mod live;
 pub(crate) mod local;
 pub(crate) mod ming;
 mod spoken;
@@ -38,6 +39,7 @@ struct OperationKey {
     operation: uuid::Uuid,
 }
 struct Entry {
+    live: Option<live::Channel>,
     cancel: CancelSignal,
     terminal: Option<Instant>,
 }
@@ -51,6 +53,8 @@ pub(crate) struct SpeechService {
     operations: Operations,
     outputs: Arc<Semaphore>,
     budget: Duration,
+    live_port: u16,
+    live_host_port: u16,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ServiceError {
@@ -96,6 +100,7 @@ impl Drop for ActiveOperation {
             .unwrap_or_else(|e| e.into_inner())
             .get_mut(&self.key)
         {
+            entry.live = None;
             entry.terminal = Some(Instant::now());
         }
     }
@@ -159,6 +164,9 @@ impl SpeechService {
             operations: Arc::new(Mutex::new(HashMap::new())),
             outputs: Arc::new(Semaphore::new(MAX_ACTIVE)),
             budget: OPERATION_BUDGET,
+            live_port: 19355,
+            // Why: tests must never swap the model of a call on this computer.
+            live_host_port: if cfg!(test) { 0 } else { 19354 },
         }
     }
     pub(crate) fn with_local_models(mut self, kokoro: PathBuf, ming: PathBuf) -> Self {
@@ -238,6 +246,7 @@ impl SpeechService {
         map.insert(
             key.clone(),
             Entry {
+                live: None,
                 cancel: cancel.clone(),
                 terminal: None,
             },
@@ -269,6 +278,7 @@ impl SpeechService {
         map.insert(
             key,
             Entry {
+                live: None,
                 cancel,
                 terminal: Some(now),
             },

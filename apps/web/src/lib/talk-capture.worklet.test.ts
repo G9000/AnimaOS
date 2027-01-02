@@ -205,3 +205,42 @@ it('discards oversized or corrupt input and stops emitting audio after teardown'
     expect(events.some((e) => e.type === 'turn')).toBe(false);
   }
 });
+
+it('streams contiguous seconds across speech and quiet, discarding partial blocks on mute', () => {
+  const { events, feed, send } = microphone();
+  send({ type: 'listen', enabled: true, stream: true, epoch: 2 });
+  feed(480, 0.25);
+  feed(1520);
+  expect(events.map((e) => e.type)).toEqual([
+    'speech',
+    'frame',
+    'quiet',
+    'frame',
+  ]);
+  const samples = events[1].samples!;
+  expect(samples.length).toBe(16_000);
+  expect(samples[7679]).toBe(8192);
+  expect(samples[7680]).toBe(0);
+  expect(events[3].samples?.some(Boolean)).toBe(false);
+  feed(500, -0.3);
+  send({ type: 'listen', enabled: false, epoch: 3 });
+  feed(1000, 0.5);
+  send({ type: 'listen', enabled: true, stream: true, epoch: 4 });
+  feed(980);
+  expect(events.filter((e) => e.type === 'frame')).toHaveLength(2);
+  feed(20);
+  expect(events.at(-1)).toMatchObject({ type: 'frame', epoch: 4 });
+  expect(events.at(-1)?.samples?.some(Boolean)).toBe(false);
+});
+
+it('streams a long explanation past the recorded turn limit without making a recording', () => {
+  const { events, feed, send } = microphone();
+  send({ type: 'listen', enabled: true, stream: true, epoch: 2 });
+  feed(121_000, 0.3);
+  feed(1000);
+  expect(events.filter((e) => e.type === 'frame')).toHaveLength(122);
+  expect(events.filter((e) => e.type !== 'frame').map((e) => e.type)).toEqual([
+    'speech',
+    'quiet',
+  ]);
+});

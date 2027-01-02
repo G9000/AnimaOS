@@ -27,7 +27,11 @@ import {
   revealHiddenCharacters,
   type ApprovalDecide,
 } from '../../lib/approvals';
-import { codingAgentDetails, codingAgentHeadline } from '../../lib/needs-you';
+import {
+  codingAgentDetails,
+  codingAgentHeadline,
+  targetLabel,
+} from '../../lib/needs-you';
 import { PLAN_TOOL, parsePlan } from '../../lib/plan';
 import { formatTime } from '../ui-bits';
 import { PlanCard } from './PlanCard';
@@ -226,7 +230,7 @@ function useDecision(approval: Approval, onDecide?: ApprovalDecide) {
     decision: ApprovalDecision,
     { note = '', matcher }: { note?: string; matcher?: ApprovalMatcher } = {},
   ) => {
-    if (!onDecide || busy) return;
+    if (!onDecide || busy || !decisions.includes(decision)) return;
     setBusy(true);
     setError(null);
     const trimmed = note.trim();
@@ -319,7 +323,7 @@ function ChatRequest({
             <button
               type="button"
               data-decision="allow_once"
-              disabled={held}
+              disabled={held || !decisions.includes('allow_once')}
               onClick={() => void decide('allow_once')}
             >
               {words.yes}
@@ -528,6 +532,9 @@ function ToolApprovalCard({
         <span className="approval-card-class">
           {CLASS_LABELS[approval.class]}
         </span>
+        {approval.tool === 'execution_run' && (
+          <span>{targetLabel(approval)}</span>
+        )}
         {context}
       </header>
       {reason && (

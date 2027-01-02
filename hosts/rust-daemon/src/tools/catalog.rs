@@ -23,7 +23,15 @@ const MAX_SCHEMA_BYTES: usize = 64 * 1024;
 const MAX_RESULT_BYTES: usize = 4096;
 /// An exact MCP remote name outranks any relevance score.
 const EXACT_REMOTE_NAME_SCORE: f64 = 1e8;
-const ESSENTIALS: &[&str] = &["clarify", "get_current_time", "todo_list", "memory_search"];
+/// Web tools are here so a question about today never depends on finding them.
+pub(super) const ESSENTIALS: &[&str] = &[
+    "clarify",
+    "get_current_time",
+    "todo_list",
+    "memory_search",
+    "web_search",
+    "web_fetch",
+];
 const REFUSED: &str = "Run tool catalog authority changed or is unavailable";
 
 const CONTINUATION_GUIDANCE: &str = "Tool discovery is preparation. Use search_tools for a capability or describe_tool for an exact name. Selected schemas appear on the next call in this same run and usually stay for later messages in this chat. Search again only for a tool you cannot see. Continue the authorized task with the visible tools. If the user only asked to find or list tools, report without execution. Discovery grants no permission.";

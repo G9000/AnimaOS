@@ -1,4 +1,8 @@
-import type { Approval, ApprovalMatcher } from '@animaos/sdk';
+import {
+  executionTargetId,
+  type Approval,
+  type ApprovalMatcher,
+} from '@animaos/sdk';
 
 import { MAX_MATCHER_VALUE_CHARS, revealHiddenCharacters } from './approvals';
 import { codingAgentDetails, codingAgentHeadline } from './needs-you';
@@ -80,6 +84,16 @@ function runsCommand(approval: Approval): boolean {
 }
 
 export function requestWords(approval: Approval): RequestWords {
+  if (approval.tool === 'execution_run') {
+    const id = executionTargetId(approval);
+    return {
+      ...COMMAND,
+      question: id
+        ? `Run this command on target “${id}”?`
+        : 'Command target unavailable',
+      specific: true,
+    };
+  }
   if (runsCommand(approval)) return { ...COMMAND, specific: true };
   if (Object.hasOwn(WORDS, approval.tool))
     return { ...WORDS[approval.tool], specific: true };

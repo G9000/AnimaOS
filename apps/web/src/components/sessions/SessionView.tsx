@@ -64,6 +64,7 @@ import { BrowserTaskControls } from './BrowserTaskControls';
 import { useOutcomeChecks } from './useOutcomeChecks';
 import type { NativeVoiceScope } from '../voice/NativeTranscription';
 import { NativeSpeech } from '../voice/NativeSpeech';
+import { CallTitle } from '../voice/CallTime';
 import { SessionSkillDrafts } from '../learning/SessionSkillDrafts';
 import { ChatOptions } from './ChatOptions';
 import { PhosphorIcon } from '../PhosphorIcon';
@@ -1289,6 +1290,7 @@ export function SessionView({
     <ChatExportScope.Provider value={exportScope}>
       <ComposerApprovalId.Provider value={boxApproval?.id ?? null}>
         <DecidedApprovals.Provider value={decided}>
+          {talk && <CallTitle talk={talk} />}
           {session?.kind === 'chat' ? (
             <WorkspaceArtifactLayout
               agentId={session.agentId}

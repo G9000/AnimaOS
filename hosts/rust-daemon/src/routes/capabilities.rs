@@ -10,6 +10,7 @@ use crate::state::DaemonState;
 pub(super) struct CapabilityInventory {
     schema_version: u32,
     runtime: RuntimeCapabilityObservation,
+    execution_targets: Vec<crate::execution_backends::TargetSummary>,
     tools: Vec<RegisteredTool>,
     persistence: PersistenceInventory,
     extensions: Vec<PlannedExtension>,
@@ -178,6 +179,7 @@ pub(super) fn inventory(state: &DaemonState) -> CapabilityInventory {
     CapabilityInventory {
         schema_version: 1,
         runtime: runtime_observation(state),
+        execution_targets: state.execution.targets(),
         projects: ProjectCapability { version: 1, shared_agents: true, selected_context: true },
         programmatic_tools: ProgrammaticToolsInventory {
             status: state.tool_rpc_service.configuration_status(), mode: "one_shot",

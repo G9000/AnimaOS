@@ -245,6 +245,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `GET`    | `/api/usage/summary`                                                                         |
 | `GET`    | `/api/voice/kokoro`                                                                          |
 | `GET`    | `/api/voice/ming`                                                                            |
+| `GET`    | `/api/voice/live/models`                                                                     |
 | `GET`    | `/api/voice/local/capabilities`                                                              |
 | `GET`    | `/api/voice/whisper`                                                                         |
 | `GET`    | `/api/workspace`                                                                             |
@@ -360,6 +361,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/side-question`                                 |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/dictation/{operation_id}`                |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/kokoro`                                  |
+| `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}`                     |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/ming`                                    |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/speech`                                  |
 | `POST`   | `/api/agents/{agent_id}/sessions/{session_id}/voice/talk`                                    |
@@ -417,6 +419,7 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `PUT`    | `/api/agents/{agent_id}/connectors/{connector_id}/credential`                                |
 | `PUT`    | `/api/agents/{agent_id}/mcp-connections/{connection_id}/credential`                          |
 | `PUT`    | `/api/agents/{agent_id}/runs/{run_id}/browser-scope`                                         |
+| `PUT`    | `/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}`                     |
 | `PUT`    | `/api/agents/{agent_id}/tasks`                                                               |
 | `PUT`    | `/api/connectors/oauth-apps/{provider}`                                                      |
 | `PUT`    | `/api/provider-keys/{provider}/strategy`                                                     |
@@ -737,7 +740,7 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 The [skill feedback routes](../../docs/companion/learning.md#usage-and-outcome-evidence) keep owner corrections separate from host checks of run output. Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory now contains 389 operations, including second-opinion settings, local Whisper dictation and Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
+The registered OpenAPI inventory now contains 392 operations, including second-opinion settings, Live conversations with MiniCPM, local Whisper dictation and Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 ### Agents
 
@@ -844,6 +847,29 @@ saved assistant message against its UTF-8 SHA-256 digest and streams an
 opening, optional PCM frames and a terminal result as server-sent events.
 The shared speech cancellation route stops playback generation independently
 of the agent run. See [Talk and local worker isolation](../../docs/companion/speech-output.md#streaming-talk).
+
+`GET /api/voice/live/models` lists the voice models offered by a launcher on
+`127.0.0.1:19354`. Without a launcher the list is empty and Live uses the model
+its server has loaded. An optional `model` in the Live request switches to a
+listed, installed model first. The daemon refuses the call if that model is
+missing, busy or cannot load. It never starts a different one. Models with
+`tasks: false` can talk and see but cannot propose tasks or call controls.
+
+For [Live conversations](../../docs/companion/voice.md#keep-talking-while-a-task-runs),
+`POST /voice/live/{operation_id}` opens a server-sent event stream after
+microphone consent. `PUT` on the same path accepts one second of 16 kHz mono
+PCM16-LE audio or the outcome of a proposed task or call control. MiniCPM
+can propose `endCall` or `stopSharing` with a local key and audio unit.
+The console checks for recent speech before acting. Neither action starts
+a chat run. A sign-off waits for farewell playback and can be interrupted.
+The voice-only default rejects images. After the owner selects a display, a separate operation with
+`{"consent":true,"screen":true}` requires one base64 `jpeg` per audio block
+(up to 256 KiB decoded and 896 × 672 pixels). MiniCPM processes the frames
+on the daemon host. The web console requires review of proposed task text
+in this mode and sends only accepted text through the chat queue. The daemon
+checks the saved reply against the request and session before returning a
+short excerpt to MiniCPM. Cancel the voice stream with
+`DELETE /voice/speech/{operation_id}`. Sent tasks continue in chat.
 
 OpenAI speech remains off by default. Enable `ANIMAOS_TTS_ENABLED=true` with
 an OpenAI Platform API key for explicit, separately billed generation using
@@ -1892,7 +1918,7 @@ worker gate and drains them before closing startup-owned stores; an expired
 shutdown deadline leaves accepted work for restart review. Embedded bridges do
 not close injected shared execution or memory stores.
 
-For fixture-only acceptance, first build the isolated validation binaries, then
+For fixture-only acceptance, first build the daemon in the validation target, then
 prepare a fresh directory:
 
 `bun tools/workspace-dev/scripts/isolated-engine.ts prepare --root C:/anima-fixtures/example --source-control-plane C:/path/to/existing/data/control-plane.json --source-profile C:/path/to/existing`
@@ -1903,19 +1929,16 @@ the selected provider/model, creates a fresh UUID conversation agent with an
 authored fixture persona and empty histories/jobs/connectors, and exclusively
 creates and flushes fresh owner, seal-key and local administrator-token files.
 It refuses an existing root and never copies existing instructions, memories,
-vault entries or saves. Keep that directory for restart acceptance.
+or vault entries. Keep that directory for restart acceptance.
 
-Use the same script with `daemon --root <absolute-root>`,
-`village --root <absolute-root>`, or `status --root <absolute-root>`.
-An optional `--binary <absolute-path>` selects a prebuilt executable; defaults
-use `target/cargo/combined-validation/debug/anima-daemon` and
-`target/cargo/combined-village/debug/anima-village-game` (with `.exe` on Windows).
+Use the same script with `daemon --root <absolute-root>`. The default executable
+is `target/cargo/validation/debug/anima-daemon` (with `.exe` on Windows). Use
+`--binary <absolute-path>` to select a different prebuilt daemon.
 The launcher clears inherited application paths, supplies fixture-owned storage,
-a fresh working directory, fresh administrator authentication and isolated ports
-29341/29342/29343, and disables embedding-model downloads. The status command
-uses the game's read-only credential lookup and makes no provider request.
-Daemon provider requests can refresh the selected shared credential vault;
-fixture startup and status checks do not certify live provider behavior.
+a fresh working directory and fresh administrator authentication, and disables
+embedding-model downloads. The default fixture port is 29341.
+Provider requests can refresh the selected shared credential vault. Starting
+the fixture alone does not verify live provider behavior.
 
 The fixture launcher currently targets the existing ChatGPT connection. Other API
 providers require their existing standard credential environment variables; stored

@@ -97,7 +97,8 @@ impl AgentRunCoordinator {
                         )
                 })
             {
-                let owner_input: String = active.input.text.chars().take(1200).collect();
+                let owner_input: String =
+                    active.effective_input().text.chars().take(1200).collect();
                 let evidence: Vec<_> = active.action_receipts.iter().rev().take(3).map(|receipt| serde_json::json!({"tool":receipt.name,"status":receipt.status,"result":receipt.result_preview.as_deref().map(|text|text.chars().take(150).collect::<String>())})).collect();
                 let progress = state
                     .live
@@ -403,6 +404,77 @@ mod tests {
             let _ = task.await;
         }
     }
+
+    #[tokio::test]
+    async fn interaction_side_question_uses_edited_queue_text_and_preserves_replay() {
+        use crate::agent_runs::{test_support::accept, AcceptedRun, QueuedRunPatch};
+
+        const SESSION: &str = "chat:edited-side";
+        const ORIGINAL: &str = "removed-owner-marker";
+        const REVISED: &str = "Use the revised wording";
+        let model = ScriptedModel::with_secondary(
+            vec![Step::Hold(vec!["Working"])],
+            vec![Step::Text(vec!["Snapshot answer"])],
+        );
+        let (coordinator, agent) = coordinator_with(model.clone()).await;
+        add_chat(&coordinator, &agent, SESSION).await;
+        let room = coordinator.try_reserve_room(&agent, SESSION).unwrap();
+        let submit = || {
+            let mut request = accept(&agent, SESSION, "edit-key");
+            request.text = ORIGINAL.into();
+            let start = coordinator.web_start(
+                agent.clone(),
+                SESSION.into(),
+                request.text.clone(),
+                request.idempotency_key.clone(),
+            );
+            coordinator.accept_run(request, start)
+        };
+        let AcceptedRun::Created(run) = submit().await.unwrap() else {
+            panic!("expected a new queued run");
+        };
+        coordinator
+            .update_queued_run(
+                &agent,
+                SESSION,
+                &run.id,
+                QueuedRunPatch {
+                    text: Some(REVISED.into()),
+                    before_run_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        drop(room);
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while model.requests().is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the edited turn reaches the main model");
+        let answer = coordinator.side_question(&agent, SESSION, "Why?").await;
+        coordinator.stop_run(&agent, &run.id).await.unwrap();
+        assert_eq!(answer.unwrap().answer, "Snapshot answer");
+        for request in [&model.requests()[0], &model.secondary_requests()[0]] {
+            assert!(!request.system.contains(ORIGINAL));
+            assert!(request
+                .messages
+                .iter()
+                .all(|m| !m.content.text.contains(ORIGINAL)));
+            assert!(request
+                .messages
+                .iter()
+                .any(|m| m.content.text.contains(REVISED)));
+        }
+        let AcceptedRun::Replayed(replay) = submit().await.unwrap() else {
+            panic!("the original client request must deduplicate");
+        };
+        assert_eq!(replay.id, run.id);
+        assert_eq!(replay.input.text, ORIGINAL);
+        assert_eq!(replay.effective_input().text, REVISED);
+    }
+
     #[tokio::test]
     async fn interaction_side_question_rejects_tools_and_cross_agent_session() {
         let model = ScriptedModel::with_secondary(

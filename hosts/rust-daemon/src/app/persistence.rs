@@ -272,15 +272,9 @@ async fn configure_database(
 
             owner.attach_postgres(&pool).await?;
             let mut writer = owner.postgres_writer().await?;
-            sqlx::migrate!("./migrations")
-                .run_direct(&mut *writer)
-                .await
-                .map_err(|error| {
-                    io::Error::new(
-                        io::ErrorKind::Other,
-                        format!("failed to run Postgres migrations: {error}"),
-                    )
-                })?;
+            writer.migrate().await.map_err(|error| {
+                io::Error::other(format!("failed to run Postgres migrations: {error}"))
+            })?;
 
             writer.complete()?;
             drop(writer);

@@ -217,6 +217,8 @@ describe('ApprovalsPage', () => {
       ...overrides,
     });
     const always = approvalFixture('apr_new', {
+      tool: 'execution_run',
+      arguments: JSON.stringify({ targetId: 'build-host', command: 'pwd' }),
       status: 'allowed',
       resolution: resolution({ decision: 'allow_always' }),
     });
@@ -238,6 +240,7 @@ describe('ApprovalsPage', () => {
 
     const decided = row('Recent decisions');
     expect(await within(decided).findByText('Always allowed')).toBeVisible();
+    expect(within(decided).getByText('Target “build-host”')).toBeVisible();
     await user.click(
       within(decided).getByRole('button', { name: 'Show older' }),
     );

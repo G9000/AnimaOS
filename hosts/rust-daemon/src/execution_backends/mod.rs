@@ -79,7 +79,7 @@ impl ExecutionReceipt {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TargetSummary {
     pub(crate) id: String,

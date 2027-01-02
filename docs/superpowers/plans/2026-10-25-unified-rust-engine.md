@@ -1,6 +1,6 @@
 # Unified Rust Engine Implementation Plan: Single-Player First
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task after implementation is explicitly requested. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Historical plan from October 2026. The experimental game host was retired on 1 January 2027. Its milestones and acceptance column are historical only. Use the [current agent guide](../../../AGENTS.md) for build and verification commands.
 
 **Goal:** Establish a shared durable Rust engine with persistent identity and memory required for both the assistant and resident game agents; deliver a small single-player ecosystem first. Filesystem workspaces and coding tools remain optional, and only game residents require world membership. Preserve boundaries for future multiplayer without implementing it.
 
@@ -14,12 +14,12 @@
 
 ## Milestones and sequence
 
-| Milestone | Tasks | Deliverable |
-| --- | --- | --- |
-| A: durable foundation | 1-4 | Filesystem-independent engine contracts and a crash-tested SQLite adapter |
-| B: persistent agent foundation | 5-8 | Durable facade, stable identities and required durable memory/relationship integration |
-| C: two persistent consumers | 9-11 | Shared acceptance suite, assistant and village using the same execution and memory components |
-| D: bounded single-player ecosystem | 12-13 | Tavi/Mira interaction, persistent consequences, recorded parity and limited cutover decision |
+| Milestone                          | Tasks | Deliverable                                                                                   |
+| ---------------------------------- | ----- | --------------------------------------------------------------------------------------------- |
+| A: durable foundation              | 1-4   | Filesystem-independent engine contracts and a crash-tested SQLite adapter                     |
+| B: persistent agent foundation     | 5-8   | Durable facade, stable identities and required durable memory/relationship integration        |
+| C: two persistent consumers        | 9-11  | Shared acceptance suite, assistant and village using the same execution and memory components |
+| D: bounded single-player ecosystem | 12-13 | Tavi/Mira interaction, persistent consequences, recorded parity and limited cutover decision  |
 
 Complete these sequentially where dependencies apply. Code commits are review checkpoints only when separately authorized. A passing milestone does not authorize production cutover.
 
@@ -29,19 +29,16 @@ Milestone A is intermediate execution progress, not a product with sufficient me
 
 Paths below are repository-relative. New paths are proposals; inspect existing names before creating them.
 
-| Path | Responsibility |
-| --- | --- |
-| `packages/core-rust/crates/anima-core/src/{engine.rs,definition.rs,policy.rs,execution/}` | Portable execution and authority contracts; no driver, HTTP or game dependencies |
-| `packages/core-rust/crates/anima-execution-store-sqlite/` (new) | SQLite connection custody, atomic storage, migrations, protection configuration and process recovery tests |
-| `packages/core-rust/crates/anima-core/src/identity.rs` (new, minimal contract) | Stable individual identity distinct from a definition version or session |
-| `packages/core-rust/crates/anima-memory-store-sqlite/` (new) | Durable canonical memory records, revisions, source-effect receipts and relationship evidence; no execution-loop ownership |
-| `packages/core-rust/crates/anima-memory/src/{access.rs,projection.rs,identity.rs}` (new) | Authorized memory operations, idempotent event projection and identity bindings; reuse current recall/relationship algorithms |
-| `packages/core-rust/crates/anima-harness/src/durable/` (new) | Public durable facade, definition/context conversion, control and event adaptation; delegates to the core loop |
-| `packages/core-rust/crates/anima-harness/src/conformance.rs` (new, test-support feature) | Shared host acceptance scenarios using host-provided fixtures |
-| `hosts/rust-daemon/src/engine_bridge/` (new) | Existing owner/agent identities, policy/receipt mapping and opt-in dispatch integration |
-| `poc/village/host/src/engine_bridge.rs` (new) | Save/request-to-run mapping and reconciliation with game transactions |
-| `poc/village/host/src/agent_activity.rs` (new) | Bounded single-player event activation, presence expiry and interaction receipts |
-| `poc/village/crates/anima-village/src/npc.rs` | NPC prompt/domain contract; live execution can be supplied by the host |
+| Path                                                                                      | Responsibility                                                                                                                |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core-rust/crates/anima-core/src/{engine.rs,definition.rs,policy.rs,execution/}` | Portable execution and authority contracts; no driver, HTTP or game dependencies                                              |
+| `packages/core-rust/crates/anima-execution-store-sqlite/` (new)                           | SQLite connection custody, atomic storage, migrations, protection configuration and process recovery tests                    |
+| `packages/core-rust/crates/anima-core/src/identity.rs` (new, minimal contract)            | Stable individual identity distinct from a definition version or session                                                      |
+| `packages/core-rust/crates/anima-memory-store-sqlite/` (new)                              | Durable canonical memory records, revisions, source-effect receipts and relationship evidence; no execution-loop ownership    |
+| `packages/core-rust/crates/anima-memory/src/{access.rs,projection.rs,identity.rs}` (new)  | Authorized memory operations, idempotent event projection and identity bindings; reuse current recall/relationship algorithms |
+| `packages/core-rust/crates/anima-harness/src/durable/` (new)                              | Public durable facade, definition/context conversion, control and event adaptation; delegates to the core loop                |
+| `packages/core-rust/crates/anima-harness/src/conformance.rs` (new, test-support feature)  | Shared host acceptance scenarios using host-provided fixtures                                                                 |
+| `hosts/rust-daemon/src/engine_bridge/` (new)                                              | Existing owner/agent identities, policy/receipt mapping and opt-in dispatch integration                                       |
 
 Do not introduce an umbrella `anima-agents` crate before proving this composition. Storage adapters are libraries, so they belong under `packages`, not `hosts`. Keep execution snapshots, memory records and game state logically separate even when a host stores them on one device.
 
@@ -56,6 +53,7 @@ Do not introduce an umbrella `anima-agents` crate before proving this compositio
 ## Task 1: Lock the compatibility contract and workspace-free profiles
 
 **Files:**
+
 - Inspect: `packages/core-rust/crates/anima-core/src/{agent.rs,definition.rs,policy.rs,engine.rs,capability/manifest.rs}`.
 - Inspect: `packages/core-rust/crates/anima-harness/src/{config.rs,harness.rs}`.
 - Create: `packages/core-rust/crates/anima-core/tests/optional_environment_contract.rs`.
@@ -70,6 +68,7 @@ Do not introduce an umbrella `anima-agents` crate before proving this compositio
 ## Task 2: Add an isolated SQLite adapter package and owned storage boundary
 
 **Files:**
+
 - Create: `packages/core-rust/crates/anima-execution-store-sqlite/{Cargo.toml,README.md,src/lib.rs,src/worker.rs,src/schema.rs,src/protection.rs}`.
 - Create: `packages/core-rust/crates/anima-execution-store-sqlite/tests/open.rs`.
 - Modify: root `Cargo.toml`, `Cargo.lock`, `packages/core-rust/package.json`.
@@ -84,6 +83,7 @@ Do not introduce an umbrella `anima-agents` crate before proving this compositio
 ## Task 3: Implement the complete ExecutionStore contract atomically
 
 **Files:**
+
 - Create: adapter `src/{store.rs,transaction.rs,projection.rs}` and `tests/{conformance.rs,atomicity.rs}`.
 - Inspect: `anima-core/src/execution/memory_store.rs` public snapshot/projection methods; `anima-core/tests/execution_store_external_adapter.rs`.
 - Modify core only if a missing public adapter seam is demonstrated by a contract test; never expose private state serialization as an undocumented adapter API.
@@ -99,6 +99,7 @@ The `...` command abbreviations in this plan mean repeat the same full prefix `b
 ## Task 4: Prove real restart and effect recovery before host migration
 
 **Files:**
+
 - Create: adapter `tests/{restart.rs,engine_recovery.rs,fixtures/execution_peer.rs}` and an explicit Cargo example target for the child fixture.
 - Reuse: `anima-core/tests/durable_engine_contract.rs`, public engine boundaries and local scripted model fixtures.
 
@@ -111,6 +112,7 @@ The `...` command abbreviations in this plan mean repeat the same full prefix `b
 ## Task 5: Add a durable harness facade without another execution loop
 
 **Files:**
+
 - Create: `anima-harness/src/durable/{mod.rs,config.rs,definitions.rs,controls.rs,events.rs}` and `anima-harness/tests/durable.rs`.
 - Modify: `anima-harness/src/lib.rs`, `anima-harness/Cargo.toml`, `anima-harness/README.md`.
 - Modify only for parity gaps: `anima-core/src/{engine.rs,definition.rs,execution/state.rs}` and corresponding tests.
@@ -124,6 +126,7 @@ The `...` command abbreviations in this plan mean repeat the same full prefix `b
 ## Task 6: Establish persistent individual identity and memory authority
 
 **Files:**
+
 - Create: `packages/core-rust/crates/anima-core/src/identity.rs`, `tests/identity_contract.rs`; export from the existing `src/lib.rs`.
 - Create: `packages/core-rust/crates/anima-memory/src/{identity.rs,access.rs}`, `tests/identity_access.rs`; update that crate's `src/lib.rs`.
 - Reuse: core `src/memory.rs`, `tests/knowledge_contract.rs`, existing agent/definition contracts and legacy memory mappings.
@@ -137,6 +140,7 @@ The `...` command abbreviations in this plan mean repeat the same full prefix `b
 ## Task 7: Implement required durable memory and relationship storage
 
 **Files:**
+
 - Create: `packages/core-rust/crates/anima-memory-store-sqlite/{Cargo.toml,README.md,src/lib.rs,src/store.rs,src/schema.rs,src/relationships.rs}` and `tests/{memory_contract.rs,restart.rs,migration.rs}`.
 - Modify: root `Cargo.toml`, `Cargo.lock`, `packages/core-rust/package.json` to include the adapter in required validation.
 - Reuse: `anima-core/src/memory.rs`, `anima-memory/src/{core_port.rs,memory_manager.rs,memory_manager/types.rs}`. Keep SQL drivers outside the core and reusable memory algorithms.
@@ -150,6 +154,7 @@ The `...` command abbreviations in this plan mean repeat the same full prefix `b
 ## Task 8: Bind memory to accepted events and agent turns
 
 **Files:**
+
 - Create: `anima-memory/src/projection.rs`, `anima-memory/tests/projection.rs`, `anima-harness/src/durable/memory.rs`, `anima-harness/tests/persistent_agent.rs` (crate-relative paths under `packages/core-rust/crates`).
 - Modify: the new durable facade/definition conversion from Task 5 and memory adapter receipt methods from Task 7.
 
@@ -162,6 +167,7 @@ The `...` command abbreviations in this plan mean repeat the same full prefix `b
 ## Task 9: Define one executable acceptance suite for both hosts
 
 **Files:**
+
 - Create: `anima-harness/src/conformance.rs` behind a test-support feature, `anima-harness/tests/host_conformance.rs`.
 - Create: `docs/superpowers/reviews/2026-10-25-unified-engine-parity.md` during implementation, recording evidence per consumer.
 
@@ -174,6 +180,7 @@ The `...` command abbreviations in this plan mean repeat the same full prefix `b
 ## Task 10: Integrate a gated workspace-free assistant with persistent memory
 
 **Files:**
+
 - Create: `hosts/rust-daemon/src/engine_bridge/{mod.rs,definitions.rs,policy.rs,capabilities.rs,events.rs,tests.rs}`.
 - Modify: daemon `Cargo.toml`, `src/{state.rs,agent_runs.rs,runs/mod.rs,runs/ledger.rs}` and the run persistence schema/codec located by tracing `RunRecord` in `runs/ledger.rs` before editing.
 - Inspect and reuse: daemon `src/{execution_budgets.rs,approvals/,memory_store.rs,tools/memory.rs}`, `src/execution_budgets/tests.rs`, and existing action-receipt tests.
@@ -185,37 +192,15 @@ The `...` command abbreviations in this plan mean repeat the same full prefix `b
 - [ ] Reopen an isolated daemon fixture after termination and run the shared suite. Check HTTP/SSE compatibility, stop semantics, approval changes, replay, remembered preferences, relationship perspectives, correction/forgetting and private-memory isolation. Existing user state and the running server are excluded from tests.
 - [ ] Run `bun tools/workspace-dev/scripts/run-rust-daemon-tests.ts engine_bridge` and `bun run rust:test`. Expected: new persistent profile and existing core/daemon/supervisor suites pass. The durable path remains opt-in until Task 13; do not label all daemon agents migrated.
 
-## Task 11: Integrate persistent single-player residents as the independent consumer
+## Tasks 11 and 12 (retired)
 
-**Files:**
-- Create: `poc/village/host/src/engine_bridge.rs`, `poc/village/host/src/engine_bridge_tests.rs`.
-- Modify: `poc/village/host/{Cargo.toml,src/main.rs,src/service.rs,src/store.rs,src/tests.rs}`, `poc/village/crates/anima-village/src/npc.rs`, PoC `Cargo.lock` and root dependency lock only if required.
-- Keep shared domain libraries free of host-owned database handles and credential lookup.
-
-- [ ] Add a migration fixture containing old saves and pending/completed receipts. Add stable mappings from `(save, request, execution version, interpretation-or-narration)` to engine IDs before dispatch. Different stages share the request's allowance; a committed interpretation is never regenerated on a narration retry.
-- [ ] Supply a host-owned NPC executor using the same durable facade, execution adapter and persistent-memory service as the daemon. Require stable individual/world IDs and persistent memory for Tavi and Mira. Preserve target language, private witnessed facts, deterministic game authority and existing HTTP payloads. No filesystem workspace or coding capabilities are registered.
-- [ ] Test each boundary between engine-result commit and game-state commit. Reconcile by persisted mapping and idempotent existing receipts; do not attempt a pretend atomic transaction spanning two independent stores. A completed game receipt wins, and reviewed recovery fences out late live commits. Retain known usage for late/abandoned work.
-- [ ] Commit the winning game receipt/world observation and memory-effect outbox entry together in the game transaction. Replay accepted effects into the memory service without duplicate facts/relationships. Test a private preference, intentional sharing, recipient provenance, correction and complete restart; global save flags cannot imply every NPC witnessed an event.
-- [ ] Run the shared suite through the game's host boundary, plus existing save reload, concurrent receipt, disconnect and NPC recovery tests. Include a host-only non-filesystem capability fixture and two independent world/owner fixtures. Do not reset real saves or change ports/startup scripts.
-- [ ] From `poc/village`, run `bun run test:host`; run `bun run test`, `bun run build`, `bun run lint` before acceptance. If a temporary isolated preview is needed, use the existing launcher with separate ports and test data. Live Anima-provider and browser checks are separately labeled; deterministic tests cannot establish their result.
-
-## Task 12: Prove a bounded single-player agent ecosystem
-
-**Files:**
-- Create: `poc/village/host/src/{agent_activity.rs,agent_activity_tests.rs}`; wire into the existing host module tree.
-- Modify: PoC `host/src/{service.rs,store.rs}`, domain `crates/anima-village/src/{npc.rs,lib.rs}` and existing browser client only as needed to present the interaction and signal session presence.
-- Reuse: durable facade, memory projection, existing relationship logic and host validation. Do not extract a general distributed scheduler or introduce another model loop.
-
-- [ ] Use one authored supper-preparation trigger: Tavi may deliberately share a relevant fact with Mira; Mira responds; both retain their own sourced episode/relationship observation. A later player interaction recalls it after restart. Keep private, unshared facts out of Mira's context. The trigger is authored; dialogue can be generated within existing language/authority rules.
-- [ ] Persist interaction/participant/event IDs and admission/processing receipts. Allow at most two NPC replies per trigger, one active conversation per affected resident, a finite shared token/time budget, and one activation per source event. Reuse durable runs for each turn; crash/retry resumes or reconciles the same interaction instead of starting a duplicate.
-- [ ] Activate NPC activity only while the single-player session is present. Use host-owned presence expiry to handle an abruptly closed browser; last-session closure stops new starts and safely settles/checkpoints current work. Persist world clock/progress and resume without offline catch-up. Assistant schedules remain governed by their existing independent lifecycle.
-- [ ] Test: restart between replies and between reply/memory commit; private-memory leak attempts; duplicate triggers; budget exhaustion; presence expiry; no post-close new starts; stable inventory/quest state; and no second-world crossover. World actions remain server-validated proposals, never trusted narration.
-- [ ] From `poc/village`, run `bun run test`, `bun run build`, `bun run lint`; use an isolated preview for a player walkthrough of preference, NPC exchange, close/reopen and recall. Record actual live-generation results separately from deterministic interaction tests. This demonstrates a small rich loop, not general autonomous simulation or multiplayer scale.
+The second consumer was a temporary experiment. Its [historical parity review](../reviews/2026-10-25-unified-engine-parity.md) records the results.
 
 ## Task 13: Record execution, memory and single-player parity before limited cutover
 
 **Files:**
-- Update: the parity review document from Task 9, harness/memory adapter READMEs, `packages/core-rust/README.md`, `poc/village/README.md`, and relevant daemon runtime docs.
+
+- Update: the parity review document from Task 9, harness/memory adapter READMEs, `packages/core-rust/README.md`, and relevant daemon runtime docs.
 - Runtime changes are limited to enabling individually certified profiles after explicit implementation/cutover authority.
 
 - [ ] Fill the evidence table with command, result, host, fixture/live classification and unresolved gaps. Execution-only success cannot mark a profile complete: identity, memory, privacy and recovery must pass in both hosts, plus the single-player loop in the game. Run `bun run rust:test`, `bun run rust:lint`, and the PoC checks from Tasks 11-12 after final changes. Do not reuse the earlier audit's test count as new verification.
@@ -226,30 +211,30 @@ The `...` command abbreviations in this plan mean repeat the same full prefix `b
 
 ## Acceptance table to populate during implementation
 
-| Scenario | Engine + disk adapter | Daemon boundary | Game boundary |
-| --- | --- | --- | --- |
-| Dialogue without a filesystem workspace or coding tools | Required | Required, with memory | Required, with memory |
-| Kernel-only memoryless execution fixture | Allowed, not product acceptance | Not sufficient | Not sufficient |
-| Persistent individual identity across session/model/definition changes | Required | Required | Required |
-| Accepted preference/episode recalled after fresh-process restart | Required | Required | Required |
-| Scoped recall/writes, sourced sharing and relationship perspective | Required | Required | Required |
-| Stale revision, correction/forgetting and derived-index consistency | Required | Required | Required |
-| Retry-safe event-to-memory projection; explicit memory outage | Required | Required | Required |
-| Idempotent legacy memory import without changing visibility | Required | Required | Required |
-| Non-filesystem capability runs; file capability without grant never executes | Required | Required | Required |
-| Persona/instructions and provider settings preserved | Required | Required | Required |
-| Exact request replay; mismatched payload rejected | Required | Required | Required |
-| Stop/approval revocation prevents undispatched effects | Required | Required | Required |
-| Started effects remain owned and uncertain effects do not auto-replay | Required | Required | Required |
-| Finite allowance survives retry, child work and restart | Required | Required | Required |
-| Actual process death, reopen and stale-writer rejection | Required | Required | Required |
-| Owner/session/scope isolation; no key or private transcript leakage | Required | Required | Required |
-| Semantic event replay and compatible streaming | Required | Required | Required |
-| Commit failure exposes no uncommitted state | Required | Required | Required |
-| Existing assistant behavior / existing saves and quest receipts | N/A | Required | Required |
-| No required world membership for assistant | Required | Required | N/A: residents belong to world |
-| Explicit player/world identities and two-world fixture isolation | Contract | Owner/scope isolation | Required |
-| Bounded Tavi/Mira exchange, close/reopen, persistent consequences | Reusable execution/memory | N/A | Required |
+| Scenario                                                                     | Engine + disk adapter           | Daemon boundary       | Game boundary                  |
+| ---------------------------------------------------------------------------- | ------------------------------- | --------------------- | ------------------------------ |
+| Dialogue without a filesystem workspace or coding tools                      | Required                        | Required, with memory | Required, with memory          |
+| Kernel-only memoryless execution fixture                                     | Allowed, not product acceptance | Not sufficient        | Not sufficient                 |
+| Persistent individual identity across session/model/definition changes       | Required                        | Required              | Required                       |
+| Accepted preference/episode recalled after fresh-process restart             | Required                        | Required              | Required                       |
+| Scoped recall/writes, sourced sharing and relationship perspective           | Required                        | Required              | Required                       |
+| Stale revision, correction/forgetting and derived-index consistency          | Required                        | Required              | Required                       |
+| Retry-safe event-to-memory projection; explicit memory outage                | Required                        | Required              | Required                       |
+| Idempotent legacy memory import without changing visibility                  | Required                        | Required              | Required                       |
+| Non-filesystem capability runs; file capability without grant never executes | Required                        | Required              | Required                       |
+| Persona/instructions and provider settings preserved                         | Required                        | Required              | Required                       |
+| Exact request replay; mismatched payload rejected                            | Required                        | Required              | Required                       |
+| Stop/approval revocation prevents undispatched effects                       | Required                        | Required              | Required                       |
+| Started effects remain owned and uncertain effects do not auto-replay        | Required                        | Required              | Required                       |
+| Finite allowance survives retry, child work and restart                      | Required                        | Required              | Required                       |
+| Actual process death, reopen and stale-writer rejection                      | Required                        | Required              | Required                       |
+| Owner/session/scope isolation; no key or private transcript leakage          | Required                        | Required              | Required                       |
+| Semantic event replay and compatible streaming                               | Required                        | Required              | Required                       |
+| Commit failure exposes no uncommitted state                                  | Required                        | Required              | Required                       |
+| Existing assistant behavior / existing saves and quest receipts              | N/A                             | Required              | Required                       |
+| No required world membership for assistant                                   | Required                        | Required              | N/A: residents belong to world |
+| Explicit player/world identities and two-world fixture isolation             | Contract                        | Owner/scope isolation | Required                       |
+| Bounded Tavi/Mira exchange, close/reopen, persistent consequences            | Reusable execution/memory       | N/A                   | Required                       |
 
 ## Validation operations
 

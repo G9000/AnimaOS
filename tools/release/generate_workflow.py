@@ -11,6 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = Path(".github/workflows/release.yml")
 BUILD = Path(".github/workflows/build-portable.yml")
 CONFIG = Path("dist-workspace.toml")
+DIST_ACTIONS = {
+    "actions/checkout": ("v6.1.0", "d23441a48e516b6c34aea4fa41551a30e30af803"),
+    "actions/download-artifact": ("v8.0.2", "9000827ccba6bdab643e8b6fd33ac0654aef8333"),
+    "actions/upload-artifact": ("v7.0.2", "cf430e030ddbb5b0abf93d22962f4752f3646cd9"),
+}
 PYTHON = """      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
@@ -70,6 +75,11 @@ jobs:
 
 
 def guarded(source):
+    for action, (version, commit) in DIST_ACTIONS.items():
+        tag = f"uses: {action}@{version.split('.')[0]}\n"
+        if tag not in source:
+            raise ValueError(f"Review changed dist action near {tag.strip()}")
+        source = source.replace(tag, f"uses: {action}@{commit} # {version}\n")
     source = replace_once(source, "      - '**[0-9]+.[0-9]+.[0-9]+*'\n",
                           "      - '**[0-9]+.[0-9]+.[0-9]+*'\n      - '!v*-rehearsal*'\n")
     source = replace_once(source, "\n  plan:\n", "\n  plan:\n    if: github.event_name == 'pull_request' || github.event.created\n")

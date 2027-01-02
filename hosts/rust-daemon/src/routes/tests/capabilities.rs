@@ -40,6 +40,20 @@ async fn m83_capabilities_explain_anonymous_search_without_granting_it() {
 #[tokio::test]
 async fn capability_inventory_matches_registered_tools_without_granting_access() {
     let state = Arc::new(RwLock::new(DaemonState::new()));
+    let folder = tempfile::tempdir().unwrap();
+    let config = serde_json::json!({
+        "version": 1,
+        "targets": [{
+            "id": "build-1", "label": "Build host", "maxTimeoutMs": 5000,
+            "backend": {
+                "kind": "local", "executable": std::env::current_exe().unwrap(),
+                "arguments": ["private-argument"], "workspaceRoot": folder.path()
+            }
+        }]
+    });
+    state.write().await.execution = Arc::new(
+        crate::execution_backends::ExecutionService::from_json(&config.to_string()).unwrap(),
+    );
     let expected = state.read().await.tool_registry.tool_names();
     let app = router(state.clone(), DaemonConfig::default());
     let response = app
@@ -67,6 +81,12 @@ async fn capability_inventory_matches_registered_tools_without_granting_access()
         .collect();
     assert_eq!(actual, expected);
     assert_eq!(value["schemaVersion"], 1);
+    assert_eq!(
+        value["executionTargets"],
+        serde_json::json!([{
+            "id": "build-1", "label": "Build host", "backend": "local", "maxTimeoutMs": 5000
+        }])
+    );
     assert_eq!(value["runtime"]["images"]["ledgerVersion"], 1);
     assert_eq!(value["runtime"]["pdfPages"]["version"], 1);
     assert!(value["runtime"]["observedAtMs"].as_u64().unwrap() > 0);

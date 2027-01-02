@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 
 import { AnimaAppCard } from '../components/AnimaAppCard';
+import { useWorkspaceCapabilities } from '../components/WorkspaceCapabilities';
 import { MemorySearchStatus } from '../components/memory/MemorySearchStatus';
 import { RevealedText } from '../components/memory/RevealedText';
 import {
@@ -58,7 +59,11 @@ function BrowserAccess() {
         </Button>
       }
     >
-      {state === 'failed' && <p role="alert">Could not sign out. Check that Anima is running and try again.</p>}
+      {state === 'failed' && (
+        <p role="alert">
+          Could not sign out. Check that Anima is running and try again.
+        </p>
+      )}
     </SettingsRow>
   );
 }
@@ -80,6 +85,20 @@ export function SystemPage({
   epoch: number;
 }) {
   const configured = workspace?.configured ? workspace.workspace : null;
+  const { inventory } = useWorkspaceCapabilities(online, epoch);
+  const reported = inventory?.executionTargets;
+  const targets =
+    Array.isArray(reported) &&
+    reported.every(
+      (target) =>
+        typeof target?.id === 'string' &&
+        target.id.length > 0 &&
+        typeof target.label === 'string' &&
+        ['local', 'docker', 'ssh'].includes(target.backend),
+    ) &&
+    new Set(reported.map((target) => target.id)).size === reported.length
+      ? reported
+      : undefined;
   return (
     <div className="system-page">
       <Health online={online} epoch={epoch} />
@@ -88,13 +107,17 @@ export function SystemPage({
           <SettingsMore
             eager
             title={`${agent.name} lives on`}
-            value="This computer"
+            value="Anima host"
           >
             <p>
-              Your workspace, memory and skills live here. Telegram and Discord
-              can reply while this computer is awake. Running on a server of
-              your own is not available yet.
+              Your workspace, memory and skills live on the computer running
+              Anima. You can open this console on a different device.
             </p>
+            {online && inventory?.runtime?.instanceId && (
+              <SettingsLine label="Host instance">
+                <code>{inventory.runtime.instanceId}</code>
+              </SettingsLine>
+            )}
             <SettingsLine label="Made">
               <span>
                 {new Date(agent.created_at_ms).toLocaleString([], {
@@ -116,14 +139,35 @@ export function SystemPage({
           <SettingsMore
             eager
             title="Commands run"
-            value={configured?.rootPath ?? 'In your workspace folder'}
+            value={configured?.rootPath ?? 'Workspace folder unknown'}
           >
             <p>
-              Commands and file changes from {agent.name} and its helpers run in
-              your workspace folder, with the access you set under{' '}
-              <a href="#/permissions">Permissions</a>. Running them in a sandbox
-              or on another machine is not available yet.
+              By default, commands start in the workspace on the Anima host.
+              Review access under <a href="#/permissions">Permissions</a>.
             </p>
+            {targets === undefined && (
+              <p>Command targets could not be confirmed.</p>
+            )}
+            {targets && targets.length > 0 && (
+              <>
+                <p>
+                  A command can name a configured target. Check its ID before
+                  approving.
+                </p>
+                {targets.map(({ id, label, backend }) => (
+                  <SettingsLine key={id} label={label}>
+                    <span>
+                      {id} ·{' '}
+                      {backend === 'local'
+                        ? 'Local'
+                        : backend === 'docker'
+                          ? 'Docker'
+                          : backend.toUpperCase()}
+                    </span>
+                  </SettingsLine>
+                ))}
+              </>
+            )}
             {configured?.mission && (
               <SettingsLine
                 label="What this workspace is for"
@@ -225,27 +269,29 @@ function Health({ online, epoch }: { online: boolean; epoch: number }) {
         ) : (
           <>
             {wrong.map((card) => (
-                <SettingsRow
-                  key={card.id}
-                  title={card.title}
-                  description={
-                    <span className="settings-late">
-                      <RevealedText text={card.summary} />
-                    </span>
-                  }
-                  control={
-                    card.link ? (
-                      <a className="ui-button" href={card.link.hash}>
-                        {card.link.label}
-                      </a>
-                    ) : undefined
-                  }
-                />
-              ))}
+              <SettingsRow
+                key={card.id}
+                title={card.title}
+                description={
+                  <span className="settings-late">
+                    <RevealedText text={card.summary} />
+                  </span>
+                }
+                control={
+                  card.link ? (
+                    <a className="ui-button" href={card.link.hash}>
+                      {card.link.label}
+                    </a>
+                  ) : undefined
+                }
+              />
+            ))}
             <SettingsMore
               eager
               title="What was checked"
-              value={wrong.length === 0 ? 'Everything works' : 'Needs attention'}
+              value={
+                wrong.length === 0 ? 'Everything works' : 'Needs attention'
+              }
             >
               <p className="sk-note">Version {view.status.version}</p>
               {cards.map((card) => (

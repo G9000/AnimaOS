@@ -48,7 +48,7 @@ import { ArchivedAgents } from './components/settings/ArchivedAgents';
 import { ShareConversationDialog } from './components/sessions/ShareConversationDialog';
 import { useSessionPending } from './hooks/useSessionPending';
 import { useSessionSends } from './hooks/useSessionSends';
-import type { TalkReceipt } from './lib/talk-turn';
+import { recordTalkReceipt, type TalkReceipt } from './lib/talk-turn';
 import { useSkillCommands } from './hooks/useSkillCommands';
 import { useAutomations } from './hooks/useAutomations';
 import { useTranscriptActions } from './hooks/useTranscriptActions';
@@ -695,7 +695,9 @@ export function ViewHarness() {
   const pendingSendsRef = useRef(new Set<string>());
   // Messages go to the runs route (spec §4.2): the daemon queues them, so
   // the composer stays usable while the companion works.
-  const [talkReceipt, setTalkReceipt] = useState<TalkReceipt | null>(null);
+  const [talkReceipts, setTalkReceipts] = useState<TalkReceipt[]>([]);
+  const reportSpokenSend = (key: string, runId: string | null) =>
+    setTalkReceipts((latest) => recordTalkReceipt(latest, { key, runId }));
   const sends = useSessionSends({
     // A send still unaccepted when the page last closed (S3b-A): offered
     // back in that chat's recovery panel, its key reused if it is resent.
@@ -705,7 +707,7 @@ export function ViewHarness() {
       })),
     onAccepted: (item, result) => {
       if (!availableAgentIdsRef.current.has(item.agentId)) return;
-      if (item.spoken) setTalkReceipt({ key: item.key, runId: result.run.id });
+      if (item.spoken) reportSpokenSend(item.key, result.run.id);
       if (item.telegram && !result.steer)
         updateChat(item.conversation, {
           delivery: { runId: result.run.id, queued: false },
@@ -717,7 +719,7 @@ export function ViewHarness() {
     },
     onFailed: (item, caught) => {
       if (!availableAgentIdsRef.current.has(item.agentId)) return;
-      if (item.spoken) setTalkReceipt({ key: item.key, runId: null });
+      if (item.spoken) reportSpokenSend(item.key, null);
       const recover = () =>
         updateChat(item.conversation, (current) => ({
           failedDrafts: [...current.failedDrafts, recoveredDraft(item)],
@@ -822,8 +824,10 @@ export function ViewHarness() {
     onRecover: (item) => {
       if (!availableAgentIdsRef.current.has(item.agentId)) return;
       if (item.spoken)
-        setTalkReceipt((latest) =>
-          latest?.key === item.key ? { key: item.key, runId: null } : latest,
+        setTalkReceipts((latest) =>
+          latest.map((receipt) =>
+            receipt.key === item.key ? { key: item.key, runId: null } : receipt,
+          ),
         );
       // A new key when sent again: the steer's may still name its old run.
       updateChat(item.conversation, (current) => ({
@@ -1810,7 +1814,7 @@ export function ViewHarness() {
     cancelPending: (key) => {
       const item = sends.cancel(key);
       if (!item) return;
-      if (item.spoken) setTalkReceipt({ key, runId: null });
+      if (item.spoken) reportSpokenSend(key, null);
       updateChat(item.conversation, (current) => ({
         failedDrafts: [...current.failedDrafts, recoveredDraft(item)],
       }));
@@ -2123,9 +2127,11 @@ export function ViewHarness() {
           !conversationHidden &&
           !routeMessageId
             ? {
-                receipt: talkReceipt,
+                receipts: talkReceipts,
                 epoch: live.state.epoch,
-                send: (key, text) => {
+                model: chatModel.view?.primary.model ?? agent?.model,
+                provider: chatModel.view?.primary.provider ?? agent?.provider,
+                send: (key, text, mode) => {
                   if (
                     !availableAgentIdsRef.current.has(activeSession.agentId) ||
                     resetInFlightRef.current !== null ||
@@ -2138,7 +2144,10 @@ export function ViewHarness() {
                     agentId: activeSession.agentId,
                     sessionId: activeSession.id,
                     conversation: activeChatKey,
-                    mode: canSteer && !planModeRef.current ? 'steer' : 'queue',
+                    mode:
+                      mode !== 'live' && canSteer && !planModeRef.current
+                        ? 'steer'
+                        : 'queue',
                     ...(planModeRef.current ? { plan: true } : {}),
                     spoken: true,
                     telegram: false,

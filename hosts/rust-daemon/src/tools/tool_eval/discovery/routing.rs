@@ -71,6 +71,11 @@ pub(super) struct RouteCase {
     expected: String,
 }
 
+/// A tool offered to every chat says nothing about this request unless it is named.
+fn picked_for(goal: &str, name: &str) -> bool {
+    goal.contains(name) || !crate::tools::catalog::ESSENTIALS.contains(&name)
+}
+
 async fn replay(case: &RouteCase, visible_first: bool) -> Value {
     let gate = Gate::new();
     let model = ScriptedModel::gated(Vec::new(), gate.clone());
@@ -98,7 +103,7 @@ async fn replay(case: &RouteCase, visible_first: bool) -> Value {
     let visible: Vec<_> = case
         .grants
         .iter()
-        .filter(|name| first.allows_tool(name))
+        .filter(|name| first.allows_tool(name) && picked_for(&case.goal, name))
         .collect();
     let decision = if visible_first && visible.len() == 1 {
         visible[0].clone()

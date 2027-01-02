@@ -14,6 +14,7 @@ export const PERSONAL_TABS = [
       'language',
       'push-to-talk',
       'dictation',
+      'live-voice',
     ],
   },
   {
@@ -256,6 +257,11 @@ const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
       'dictation',
       'More voice options',
       'speech dictation transcription local spelling dictionary',
+    ],
+    [
+      'live-voice',
+      'MiniCPM Live',
+      'voice talk GPU acceleration local conversation hands-free share screen window tab vision',
     ],
     ['theme', 'Theme', 'appearance light dark system'],
     ['accent', 'Accent', 'color colour pink lavender sage amber'],
