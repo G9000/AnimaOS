@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { WorkflowsClient } from '@animaos/sdk';
 import { RecoveryEvidence } from '../sessions/RecoveryEvidence';
 
@@ -30,12 +30,7 @@ export function WorkflowAttemptInspector({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const active = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      active.current?.abort();
-    },
-    [],
-  );
+  const stopWhenClosed = useCallback(() => () => active.current?.abort(), []);
 
   const load = async (jobId: string) => {
     active.current?.abort();
@@ -63,6 +58,7 @@ export function WorkflowAttemptInspector({
 
   return (
     <section
+      ref={stopWhenClosed}
       aria-label={`Saved attempts for ${stepTitle}`}
       className="space-y-2"
     >

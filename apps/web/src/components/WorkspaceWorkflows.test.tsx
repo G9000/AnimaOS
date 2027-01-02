@@ -632,3 +632,31 @@ it('keeps completed and cancelled history', async () => {
   expect(row('Old cancelled run')).toHaveTextContent('Cancelled');
   expect(screen.getByRole('button', { name: 'New' })).toBeVisible();
 });
+
+it('reads nothing while a change is being sent and checks again after it fails', async () => {
+  vi.useFakeTimers();
+  const list = vi
+    .spyOn(daemon, 'listWorkflows')
+    .mockResolvedValue([run('running')]);
+  let fail!: (reason: Error) => void;
+  vi.spyOn(daemon, 'resumeWorkflow').mockReturnValue(
+    new Promise((_resolve, reject) => {
+      fail = reject;
+    }),
+  );
+  render(<WorkspaceWorkflows agents={agents} online />);
+  await act(async () => undefined);
+  fireEvent.click(screen.getByRole('button', { name: 'Pause work' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(12_000);
+  });
+  expect(list).toHaveBeenCalledTimes(1);
+
+  await act(async () => fail(new Error('Response lost')));
+  expect(screen.getByRole('alert')).toHaveTextContent('Response lost');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('alert')).toHaveTextContent('Response lost');
+});

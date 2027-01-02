@@ -49,7 +49,7 @@ function renderSidebar(overrides: Partial<SessionSidebarProps> = {}) {
     Object.assign(props, nextOverrides);
     view.rerender(<SessionSidebar {...props} />);
   };
-  return { ...props, rerenderWith };
+  return { ...props, rerenderWith, unmount: view.unmount };
 }
 
 afterEach(() => {
@@ -230,6 +230,24 @@ describe('SessionSidebar', () => {
     await waitFor(() =>
       expect(props.onQueryChange).toHaveBeenCalledWith('budget'),
     );
+  });
+
+  it('drops a search that is still settling when it is replaced or closed', () => {
+    vi.useFakeTimers();
+    try {
+      const { onQueryChange, rerenderWith, unmount } = renderSidebar();
+      const box = screen.getByLabelText('Search sessions');
+      fireEvent.change(box, { target: { value: 'budget' } });
+      rerenderWith({ query: 'from a link' });
+      expect(box).toHaveValue('from a link');
+      vi.advanceTimersByTime(1000);
+      fireEvent.change(box, { target: { value: 'rent' } });
+      unmount();
+      vi.advanceTimersByTime(1000);
+      expect(onQueryChange).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the selected filter visible when only another type matches', async () => {

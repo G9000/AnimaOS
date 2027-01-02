@@ -1,16 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { LogLevel, LogLine } from '@animaos/sdk';
 
-import { daemon } from '../lib/daemon-api';
-import { useLatest } from './useLatest';
-import { useRenderScope } from './useRenderScope';
-import {
-  LOGS_FETCH_LIMIT,
-  logsErrorMessage,
-  mergeLines,
-  newestSeq,
-  nextReconnectDelay,
-} from '../lib/logs';
+import { createLogFeed } from '../lib/log-feed';
+import { newestSeq, nextReconnectDelay } from '../lib/logs';
+import { useScopedValue } from './useScopedValue';
 
 export interface LogsOptions {
   enabled: boolean;
@@ -31,24 +24,10 @@ export interface LogsView {
   refresh: () => void;
 }
 
-const NO_LINES: LogLine[] = [];
-const MAX_CATCH_UP_PAGES = 10;
+const notFollowed = () => undefined;
 
 const defaultDelay = (attempt: number) =>
   nextReconnectDelay(attempt, Math.random());
-
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  if (ms <= 0 || signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const finish = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', finish);
-      resolve();
-    };
-    const timer = setTimeout(finish, ms);
-    signal.addEventListener('abort', finish);
-  });
-}
 
 export function useLogs({
   enabled,
@@ -57,161 +36,39 @@ export function useLogs({
   paused,
   reconnectDelay = defaultDelay,
 }: LogsOptions): LogsView {
-  const [lines, setLines] = useState<LogLine[]>(NO_LINES);
-  const [buffer, setBuffer] = useState<LogLine[]>(NO_LINES);
-  const [connected, setConnected] = useState(false);
-  const [retrying, setRetrying] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [failure, setFailure] = useState<{
-    message: string;
-    status: number | null;
-  } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const scope = useRenderScope(enabled, level, query, reloadKey);
-  const [previousScope, setPreviousScope] = useState(scope);
-  const [wasPaused, setWasPaused] = useState(paused);
-  if (previousScope !== scope) {
-    setPreviousScope(scope);
-    setBuffer(NO_LINES);
-    setLines(NO_LINES);
-    setConnected(false);
-    setRetrying(false);
-    setLoaded(false);
-    setFailure(null);
-  } else if (wasPaused && !paused && buffer.length > 0) {
-    setLines(mergeLines(lines, buffer));
-    setBuffer(NO_LINES);
-  }
-  if (wasPaused !== paused) setWasPaused(paused);
-
-  const shown = useRef<LogLine[]>(NO_LINES);
-  const heldLines = useRef<LogLine[]>(NO_LINES);
-  const pausedRef = useLatest(paused);
-  const delayRef = useLatest(reconnectDelay);
-
-  const show = useCallback((next: LogLine[]) => {
-    if (next === shown.current) return;
-    shown.current = next;
-    setLines(next);
-  }, []);
-
-  const accept = useCallback(
-    (incoming: readonly LogLine[]) => {
-      if (pausedRef.current) {
-        const newest = newestSeq(shown.current);
-        const fresh = incoming.filter((line) => line.seq > newest);
-        const next = mergeLines(heldLines.current, fresh);
-        if (next !== heldLines.current) {
-          heldLines.current = next;
-          setBuffer(next);
-        }
-        return;
-      }
-      show(mergeLines(shown.current, incoming));
-    },
-    [show, pausedRef],
+  const feed = useScopedValue(
+    () => createLogFeed({ level, query, reconnectDelay }),
+    enabled,
+    level,
+    query,
+    reloadKey,
+    reconnectDelay,
   );
+  const subscribe = useCallback(
+    (notify: () => void) => (enabled ? feed.subscribe(notify) : notFollowed),
+    [enabled, feed],
+  );
+  const { lines, firstPage, failure, connected, retrying, loaded } =
+    useSyncExternalStore(subscribe, feed.get);
 
-  useEffect(() => {
-    if (paused || heldLines.current.length === 0) return;
-    const pending = heldLines.current;
-    heldLines.current = NO_LINES;
-    shown.current = mergeLines(shown.current, pending);
-  }, [paused, show]);
-
-  useEffect(() => {
-    heldLines.current = NO_LINES;
-    shown.current = NO_LINES;
-    if (!enabled) return;
-
-    const controller = new AbortController();
-    const { signal } = controller;
-    const filter = {
-      level: level ?? undefined,
-      q: query === '' ? undefined : query,
-    };
-    const live = () => !signal.aborted;
-
-    const run = async () => {
-      let attempt = 0;
-      let after: number | null = null;
-
-      while (live()) {
-        try {
-          if (after === null) {
-            const page = await daemon.logs({
-              ...filter,
-              limit: LOGS_FETCH_LIMIT,
-            });
-            if (!live()) return;
-            show(page.lines.length === 0 ? NO_LINES : page.lines);
-            after = Math.max(page.newestSeq, newestSeq(page.lines));
-            setFailure(null);
-            setLoaded(true);
-          }
-
-          let received = false;
-          for await (const event of daemon.logStream({
-            ...filter,
-            after,
-            signal,
-          })) {
-            if (!live()) return;
-            if (!received) {
-              received = true;
-              attempt = 0;
-              setConnected(true);
-              setRetrying(false);
-              setFailure(null);
-            }
-            if (event.kind === 'line') {
-              after = Math.max(after, event.line.seq);
-              accept([event.line]);
-              continue;
-            }
-            for (let pages = 0; pages < MAX_CATCH_UP_PAGES; pages += 1) {
-              const page = await daemon.logs({
-                ...filter,
-                after: Math.max(after, newestSeq(shown.current)),
-                limit: LOGS_FETCH_LIMIT,
-              });
-              if (!live()) return;
-              accept(page.lines);
-              const full = page.lines.length >= LOGS_FETCH_LIMIT;
-              // Why: a full page may have more behind it,
-              // so the next read starts at its last line.
-              after = full
-                ? Math.max(after, newestSeq(page.lines))
-                : Math.max(after, page.newestSeq, newestSeq(page.lines));
-              if (!full) break;
-            }
-          }
-        } catch (error) {
-          if (!live()) return;
-          const failed = logsErrorMessage(error);
-          setFailure(failed.status === null && after !== null ? null : failed);
-          setLoaded(true);
-          if (failed.status === 404) {
-            setConnected(false);
-            return;
-          }
-        }
-        setConnected(false);
-        setRetrying(true);
-        await pause(delayRef.current(attempt), signal);
-        attempt += 1;
-      }
-    };
-    void run();
-
-    return () => controller.abort();
-  }, [enabled, level, query, reloadKey, show, accept, delayRef]);
+  // Why: a pause keeps the lines on screen, but a new
+  // filter still has to show its own first page.
+  const [frozen, setFrozen] = useState<{
+    lines: LogLine[];
+    firstPage: object | null;
+  } | null>(null);
+  const keep = paused && frozen?.firstPage === firstPage;
+  if (!keep && (paused || frozen))
+    setFrozen(paused ? { lines, firstPage } : null);
+  const shown = keep ? frozen.lines : lines;
+  const newestShown = newestSeq(shown);
 
   const refresh = useCallback(() => setReloadKey((key) => key + 1), []);
 
   return {
-    lines,
-    held: paused ? buffer.length : 0,
+    lines: shown,
+    held: paused ? lines.filter((line) => line.seq > newestShown).length : 0,
     connected,
     retrying,
     loaded,

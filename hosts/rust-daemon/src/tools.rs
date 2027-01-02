@@ -73,6 +73,7 @@ use anima_core::{
 };
 use futures::future::BoxFuture;
 
+use crate::agent_runs::action_receipts::OutcomeAdmission;
 use crate::connectors::gcalendar::CalendarManager;
 use crate::connectors::mail::MailManager;
 use crate::memory_embeddings::SharedMemoryEmbeddings;
@@ -189,7 +190,7 @@ pub(crate) struct ToolExecutionContext {
     pub(super) todo_revision: Arc<std::sync::Mutex<Option<String>>>,
     /// The run's stop signal; the bash polling loop kills its child when it
     /// is set (spec §4.6).
-    pub(super) cancel: Option<anima_core::CancelSignal>,
+    pub(crate) cancel: Option<anima_core::CancelSignal>,
     /// The run's approval gate (spec §7.3); `None` for swarm runs and direct
     /// tool calls, which have no session or owner to ask.
     pub(super) approvals: Option<crate::approvals::ApprovalGate>,
@@ -1036,61 +1037,71 @@ impl ToolExecutionContext {
                 return TaskResult::error(error, 0);
             }
             let revalidated = async {
-                journal
-                    .revalidate()
-                    .await
-                    .map_err(|error| TaskResult::error(error, 0))?;
-                self.live_checks(&agent, &tool_call).await?;
-                self.revalidate_browser().await?;
-                handoff::check_write(&self, &tool_call)
-                    .map_err(|reason| TaskResult::error(reason, 0))?;
-                if let Some(selection) = &self.handoff {
-                    selection
-                        .recheck(&self)
+                loop {
+                    journal
+                        .revalidate()
                         .await
-                        .map_err(|reason| TaskResult::error(reason, 0))?;
-                }
-                if let Some(gate) = &self.approvals {
-                    gate.revalidate_after_receipt(
-                        &agent,
-                        &tool_call,
-                        configured,
-                        approved,
-                        approval_scope,
-                    )
-                    .await?;
-                }
-                if protected.as_ref().is_some_and(|target| {
-                    !target.revalidate(self.workspace_root.as_deref(), &tool_call)
-                }) {
-                    return Err(TaskResult::error(
-                        "Instruction file target changed while saving action evidence",
-                        0,
-                    ));
-                }
-                journal
-                    .revalidate()
-                    .await
-                    .map_err(|error| TaskResult::error(error, 0))?;
-                // RPC authority must be observed after the last awaited native
-                // ownership check, as well as after approval/receipt waits.
-                if self.rpc_fence.is_some() {
-                    #[cfg(test)]
-                    journal.arm_test_final_rpc_authority_read();
+                        .map_err(|error| TaskResult::error(error, 0))?;
                     self.live_checks(&agent, &tool_call).await?;
+                    self.revalidate_browser().await?;
+                    handoff::check_write(&self, &tool_call)
+                        .map_err(|reason| TaskResult::error(reason, 0))?;
+                    if let Some(selection) = &self.handoff {
+                        selection
+                            .recheck(&self)
+                            .await
+                            .map_err(|reason| TaskResult::error(reason, 0))?;
+                    }
+                    if let Some(gate) = &self.approvals {
+                        gate.revalidate_after_receipt(
+                            &agent,
+                            &tool_call,
+                            configured,
+                            approved,
+                            approval_scope,
+                        )
+                        .await?;
+                    }
+                    if protected.as_ref().is_some_and(|target| {
+                        !target.revalidate(self.workspace_root.as_deref(), &tool_call)
+                    }) {
+                        return Err(TaskResult::error(
+                            "Instruction file target changed while saving action evidence",
+                            0,
+                        ));
+                    }
+                    journal
+                        .revalidate()
+                        .await
+                        .map_err(|error| TaskResult::error(error, 0))?;
+                    // RPC authority must be observed after the last awaited native
+                    // ownership check, as well as after approval/receipt waits.
+                    if self.rpc_fence.is_some() {
+                        #[cfg(test)]
+                        journal.arm_test_final_rpc_authority_read();
+                        self.live_checks(&agent, &tool_call).await?;
+                    }
+                    // Catalog source grants are captured at run construction, so
+                    // recheck them after the final awaited ownership/receipt fence.
+                    self.revalidate_catalog(&agent, &tool_call).await?;
+                    match journal.outcome_write_witness(&tool_call) {
+                        Ok(OutcomeAdmission::Ready(witness)) => break Ok(witness),
+                        // Why: a wait ends these checks' authority, so repeat them after it.
+                        Ok(OutcomeAdmission::Busy) => {}
+                        Err(error) => break Err(TaskResult::error(error, 0)),
+                    }
                 }
-                // Catalog source grants are captured at run construction, so
-                // recheck them after the final awaited ownership/receipt fence.
-                self.revalidate_catalog(&agent, &tool_call).await?;
-                Ok::<(), TaskResult<Content>>(())
             }
             .await;
-            if let Err(refused) = revalidated {
-                if let Err(error) = journal.finish(&tool_call, &refused, 0).await {
-                    return TaskResult::error(error, 0);
+            self.outcome_write = match revalidated {
+                Ok(witness) => witness,
+                Err(refused) => {
+                    if let Err(error) = journal.finish(&tool_call, &refused, 0).await {
+                        return TaskResult::error(error, 0);
+                    }
+                    return refused;
                 }
-                return refused;
-            }
+            };
         }
         // No awaited custody proof may follow the final grant/RPC checks.
         if let Some(owner) = &self.profile_owner {
@@ -1141,16 +1152,6 @@ impl ToolExecutionContext {
         self.action_approved = approved;
         self.protected_write = protected;
         if let Some(journal) = &journal {
-            self.outcome_write = match journal.outcome_write_witness(&tool_call) {
-                Ok(witness) => witness,
-                Err(error) => {
-                    let refused = TaskResult::error(error, 0);
-                    if let Err(error) = journal.finish(&tool_call, &refused, 0).await {
-                        return TaskResult::error(error, 0);
-                    }
-                    return refused;
-                }
-            };
             if self.outcome_write.is_some() && self.checkpoint_root.is_none() {
                 let refused = TaskResult::error("Outcome repair requires native atomic checkpoint custody; owner review is needed",0);
                 if let Err(error) = journal.finish(&tool_call, &refused, 0).await {
