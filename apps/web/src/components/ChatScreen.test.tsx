@@ -634,6 +634,74 @@ describe('MessageList', () => {
       globalThis.ResizeObserver = previous;
     }
   });
+  it('keeps a scroll up that the browser has not reported when new text arrives', async () => {
+    let resized!: ResizeObserverCallback;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resized = callback;
+        }
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    try {
+      const scrollerRef = { current: null as HTMLDivElement | null };
+      const props = { sending: false, scrollerRef };
+      const view = render(<MessageList {...props} agent={agent} />);
+      const scroller = scrollerRef.current!;
+      let height = 2000;
+      let top = 0;
+      Object.defineProperties(scroller, {
+        scrollHeight: { configurable: true, get: () => height },
+        clientHeight: { configurable: true, value: 500 },
+        scrollTop: {
+          configurable: true,
+          get: () => Math.min(top, height - 500),
+          set: (value: number) => {
+            top = Math.min(value, height - 500);
+          },
+        },
+      });
+      const arrive = () => {
+        view.rerender(
+          <MessageList
+            {...props}
+            agent={{ ...agent, messages: [...messages] }}
+          />,
+        );
+        act(() => resized([], {} as ResizeObserver));
+      };
+      arrive();
+      expect(scroller.scrollTop).toBe(1500);
+      height = 2200;
+      arrive();
+      expect(scroller.scrollTop).toBe(1700);
+      height = 1900;
+      arrive();
+      expect(scroller.scrollTop).toBe(1400);
+
+      scroller.scrollTop = 100;
+      height = 2400;
+      arrive();
+      expect(scroller.scrollTop).toBe(100);
+      fireEvent.scroll(scroller);
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Jump to latest' }),
+      );
+      expect(scroller.scrollTop).toBe(1900);
+
+      scroller.scrollTop = 1850;
+      fireEvent.scroll(scroller);
+      height = 2600;
+      arrive();
+      expect(scroller.scrollTop).toBe(2100);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   const ineligibleCompletedRuns: Array<[string, Partial<Run>]> = [
     ['legacy missing receipt data', { actionReceipts: undefined }],
     ['short task (two tool calls)', { actionReceipts: settledReceipts(2) }],

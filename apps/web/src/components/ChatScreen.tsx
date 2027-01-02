@@ -660,6 +660,10 @@ function ConversationMarkdown({
   );
 }
 
+function isNearEnd({ scrollHeight, scrollTop, clientHeight }: HTMLElement) {
+  return scrollHeight - scrollTop - clientHeight < 80;
+}
+
 export const MessageList = memo(function MessageList({
   agent,
   sending,
@@ -727,6 +731,21 @@ export const MessageList = memo(function MessageList({
   const highlightedMessageId = jumpReady ? highlightMessageId : null;
   const atBottom = useRef(true);
   const viewport = useRef<{ width: number; height: number } | null>(null);
+  const seenTop = useRef(0);
+  const scrollToEnd = useCallback((scroller: HTMLDivElement) => {
+    scroller.scrollTop = scroller.scrollHeight;
+    seenTop.current = scroller.scrollTop;
+  }, []);
+  const followReply = useCallback(
+    (scroller: HTMLDivElement) => {
+      // Why: new text can land after the reader scrolls up but before the
+      // browser reports it, and following would undo their scroll.
+      const readerMovedUp =
+        scroller.scrollTop < seenTop.current - 1 && !isNearEnd(scroller);
+      if (atBottom.current && !readerMovedUp) scrollToEnd(scroller);
+    },
+    [scrollToEnd],
+  );
   const transcript = useMemo(
     () => items ?? buildTranscript({ messages: agent.messages }),
     [items, agent.messages],
@@ -774,7 +793,7 @@ export const MessageList = memo(function MessageList({
         width: scroller.clientWidth,
         height: scroller.clientHeight,
       };
-      if (atBottom.current) scroller.scrollTop = scroller.scrollHeight;
+      followReply(scroller);
       checkHistoryRef.current(scroller);
     });
     // Window resizing and late diagram or equation layout both change height.
@@ -783,7 +802,7 @@ export const MessageList = memo(function MessageList({
     if (messagesRef.current) observer.observe(messagesRef.current);
     if (tailRef.current) observer.observe(tailRef.current);
     return () => observer.disconnect();
-  }, [hasTail, hasTranscript, scrollerRef, checkHistoryRef]);
+  }, [hasTail, hasTranscript, scrollerRef, checkHistoryRef, followReply]);
   const messageElements = useRef(new Map<string, HTMLDivElement>());
   const anchor = useRef<{
     firstId: string | undefined;
@@ -906,7 +925,7 @@ export const MessageList = memo(function MessageList({
       return;
     }
     const element = scrollerRef.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (element) scrollToEnd(element);
     atBottom.current = true;
     setAwayFromBottom(false);
   };
@@ -944,7 +963,7 @@ export const MessageList = memo(function MessageList({
       if (!highlightMessageId && previous.messageId) {
         atBottom.current = true;
         const scroller = scrollerRef.current;
-        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        if (scroller) scrollToEnd(scroller);
       }
     }
     if (!highlightMessageId) return;
@@ -971,13 +990,11 @@ export const MessageList = memo(function MessageList({
     transcript,
     firstMessageId,
     scrollerRef,
+    scrollToEnd,
   ]);
   useLayoutEffect(() => {
-    if (atBottom.current) {
-      const element = scrollerRef.current;
-      if (element) element.scrollTop = element.scrollHeight;
-    }
-  }, [transcript, sending, scrollerRef]);
+    if (scrollerRef.current) followReply(scrollerRef.current);
+  }, [transcript, sending, scrollerRef, followReply]);
   // Keep the reading position when older messages are prepended.
   useLayoutEffect(() => {
     const element = scrollerRef.current;
@@ -1053,9 +1070,8 @@ export const MessageList = memo(function MessageList({
                 size.height !== element.clientHeight)
             )
               return;
-            atBottom.current =
-              element.scrollHeight - element.scrollTop - element.clientHeight <
-              80;
+            atBottom.current = isNearEnd(element);
+            seenTop.current = element.scrollTop;
             setAwayFromBottom(!atBottom.current);
             if (showDayRail) scheduleTrackTopDay();
             checkHistory(element);
