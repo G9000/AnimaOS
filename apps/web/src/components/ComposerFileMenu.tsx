@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
 import type { WorkspaceFileEntry } from '@animaos/sdk';
+import { revealNearest } from '../lib/element-refs';
 import { revealInvisible } from '../lib/skills';
 import { PhosphorIcon } from './PhosphorIcon';
 
@@ -16,14 +16,6 @@ export function ComposerFileMenu({
   status: string | null;
   onPick(file: WorkspaceFileEntry): void;
 }) {
-  const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    // Why: jsdom has no scrollIntoView.
-    list.current
-      ?.querySelector<HTMLElement>('[aria-selected="true"]')
-      ?.scrollIntoView?.({ block: 'nearest' });
-  }, [activePath]);
-
   return (
     <div className="slash-menu">
       {status && (
@@ -32,7 +24,6 @@ export function ComposerFileMenu({
         </p>
       )}
       <ul
-        ref={list}
         id={id}
         role="listbox"
         aria-label="Workspace files"
@@ -46,6 +37,7 @@ export function ComposerFileMenu({
           return (
             <li
               key={file.path}
+              ref={file.path === activePath ? revealNearest : undefined}
               id={`${id}-${index}`}
               role="option"
               aria-selected={file.path === activePath}

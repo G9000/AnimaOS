@@ -1,11 +1,12 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
+import { useIntervalClock } from '../../hooks/useClock';
 import { useListEdges } from '../../hooks/useListEdges';
 import { useMenuButton } from '../../hooks/useMenuButton';
 import { Input, InputClear, InputGroup } from '@ui-sdk/react/input';
 import {
   useEffect,
-  useLayoutEffect,
   useMemo,
+  useCallback,
   useRef,
   useState,
   type KeyboardEvent,
@@ -75,6 +76,19 @@ function rowLabel(session: Session, participants: string | null): string {
     .join(', ');
 }
 
+function placeMenu(popup: HTMLElement) {
+  const row = popup.closest('.session-row');
+  const list = row?.closest('.session-list');
+  if (!row || !list) return;
+  const edges = list.getBoundingClientRect();
+  const trigger = row.getBoundingClientRect();
+  const height = popup.getBoundingClientRect().height;
+  const above =
+    edges.bottom - trigger.bottom < height && trigger.top - edges.top >= height;
+  popup.toggleAttribute('data-above', above);
+  popup.scrollIntoView?.({ block: 'nearest' });
+}
+
 function SessionRow({
   session,
   active,
@@ -106,24 +120,16 @@ function SessionRow({
     menuTriggerRef.current?.focus();
   };
 
-  useLayoutEffect(() => {
-    if (!menu.open) return;
-    const row = rowRef.current;
-    const list = row?.closest('.session-list');
-    const popup = menu.menuProps.ref.current;
-    if (!row || !list || !popup) return;
-    const edges = list.getBoundingClientRect();
-    const trigger = row.getBoundingClientRect();
-    const height = popup.getBoundingClientRect().height;
-    const above =
-      edges.bottom - trigger.bottom < height &&
-      trigger.top - edges.top >= height;
-    popup.toggleAttribute('data-above', above);
-    popup.scrollIntoView?.({ block: 'nearest' });
-    if (confirmDelete) {
-      popup.querySelector<HTMLButtonElement>('button')?.focus();
-    }
-  }, [menu.open, menu.menuProps.ref, confirmDelete]);
+  const { ref: openMenu } = menu.menuProps;
+  const attachMenu = useCallback(
+    (popup: HTMLDivElement) => {
+      const closeMenu = openMenu(popup);
+      placeMenu(popup);
+      if (confirmDelete) popup.querySelector('button')?.focus();
+      return closeMenu;
+    },
+    [openMenu, confirmDelete],
+  );
 
   return (
     <div
@@ -243,6 +249,7 @@ function SessionRow({
       {menu.open && (
         <div
           {...menu.menuProps}
+          ref={attachMenu}
           className="session-menu"
           aria-label={`${session.title} actions`}
         >
@@ -410,7 +417,9 @@ export function SessionSidebar({
   const [text, setText] = useState(query);
   const [kind, setKind] = useState<SessionKind | null>(null);
   const navRef = useRef<HTMLElement>(null);
-  const listRef = useListEdges('.session-row, .session-group-label');
+  const [listRef, attachList] = useListEdges(
+    '.session-row, .session-group-label',
+  );
   const searchRef = useRef<HTMLInputElement>(null);
   // D5 (Delete), R4 (Archive/Unarchive): the row and its position are gone
   // once the list drops it, so the target to focus afterward — a sibling
@@ -508,13 +517,8 @@ export function SessionSidebar({
   const visible = kind
     ? sessions.filter((session) => session.kind === kind)
     : sessions;
-  const [localNow, setLocalNow] = useState(() => new Date());
-  useEffect(() => {
-    if (now !== undefined) return;
-    const timer = window.setInterval(() => setLocalNow(new Date()), 60_000);
-    return () => window.clearInterval(timer);
-  }, [now]);
-  const groups = groupSessions(visible, now ?? localNow, kind === null);
+  const minute = useIntervalClock(now === undefined ? 60_000 : null);
+  const groups = groupSessions(visible, now ?? new Date(minute), kind === null);
   const emptyMessage = () => {
     if (pending) return text.trim() ? 'Searching…' : 'Loading chats…';
     if (error) return null;
@@ -582,7 +586,7 @@ export function SessionSidebar({
       )}
       <div
         className="session-list"
-        ref={listRef}
+        ref={attachList}
         onKeyDown={(event) => moveBetweenRows(event, searchRef.current)}
       >
         {groups.length === 0 ? (

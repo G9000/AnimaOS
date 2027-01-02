@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type {
   Approval,
   LearningDecision,
@@ -11,12 +17,15 @@ import type { DoneToday } from '../components/inbox/NeedsYouPanel';
 import { daemon, type TelegramConnector } from '../lib/daemon-api';
 import {
   learningReviewsChanged,
+  learningReviewsRevision,
   onLearningReviewsChanged,
 } from '../lib/inbox-events';
 import { doneActions, needsYouItems } from '../lib/needs-you';
 import { useLatest } from './useLatest';
 import { useRenderScope } from './useRenderScope';
+import { useResource } from './useResource';
 
+const NO_REVIEWS: LearningReview[] = [];
 const MAX_DONE_SESSIONS = 20;
 
 function startOfToday(now = new Date()): number {
@@ -38,31 +47,28 @@ export function useNeedsYou({
   sessions: readonly Session[];
   refreshKey: string;
 }) {
-  const [reviews, setReviews] = useState<LearningReview[]>([]);
   const [done, setDone] = useState<DoneToday>({ state: 'loading' });
   const doneRequest = useRef(0);
 
-  const [reviewsChanged, setReviewsChanged] = useState(0);
-  const scope = useRenderScope(agentId, online, refreshKey, reviewsChanged);
-  const [previousScope, setPreviousScope] = useState(scope);
-  if (previousScope !== scope) {
-    setPreviousScope(scope);
-    setReviews([]);
-  }
-  useEffect(
-    () => onLearningReviewsChanged(() => setReviewsChanged((n) => n + 1)),
-    [],
+  const reviewsRevision = useSyncExternalStore(
+    onLearningReviewsChanged,
+    learningReviewsRevision,
   );
-
-  useEffect(() => {
-    if (!agentId || !online) return;
-    const controller = new AbortController();
-    daemon
-      .listLearningReviews(agentId, { signal: controller.signal })
-      .then(setReviews)
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [agentId, online, refreshKey, reviewsChanged]);
+  const load = useMemo(
+    () =>
+      agentId && online
+        ? (signal: AbortSignal) =>
+            daemon.listLearningReviews(agentId, { signal })
+        : null,
+    [agentId, online],
+  );
+  const read = useResource(load, {
+    version: useRenderScope(refreshKey, reviewsRevision),
+  });
+  const reviews =
+    !read.loading && read.error === undefined && read.data
+      ? read.data
+      : NO_REVIEWS;
 
   const items = useMemo(
     () => needsYouItems({ approvals, telegram, reviews }),

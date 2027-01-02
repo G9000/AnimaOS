@@ -622,6 +622,8 @@ async fn inbound_backpressure_is_bounded_and_worker_recovers_without_losing_the_
                 crate::connectors::TelegramInboundRecord {
                     connector_id: connector.id.clone(),
                     update_id,
+                    message_id: None,
+                    attachment_ids: vec![],
                     agent_id: agent_id.clone(),
                     room_id: connector.room_id.clone(),
                     normalized_text: format!("queued-{index}"),

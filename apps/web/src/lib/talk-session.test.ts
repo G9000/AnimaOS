@@ -27,7 +27,7 @@ const answer = {
 const initial: TalkHistory = {
   agentId: 'agent-main',
   sessionId: 'chat:1',
-  receipt: null,
+  receipts: [],
   runs: [],
   messages: [],
 };
@@ -65,6 +65,7 @@ function setup() {
   };
   let mic!: TalkAudioOptions;
   vi.mocked(createTalkAudio).mockImplementation((options) => {
+    if (options.stream) throw new Error('Expected utterance capture');
     mic = options;
     return audio;
   });
@@ -331,7 +332,7 @@ it('waits for a replayed correction and follows its own run if requeued', () => 
   const turn = { key: 'correction', text: 'New question' };
   const waiting = {
     ...initial,
-    receipt: { key: turn.key, runId: 'live' },
+    receipts: [{ key: turn.key, runId: 'live' }],
     messages: [answer],
     runs: [reply('old')],
   };
@@ -356,7 +357,7 @@ it('waits for a replayed correction and follows its own run if requeued', () => 
   ).toBe('failed');
   expect(
     savedTalkReply(
-      { ...waiting, receipt: { ...waiting.receipt, runId: null } },
+      { ...waiting, receipts: [{ key: turn.key, runId: null }] },
       turn,
     ),
   ).toBe('failed');

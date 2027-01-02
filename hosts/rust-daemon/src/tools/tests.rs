@@ -601,6 +601,18 @@ fn registry_defines_every_registered_tool_schema() {
             &["event_id"][..],
             &["calendar_id"][..],
         ),
+        (
+            "discord_read",
+            &["path"][..],
+            &["query", "connection_id"][..],
+        ),
+        (
+            "discord_change",
+            &["method", "path"][..],
+            &["body", "query", "files", "reason", "connection_id"][..],
+        ),
+        ("telegram_read", &["method"][..], &["params"][..]),
+        ("telegram_change", &["method"][..], &["params"][..]),
         ("remove_skill", &["slug"][..], &[][..]),
         ("undo_skill", &["slug"][..], &[][..]),
         ("skill_history", &[][..], &["slug"][..]),

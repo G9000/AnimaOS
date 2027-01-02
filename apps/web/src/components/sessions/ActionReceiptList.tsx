@@ -1,5 +1,6 @@
 import type { ActionReceipt } from '@animaos/sdk';
 
+import { executionReceiptLabel } from '../../lib/needs-you';
 import { toolLabel } from '../../lib/tool-labels';
 
 const STATUS_LABELS = {
@@ -28,7 +29,7 @@ export function ActionReceiptList({
                 {status === 'succeeded' ? '✓' : status === 'failed' ? '!' : '?'}
               </span>
               <span className="outcome-receipt-name" title={receipt.name}>
-                {toolLabel(receipt.name)}
+                {executionReceiptLabel(receipt) ?? toolLabel(receipt.name)}
               </span>
               <span className="outcome-receipt-status">
                 {STATUS_LABELS[status]}

@@ -660,12 +660,20 @@ async fn request_models(
     app: axum::Router,
     method: &str,
 ) -> (axum::http::StatusCode, serde_json::Value) {
-    use tower::ServiceExt;
     let path = if method == "GET" {
         "/api/providers/chatgpt/models"
     } else {
         "/api/providers/chatgpt/models/refresh"
     };
+    request_owner_json(app, method, path).await
+}
+
+async fn request_owner_json(
+    app: axum::Router,
+    method: &str,
+    path: &str,
+) -> (axum::http::StatusCode, serde_json::Value) {
+    use tower::ServiceExt;
     let request = crate::routes::owner_test_support::authenticate(
         axum::http::Request::builder()
             .method(method)
@@ -683,6 +691,36 @@ async fn request_models(
         .await
         .unwrap();
     (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+#[tokio::test]
+async fn workspace_preview_uses_chatgpt_sign_in_without_contacting_the_provider() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("anima.yaml"),
+        "name: Fixture\nmission: Test preview\nmodel: synthetic-model-a\nprovider: chatgpt\n\
+         agents:\n  - name: Preview\n    bio: Helper\n    system: Review the fixture\n",
+    )
+    .unwrap();
+    let mut url = reqwest::Url::parse("http://127.0.0.1:8080/api/workspace/inspect").unwrap();
+    url.query_pairs_mut()
+        .append_pair("rootPath", root.path().to_str().unwrap());
+    let path = format!("{}?{}", url.path(), url.query().unwrap());
+    let fake = FakeModels::new();
+    let mut service = ChatGptAuth::in_memory();
+    service.models_transport = fake.clone();
+    for connected in [false, true] {
+        if connected {
+            service.save(&credential("preview-test", false)).unwrap();
+        }
+        let (status, preview) =
+            request_owner_json(routed_models(service.clone()), "GET", &path).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(preview["agents"][0]["provider"], "chatgpt");
+        assert_eq!(preview["providerAvailable"], connected);
+        assert!(!preview.to_string().contains("preview-test"));
+    }
+    assert_eq!(fake.calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

@@ -42,7 +42,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 417, "complete registered operation count");
+    assert_eq!(actual.len(), 420, "complete registered operation count");
     let owner_flow_additions = [
         (
             "POST",
@@ -597,12 +597,21 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
     let speech_additions = [
         (
             "POST",
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}",
+        ),
+        (
+            "PUT",
+            "/api/agents/{agent_id}/sessions/{session_id}/voice/live/{operation_id}",
+        ),
+        (
+            "POST",
             "/api/agents/{agent_id}/sessions/{session_id}/voice/talk",
         ),
         (
             "POST",
             "/api/agents/{agent_id}/sessions/{session_id}/voice/talk/warm",
         ),
+        ("GET", "/api/voice/live/models"),
         ("GET", "/api/voice/kokoro"),
         ("POST", "/api/voice/kokoro"),
         ("POST", "/api/voice/kokoro/preview"),

@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { lazyView } from '../lib/lazy-view';
 import { SharedConversation } from '../components/sessions/SharedConversation';
 import { claimConsoleSession } from '../lib/console-session';
@@ -15,16 +15,23 @@ const App = lazyView(
 );
 
 let ownerClaim: ReturnType<typeof claimConsoleSession> | undefined;
-const subscribe = (notify: () => void) => {
-  window.addEventListener('hashchange', notify);
-  return () => window.removeEventListener('hashchange', notify);
-};
 const currentHash = () => window.location.hash;
+const dropOwnerKeyOnViewer = () => {
+  if (isViewerHash(currentHash())) clearOwnerApiKey();
+};
+const subscribe = (notify: () => void) => {
+  const update = () => {
+    dropOwnerKeyOnViewer();
+    notify();
+  };
+  dropOwnerKeyOnViewer();
+  window.addEventListener('hashchange', update);
+  return () => window.removeEventListener('hashchange', update);
+};
 
 // Why: a viewer route must not mount owner sign-in, transport or tool UI.
 export function AppEntry() {
   const hash = useSyncExternalStore(subscribe, currentHash, () => '');
-  useEffect(() => { if (isViewerHash(hash)) clearOwnerApiKey(); }, [hash]);
   if (isViewerHash(hash)) {
     const id = /^#\/shared\/(share-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(hash)?.[1];
     return id ? (

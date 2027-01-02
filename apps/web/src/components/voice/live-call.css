@@ -1,0 +1,1041 @@
+.live-call-backdrop {
+  background: var(--ph-black);
+}
+
+.live-call.ph-dark {
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  display: block;
+  overflow: hidden;
+  transform: none;
+  translate: none;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: var(--ph-canvas);
+  color: var(--ph-ink);
+}
+
+.live-layout {
+  --live-pad: clamp(16px, 3.8vw, 60px);
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  padding: max(2.5dvh, env(safe-area-inset-top))
+    max(var(--live-pad), env(safe-area-inset-right))
+    max(5dvh, env(safe-area-inset-bottom))
+    max(var(--live-pad), env(safe-area-inset-left));
+}
+
+.live-layout header,
+.live-identity,
+.live-layout .live-title,
+.live-navigation,
+.live-layout .live-quiet,
+.live-timer,
+.live-layout .studio-tool-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.live-layout header {
+  justify-content: space-between;
+  padding-block: 4px;
+}
+
+.live-layout .live-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 520;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--ph-focus);
+}
+
+.live-title .ph-wordmark {
+  width: 86px;
+  height: auto;
+}
+
+.live-timer {
+  gap: 8px;
+  font: 400 13px/1 var(--ph-mono);
+  color: var(--ph-sub);
+}
+
+.live-layout .live-timer {
+  margin-inline-start: 10px;
+  padding-inline-start: 20px;
+  border-left: 1px solid var(--ph-line-strong);
+  line-height: 20px;
+}
+
+.live-timer::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: var(--ph-focus);
+}
+
+[data-paused] .live-timer::before {
+  background: var(--ph-muted);
+}
+
+.live-layout .studio-tool-button,
+.live-layout .live-quiet {
+  margin: 0;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 10px 16px;
+  border: 1px solid var(--ph-line-strong);
+  border-radius: var(--ph-radius);
+  background: var(--ph-panel);
+  color: var(--ph-ink);
+  font-size: 14px;
+  font-weight: 530;
+  line-height: 1.3;
+  cursor: pointer;
+  transition:
+    background-color var(--ph-quick),
+    border-color var(--ph-quick);
+}
+
+.live-layout .live-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ph-sub);
+  padding-inline: 12px;
+}
+
+.live-layout button:hover:not(:disabled) {
+  background: var(--ph-raised);
+  color: var(--ph-ink);
+}
+
+.live-layout .talk-start {
+  background: var(--ph-action);
+  color: var(--ph-on-action);
+  border-color: var(--ph-action-edge);
+}
+
+.live-layout .talk-start .ph-icon {
+  filter: var(--ph-action-icon);
+}
+
+.live-layout .talk-start:hover:not(:disabled) {
+  background: var(--ph-action-hover);
+  color: var(--ph-on-action);
+}
+
+.live-layout button:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 3px;
+}
+
+.live-layout button:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.live-center {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  gap: clamp(8px, 2.5dvh, 28px);
+  text-align: center;
+  padding-block: 1dvh 3dvh;
+}
+
+.live-visual {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.live-orb-stage {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  container-type: size;
+}
+
+.live-presence {
+  position: relative;
+  width: min(100cqw, 100cqh, 590px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+/* Voice ring: resting ticks, then the ticks that are moving. */
+.live-ring {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke-width: 1.7;
+}
+
+.live-ring path:first-child {
+  stroke: color-mix(in srgb, var(--live-accent) 46%, var(--ph-line-strong));
+}
+
+.live-ring path:last-child {
+  stroke: var(--ph-ink);
+}
+
+.live-layout:is([data-tone='anima'], [data-tone='wait'])
+  .live-ring
+  path:last-child {
+  stroke: var(--live-accent);
+}
+
+.live-voice-orb {
+  width: 85%;
+  aspect-ratio: 1;
+}
+
+.live-voice-orb[data-fallback] > svg {
+  width: 78%;
+  margin: auto;
+}
+
+.live-layout[data-paused] .live-presence {
+  opacity: 0.55;
+  filter: grayscale(0.9);
+}
+
+/* Pre-call choices */
+.live-layout[data-setup] .live-center {
+  width: min(100%, 1040px);
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1fr) minmax(380px, 44%);
+  grid-template-rows: auto;
+  align-items: center;
+  gap: clamp(20px, 5.6vw, 84px);
+  text-align: start;
+  padding-block: 20px 6dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.live-layout[data-setup] .live-visual {
+  height: min(64dvh, 540px);
+}
+
+.live-setup {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.live-setup h2 {
+  font-weight: 568;
+  font-size: clamp(28px, 2.8vw, 36px);
+  line-height: 1.12;
+  letter-spacing: -0.048em;
+  margin: 0;
+}
+
+.live-setup p {
+  margin: 0;
+  color: var(--ph-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.live-setup .live-intro {
+  margin-top: 12px;
+  font-size: 15px;
+  color: var(--ph-sub);
+  letter-spacing: -0.015em;
+}
+
+/* The voice model reads as text until it opens. */
+.live-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 10px 0 -12px -14px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ph-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 540;
+  cursor: pointer;
+}
+
+.live-model:hover,
+.live-model[data-open] {
+  background: color-mix(in srgb, var(--ph-ink) 8%, transparent);
+}
+
+.live-model:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 2px;
+}
+
+.live-model-menu {
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(420px, var(--available-height, 420px));
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--ph-line);
+  border-radius: 20px;
+  background: var(--ph-panel);
+  color: var(--ph-ink);
+  outline: 0;
+}
+
+.live-model-item {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  outline: 0;
+  cursor: pointer;
+}
+
+.live-model-item[data-highlighted] {
+  background: color-mix(in srgb, var(--ph-ink) 9%, transparent);
+}
+
+.live-model-item[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.live-model-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 540;
+}
+
+.live-model-name > :not(.live-model-size) {
+  margin-inline-start: 0;
+}
+
+.live-model-size {
+  order: 1;
+  margin-inline-start: auto;
+  color: var(--ph-sub);
+  font: 12px var(--ph-mono);
+}
+
+.live-model-item small {
+  color: var(--ph-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.live-setup .live-talk-only {
+  margin-top: 24px;
+}
+
+.live-start-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 24px 14px;
+}
+
+.live-start-options .talk-start {
+  grid-column: 1 / -1;
+}
+
+.live-start-options .studio-tool-button {
+  min-height: 46px;
+  font-size: 15px;
+  padding-inline: 6px;
+  gap: 8px;
+  border: 0;
+  border-radius: 999px;
+}
+
+.live-tasks {
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ph-line);
+}
+
+.live-tasks .talk-automatic {
+  min-height: 44px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 540;
+  gap: 12px;
+}
+
+.live-tasks strong {
+  color: var(--ph-sub);
+  font-weight: 520;
+}
+
+.live-tasks p {
+  padding-inline-start: 30px;
+}
+
+.live-tasks p + p {
+  margin-top: 10px;
+}
+
+.live-tasks .live-warning {
+  color: var(--ph-warning);
+}
+
+/* Camera or shared window: the picture is the call, controls float on it. */
+.live-layout[data-sharing] {
+  position: relative;
+  isolation: isolate;
+  padding: max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+}
+
+.live-view {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--ph-black);
+}
+
+.live-view .talk-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  background: none;
+}
+
+.live-call .talk-preview video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  object-fit: contain;
+  background: transparent;
+}
+
+/* A camera fills the screen. A shared window is never cropped. */
+.live-view[data-kind='camera'] video {
+  object-fit: cover;
+}
+
+/* Soft shade behind the words and controls keeps small white text readable. */
+.live-view::before,
+.live-view::after {
+  content: '';
+  position: absolute;
+  inset: 0 -160px;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 240ms;
+}
+
+.live-view::before {
+  box-shadow: inset 0 90px 70px -60px rgb(0 0 0 / 55%);
+}
+
+.live-view::after {
+  box-shadow: inset 0 -190px 120px -90px rgb(0 0 0 / 78%);
+}
+
+.live-layout:has(.talk-offer) .live-view::after {
+  box-shadow: inset 0 -290px 120px -90px rgb(0 0 0 / 78%);
+}
+
+.live-state,
+.live-view-status {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.live-view-status {
+  color: var(--ph-ink);
+}
+
+/* The lit camera button says the same thing until sharing pauses. */
+.live-layout[data-sharing] .live-title,
+.live-layout:not([data-paused]) .live-view-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.live-call .talk-progress,
+.live-hint {
+  color: var(--ph-muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.live-layout[data-sharing] header {
+  padding: 0;
+}
+
+.live-layout[data-sharing] .live-timer {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--ph-ink);
+}
+
+.live-layout[data-sharing] :is(.live-identity, .live-conversation) {
+  text-shadow:
+    0 0 2px rgb(0 0 0 / 70%),
+    0 1px 10px rgb(0 0 0 / 80%);
+}
+
+.live-layout[data-sharing] .live-center {
+  padding-block: 12px 14px;
+}
+
+/* Conversation */
+.live-conversation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-height: 43dvh;
+  min-height: min(16dvh, 155px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 6px;
+}
+
+.live-layout[data-sharing] .live-conversation {
+  min-height: 0;
+  gap: 8px;
+  padding: 0;
+}
+
+/* Everything the owner is not using leaves the picture. */
+@media (hover: hover) and (pointer: fine) {
+  .live-layout[data-sharing] :is(.live-navigation, footer) {
+    transition: opacity 240ms;
+  }
+
+  .live-layout[data-idle] {
+    cursor: none;
+  }
+
+  .live-layout[data-idle]:not(:has(:focus-visible))
+    :is(.live-navigation, footer) {
+    opacity: 0;
+  }
+
+  .live-layout[data-sharing] .live-conversation {
+    transition: translate 240ms;
+  }
+
+  .live-layout[data-idle]:not(:has(:focus-visible)) .live-conversation {
+    translate: 0 48px;
+  }
+}
+
+.live-conversation > * {
+  flex: 0 0 auto;
+  max-width: min(100%, 700px);
+}
+
+.live-conversation:has(.talk-offer) {
+  max-height: 52dvh;
+}
+
+.live-conversation:has(.talk-offer) .talk-caption {
+  flex-shrink: 1;
+  min-height: 0;
+}
+
+/* Who has the floor */
+.live-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.live-status .live-presence {
+  flex: none;
+  width: 22px;
+}
+
+.live-status .live-voice-orb {
+  width: 100%;
+}
+
+.live-state {
+  color: var(--ph-sub);
+  transition: color var(--ph-quick);
+}
+
+.live-layout[data-tone='you'] .live-state {
+  color: var(--ph-ink);
+}
+
+.live-layout[data-tone='anima'] .live-state {
+  color: var(--ph-focus);
+}
+
+.live-layout[data-tone='off'] .live-state {
+  color: var(--ph-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-layout[data-sharing]:not([data-paused]) .live-timer::before {
+    animation: live-blink 1.4s steps(2, jump-none) infinite;
+  }
+}
+
+@keyframes live-blink {
+  to {
+    opacity: 0.25;
+  }
+}
+
+.live-call .talk-caption {
+  max-height: 4.2em;
+  font-size: clamp(18px, 2.7vmin, 26px);
+  line-height: 1.4;
+  letter-spacing: -0.022em;
+  text-wrap: pretty;
+  scrollbar-width: thin;
+  transition: color 320ms;
+}
+
+/* Anima's last words stay on screen, dimmed, once it stops speaking. */
+.live-layout:not([data-tone='anima']) .talk-caption {
+  color: var(--ph-muted);
+}
+
+.live-layout[data-sharing] .talk-caption {
+  font-size: clamp(16px, 2.2vmin, 21px);
+  max-height: 2.8em;
+}
+
+.live-layout[data-sharing]
+  :is(.live-state, .talk-caption, .talk-progress, .live-hint) {
+  color: var(--ph-ink);
+}
+
+.live-call .talk-offer {
+  width: min(100%, 540px);
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 10px 10px 18px;
+  border: 0;
+  background: var(--ph-panel);
+  border-radius: 16px;
+  font-size: 14px;
+  text-shadow: none;
+  line-height: 1.4;
+  text-align: start;
+}
+
+.live-call .talk-offer > div {
+  max-height: min(9em, 20dvh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.live-call .talk-offer > div > div {
+  max-height: none;
+  overflow: visible;
+  margin-top: 2px;
+  color: var(--ph-sub);
+}
+
+.live-call .talk-offer strong {
+  display: block;
+  position: sticky;
+  top: 0;
+  background: var(--ph-panel);
+  font-weight: 560;
+}
+
+/* Small round controls. Their names appear on hover and keyboard focus. */
+.live-layout footer {
+  justify-self: center;
+  display: flex;
+  gap: 12px;
+}
+
+.live-layout .live-round {
+  position: relative;
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ph-panel);
+}
+
+.live-layout[data-sharing] .live-round {
+  background: rgb(0 0 0 / 58%);
+}
+
+.live-layout[data-sharing] .live-round:hover:not(:disabled) {
+  background: rgb(0 0 0 / 82%);
+}
+
+.live-layout .live-navigation .live-round {
+  background: transparent;
+}
+
+.live-round .talk-label {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  translate: -50%;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--ph-black);
+  color: var(--ph-ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.live-navigation .live-round .talk-label {
+  inset: calc(100% + 4px) 0 auto auto;
+  translate: none;
+}
+
+.live-round:focus-visible .talk-label {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .live-round:hover .talk-label {
+    opacity: 1;
+  }
+}
+
+/* Ringed while Anima can see through it. */
+.live-layout .live-round.talk-share[data-on] {
+  box-shadow: 0 0 0 2px var(--ph-focus);
+}
+
+/* A control's name takes the place of the status line above it. */
+.live-layout[data-sharing]:not([data-idle]):has(
+    footer :is(:hover, :focus-visible)
+  )
+  .live-status {
+  opacity: 0;
+}
+
+.live-layout .live-round.talk-end {
+  background: #c82e49;
+}
+
+.live-layout .live-round.talk-end:hover:not(:disabled) {
+  background: #e33a55;
+}
+
+/* The mic control swells as it hears you. */
+.live-layout .live-round.talk-mute {
+  box-shadow: 0 0 0 calc(var(--mic-level, 0) * 6px)
+    color-mix(in srgb, var(--ph-pink) 55%, transparent);
+}
+
+/* Struck through while the mic is off. */
+.live-round.talk-mute[data-off]::after {
+  content: '';
+  position: absolute;
+  width: 24px;
+  height: 2px;
+  background: var(--ph-ink);
+  rotate: -45deg;
+}
+
+.live-conversation > .studio-tool-button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 13px;
+}
+
+.live-layout .talk-offer .studio-tool-button {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+}
+
+.live-layout .talk-offer .studio-tool-button:not(.talk-start) {
+  background: transparent;
+}
+
+@media (max-width: 800px) and (orientation: portrait), (max-width: 620px) {
+  .live-layout[data-setup] .live-center {
+    width: min(100%, 440px);
+    max-height: 840px;
+    align-self: center;
+    height: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding-block: 0 6px;
+  }
+
+  .live-layout[data-setup] .live-visual {
+    height: 100%;
+    max-height: 360px;
+    align-self: end;
+  }
+
+  .live-setup h2,
+  .live-setup .live-intro {
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .live-model {
+    display: flex;
+    width: fit-content;
+    margin: 8px auto -14px;
+  }
+
+  .live-setup .live-intro {
+    margin-top: 10px;
+    font-size: 15px;
+  }
+
+  .live-start-options {
+    margin-block: 22px 12px;
+    gap: 8px;
+  }
+
+  .live-tasks {
+    margin-top: 16px;
+    padding-top: 6px;
+  }
+
+  .live-tasks p + p {
+    margin-top: 6px;
+  }
+}
+
+@media (max-width: 560px) {
+  .live-layout {
+    padding-block: max(10px, env(safe-area-inset-top))
+      max(24px, env(safe-area-inset-bottom));
+  }
+
+  .live-layout .live-title {
+    gap: 6px;
+    font-size: 17px;
+  }
+
+  .live-title .ph-wordmark {
+    width: 68px;
+  }
+
+  .live-layout .live-timer {
+    margin: 0;
+    padding-inline-start: 10px;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .live-navigation,
+  .live-layout .live-quiet {
+    gap: 6px;
+  }
+
+  .live-layout .live-quiet {
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+
+  .live-start-options .studio-tool-button {
+    font-size: 14px;
+    gap: 6px;
+  }
+
+  .live-setup p,
+  .live-call .talk-progress {
+    font-size: 13px;
+  }
+
+  .live-call .live-hint {
+    text-wrap: balance;
+  }
+
+  .live-center {
+    padding-block: 0 4dvh;
+  }
+
+  .live-call .talk-offer {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .live-call .talk-offer > div {
+    flex-basis: 100%;
+    text-align: center;
+  }
+
+  .live-conversation:has(.talk-offer) .talk-caption {
+    max-height: 2.86em;
+    font-size: 16px;
+  }
+}
+
+@media (max-height: 650px) and (orientation: portrait) {
+  .live-layout[data-setup] {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .live-conversation:has(.talk-offer) .talk-caption {
+    max-height: 1.42em;
+  }
+
+  .live-setup h2 {
+    font-size: 28px;
+  }
+
+  .live-start-options {
+    margin-block: 14px 10px;
+  }
+}
+
+@media (max-height: 540px) {
+  .live-layout {
+    padding-block: max(4px, env(safe-area-inset-top))
+      max(6px, env(safe-area-inset-bottom));
+  }
+
+  .live-layout header {
+    padding-block: 0;
+  }
+
+  .live-layout[data-setup] .live-center {
+    padding-block: 6px;
+    gap: 14px;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(360px, 64%);
+    grid-template-rows: auto;
+  }
+
+  .live-layout[data-setup] .live-visual {
+    height: min(100%, 65dvh);
+    align-self: center;
+  }
+
+  @media (max-width: 500px) {
+    .live-layout[data-setup] .live-center {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .live-layout[data-setup] .live-visual {
+      display: none;
+    }
+  }
+
+  .live-setup h2 {
+    font-size: 24px;
+  }
+
+  .live-setup p,
+  .live-setup .live-intro {
+    font-size: 13px;
+    line-height: 1.35;
+    margin-top: 4px;
+  }
+
+  .live-start-options {
+    margin-block: 12px 8px;
+  }
+
+  .live-start-options .studio-tool-button {
+    min-height: 44px;
+    font-size: 14px;
+    padding-block: 4px;
+  }
+
+  .live-tasks {
+    margin-top: 10px;
+    padding-top: 0;
+  }
+
+  .live-tasks .talk-automatic {
+    font-size: 14px;
+  }
+
+  .live-tasks p {
+    margin-top: -4px;
+  }
+
+  .live-tasks p + p {
+    margin-top: 4px;
+  }
+
+  .live-center {
+    padding-block: 0;
+    gap: 4px;
+  }
+
+  .live-conversation,
+  .live-layout[data-sharing] .live-conversation {
+    min-height: 0;
+    max-height: 46dvh;
+    gap: 4px;
+  }
+
+  .live-call .talk-offer {
+    padding: 8px 8px 8px 16px;
+    gap: 6px;
+  }
+
+  .live-call .talk-caption {
+    max-height: 2.85em;
+  }
+
+  .live-layout[data-sharing] .live-center {
+    padding-block: 6px;
+  }
+
+  .live-hint,
+  .live-conversation:has(.talk-offer) .talk-caption {
+    display: none;
+  }
+}
+
+.live-layout[data-sharing] .live-conversation:has(.talk-offer) .talk-caption {
+  display: none;
+}

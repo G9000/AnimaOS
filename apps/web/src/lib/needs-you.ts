@@ -1,3 +1,4 @@
+import { executionTargetId } from '@animaos/sdk';
 import type {
   ActionReceipt,
   Approval,
@@ -97,6 +98,13 @@ export function needsYouItems({
   return items.sort((left, right) => right.atMs - left.atMs);
 }
 
+export function targetLabel(
+  approval: Parameters<typeof executionTargetId>[0],
+): string {
+  const id = executionTargetId(approval);
+  return id ? `Target “${id}”` : 'Target unavailable';
+}
+
 /** An approval in a few words: the plan's title, or what the call does and
  *  its main argument. */
 export function approvalHeadline(approval: Approval): {
@@ -114,6 +122,13 @@ export function approvalHeadline(approval: Approval): {
   }
   const args = parseArguments(approval.arguments);
   const main = mainArgument(args);
+  if (approval.tool === 'execution_run') {
+    const id = executionTargetId(approval);
+    return {
+      title: id ? `Run on target “${id}”` : 'Command target unavailable',
+      detail: main ? revealHiddenCharacters(main) : 'Open the chat to see it.',
+    };
+  }
   const coding = codingAgentRequest(approval.tool, args);
   if (coding)
     return {
@@ -226,6 +241,8 @@ const QUIET_TOOLS: ReadonlySet<string> = new Set([
   'list_helper_runs',
   'calendar_list_events',
   'mail_list_messages',
+  'discord_read',
+  'telegram_read',
   'search_conversations',
   'read_conversation_window',
   'load_skill',
@@ -271,6 +288,8 @@ const ACTION_LABELS: Record<string, string> = {
   calendar_create_event: 'Drafted a calendar event',
   calendar_update_event: 'Drafted a calendar change',
   calendar_delete_event: 'Drafted a calendar removal',
+  discord_change: 'Did something in Discord',
+  telegram_change: 'Did something in Telegram',
   send_message: 'Sent a message',
   broadcast_message: 'Sent a message to several agents',
   delegate_to_agent: 'Asked another agent',
@@ -308,13 +327,25 @@ export function doneActions(runs: readonly Run[]): DoneAction[] {
         sessionId: run.sessionId,
         atMs: receipt.finishedAtMs ?? receipt.startedAtMs,
         title:
-          ACTION_LABELS[receipt.name] ?? revealHiddenCharacters(receipt.name),
+          executionReceiptLabel(receipt) ??
+          ACTION_LABELS[receipt.name] ??
+          revealHiddenCharacters(receipt.name),
         detail: receiptDetail(receipt),
         failed: receipt.status === 'failed',
       });
     }
   }
   return actions.sort((left, right) => right.atMs - left.atMs);
+}
+
+export function executionReceiptLabel(receipt: ActionReceipt): string | null {
+  if (receipt.name !== 'execution_run') return null;
+  const destination = targetLabel({
+    tool: receipt.name,
+    arguments: receipt.argumentsPreview,
+    argumentsTruncated: receipt.argumentsTruncated,
+  });
+  return `Command · ${destination}`;
 }
 
 function receiptDetail(receipt: ActionReceipt): string | null {

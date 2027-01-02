@@ -100,10 +100,36 @@ export function supportsApprovalRules(tool: string): boolean {
   return tool !== 'desktop_observe' && tool !== 'desktop_act';
 }
 
+export function executionTargetId(
+  approval: Pick<Approval, 'tool' | 'arguments' | 'argumentsTruncated'>,
+): string | null {
+  if (approval.tool !== 'execution_run' || approval.argumentsTruncated)
+    return null;
+  try {
+    const args: unknown = JSON.parse(approval.arguments);
+    // Why: the daemon serializes compact JSON. A round trip rejects ambiguous, repeated target keys.
+    if (
+      !args ||
+      typeof args !== 'object' ||
+      !('targetId' in args) ||
+      JSON.stringify(args) !== approval.arguments
+    )
+      return null;
+    const id = args.targetId;
+    return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)
+      ? id
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Display choices only. The daemon checks the decision and every dispatch. */
 export function approvalDecisions(
   approval: Approval,
 ): readonly ApprovalDecision[] {
+  if (approval.tool === 'execution_run' && !executionTargetId(approval))
+    return ['deny'];
   if (!supportsApprovalRules(approval.tool) || !approval.matcherKinds.length)
     return ['allow_once', 'deny'];
   const exact =

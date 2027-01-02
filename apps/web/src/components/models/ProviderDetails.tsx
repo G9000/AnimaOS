@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import type { ProviderTestResult, UsageSummary } from '@animaos/sdk';
 import {
@@ -10,6 +10,7 @@ import { connectionLabel, providerName } from '../../lib/model-catalog';
 import { usageRange } from '../../lib/usage';
 import { ProviderLimits } from './ProviderLimits';
 import { useRenderScope } from '../../hooks/useRenderScope';
+import { useResource } from '../../hooks/useResource';
 
 function usageToday(summary: UsageSummary, id: string) {
   const groups = summary.groups.filter(({ key }) => key.startsWith(id + '/'));
@@ -32,38 +33,26 @@ function usageToday(summary: UsageSummary, id: string) {
   return counts.filter(Boolean).join(' · ');
 }
 
+async function loadToday() {
+  const range = usageRange(1, new Date());
+  const summary = await daemon
+    .usageSummary({ ...range, groupBy: 'model' })
+    .catch(() => null);
+  return {
+    until: range.to,
+    summary: Array.isArray(summary?.groups) ? summary : null,
+  };
+}
+
+const atMidnight = ({ data }: { data?: { until: number } }) =>
+  Math.max(1, (data?.until ?? 0) - Date.now());
+
 function useTodayUsage(provider: string, source: object, enabled: boolean) {
-  const [range, setRange] = useState(() => usageRange(1, new Date()));
-  const scope = useRenderScope(provider, source, range, enabled);
-  const [read, setRead] = useState<{
-    scope: object;
-    summary: UsageSummary | null;
-  }>();
-  useEffect(() => {
-    if (!enabled) return;
-    let live = true;
-    const midnight = window.setTimeout(
-      () => setRange(usageRange(1, new Date())),
-      Math.max(1, range.to - Date.now()),
-    );
-    void daemon
-      .usageSummary({ ...range, groupBy: 'model' })
-      .then((summary) => {
-        if (live)
-          setRead({
-            scope,
-            summary: Array.isArray(summary?.groups) ? summary : null,
-          });
-      })
-      .catch(() => {
-        if (live) setRead({ scope, summary: null });
-      });
-    return () => {
-      live = false;
-      window.clearTimeout(midnight);
-    };
-  }, [enabled, scope, range]);
-  return read?.scope === scope ? read.summary : undefined;
+  const { data, loading } = useResource(enabled ? loadToday : null, {
+    version: useRenderScope(provider, source),
+    nextRead: atMidnight,
+  });
+  return loading ? undefined : data?.summary;
 }
 
 export function ProviderDetails({

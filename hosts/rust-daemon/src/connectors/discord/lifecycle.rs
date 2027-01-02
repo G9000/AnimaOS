@@ -223,7 +223,12 @@ impl DiscordManager {
             return Err(DiscordManagerError::Credential);
         }
         self.finish_intent(&record, &intent, false).await?;
+        self.sync_agent_tools(&agent).await;
         Ok(record)
+    }
+    async fn sync_agent_tools(&self, agent: &str) {
+        use crate::connectors::account_tools::{sync_chat_app, DISCORD};
+        sync_chat_app(&self.state, &self.transaction, agent, DISCORD).await;
     }
     async fn finish_intent(
         &self,
@@ -691,6 +696,7 @@ impl DiscordManager {
             }
             detached.publish(&*manager.state.read().await);
             drop(_txn);
+            manager.sync_agent_tools(&agent).await;
             manager
                 .queue_cleanup(&id, previous.credential_generation)
                 .await?;

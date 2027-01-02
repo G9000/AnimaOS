@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import type {
   MemoryProviderBinding,
   SaveWorkspaceContext,
   WorkspaceContextView,
 } from '@animaos/sdk';
+import { useResource } from '../../hooks/useResource';
 import { daemon } from '../../lib/daemon-api';
 import { PhosphorIcon } from '../PhosphorIcon';
 import { GardenPublicationsPanel } from './GardenPublicationsPanel';
@@ -41,10 +42,24 @@ function WorkspaceContextSettings({
   onReload,
 }: Props & { onReload: () => void }) {
   const titleId = useId();
-  const activeRequest = useRef<AbortController | null>(null);
   const saving = useRef(false);
-  const [view, setView] = useState<WorkspaceContextView | null>(null);
-  const [error, setError] = useState('');
+  const read = useCallback(
+    (signal: AbortSignal) => load(agentId, { signal }),
+    [agentId, load],
+  );
+  const {
+    data: view = null,
+    error: failure,
+    isCurrent,
+    setData,
+    setError,
+  } = useResource<WorkspaceContextView>(read);
+  const error =
+    failure === undefined
+      ? ''
+      : failure instanceof Error
+        ? failure.message
+        : 'Could not load workspace connection.';
   const [busy, setBusy] = useState(false);
   const [needsReload, setNeedsReload] = useState(false);
   const [reviewConversion, setReviewConversion] = useState(false);
@@ -52,56 +67,33 @@ function WorkspaceContextSettings({
     MemoryProviderBinding['personaSource'] | null
   >(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    activeRequest.current = controller;
-    void load(agentId, { signal: controller.signal }).then(
-      (next) => {
-        if (!controller.signal.aborted) setView(next);
-      },
-      (caught: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            caught instanceof Error
-              ? caught.message
-              : 'Could not load workspace connection.',
-          );
-      },
-    );
-    return () => {
-      controller.abort();
-    };
-  }, [agentId, load]);
-
   async function update(input: Omit<SaveWorkspaceContext, 'expectedRevision'>) {
     if (!view || saving.current || needsReload || disabled) return;
-    const signal = activeRequest.current?.signal;
-    if (!signal || signal.aborted) return;
     saving.current = true;
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       const next = await save(agentId, {
         expectedRevision: view.revision,
         ...input,
       });
-      if (!signal.aborted) {
-        setView(next);
+      if (isCurrent()) {
+        setData(next);
         setReviewConversion(false);
         setPersonaDraft(null);
       }
     } catch (caught) {
-      if (!signal.aborted) {
+      if (isCurrent()) {
         setNeedsReload(true);
         setError(
-          `${caught instanceof Error ? caught.message : 'Save could not be confirmed.'} Reload to check the saved connection before trying again.`,
+          new Error(
+            `${caught instanceof Error ? caught.message : 'Save could not be confirmed.'} Reload to check the saved connection before trying again.`,
+          ),
         );
       }
     } finally {
-      if (!signal.aborted) {
-        setBusy(false);
-        saving.current = false;
-      }
+      setBusy(false);
+      saving.current = false;
     }
   }
 

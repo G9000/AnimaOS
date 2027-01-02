@@ -5,6 +5,7 @@ import {
   createDaemonClient,
   DaemonHttpError,
   DEFAULT_APPROVAL_POLICY,
+  executionTargetId,
   MAX_APPROVAL_NOTE_CHARS,
   POLICY_CLASSES,
   type Approval,
@@ -42,6 +43,27 @@ const approval: Approval = {
 };
 
 describe('approvals client', () => {
+  it('keeps named targets visible and limits incomplete requests to denial', () => {
+    const request = {
+      ...approval,
+      tool: 'execution_run',
+      arguments: '{"targetId":"build-1","command":"pwd"}',
+    };
+    expect(executionTargetId(request)).toBe('build-1');
+    expect(approvalDecisions(request)).toContain('allow_once');
+    for (const change of [
+      { argumentsTruncated: true },
+      { arguments: '{"targetId":' },
+      { arguments: '{"targetId":"a","targetId":"b"}' },
+      { arguments: '{"targetId":"bad\\nname"}' },
+      { arguments: '{"targetId":1}' },
+      { arguments: JSON.stringify({ targetId: 'a'.repeat(65) }) },
+    ]) {
+      expect(executionTargetId({ ...request, ...change })).toBeNull();
+      expect(approvalDecisions({ ...request, ...change })).toEqual(['deny']);
+    }
+  });
+
   it('offers exact repeats only when the daemon can bind the whole check', () => {
     const check = {
       ...approval,

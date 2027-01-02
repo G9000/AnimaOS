@@ -41,7 +41,7 @@ toml = "1.1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
-tao = { version = "0.37.1", default-features = false }
+tao = { version = "0.38.1", default-features = false }
 tray-icon = { version = "0.26.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]

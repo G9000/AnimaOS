@@ -20,24 +20,67 @@ env:
   CARGO_TARGET_DIR: target/cargo
 
 jobs:
+  advisories:
+    name: Dependency advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        id: source
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        id: bun
+        with:
+          bun-version: 1.4.3
+      - name: Record locked inputs before checking advisories
+        run: bun tools/release/locked-components.mjs > "$RUNNER_TEMP/locked-components.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: locked-components-${{ github.sha }}
+          path: ${{ runner.temp }}/locked-components.cdx.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check bun.lock against the npm advisory service
+        if: ${{ !cancelled() && steps.bun.outcome == 'success' }}
+        run: bun audit --audit-level=low
+      - name: Check Cargo.lock against RustSec and the crates.io index
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz \
+            --output cargo-audit.tgz
+          echo 'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  cargo-audit.tgz' | sha256sum --check
+          tar -xzf cargo-audit.tgz --strip-components=1 cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/cargo-audit" audit --deny unsound --deny yanked
+      - name: Check action pins, checkout credentials and deployment contracts
+        if: ${{ !cancelled() && steps.bun.outcome == 'success' }}
+        run: bun test tools/release/workflows.test.mjs deploy/vps/contracts.test.ts
+
   checks:
     name: Format and lint
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           filter: tree:0
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
-          components: rustfmt
+      # Lint runs three Rust tasks at once. Without this, each one downloads the
+      # version in rust-toolchain.toml and they break each other's download.
+      - name: Install the pinned Rust version
+        run: rustup toolchain install --no-self-update
       - name: Check formatting of changed files
         shell: bash
         run: git diff --name-only --diff-filter=ACMR -z remotes/origin/main...HEAD | xargs -0 -r bun x prettier --check --ignore-unknown
+      - name: Check code standards
+        run: bun run standards:check
       - run: bun run lint
 
   rust:
@@ -45,7 +88,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -65,7 +108,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -83,7 +126,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -112,7 +155,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -120,7 +163,7 @@ jobs:
       - run: bun run --filter @animaos/web-e2e ${{ matrix.script }}
       - name: Keep failure screenshots and traces
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-tests-${{ matrix.script }}
           path: apps/web-e2e/test-output

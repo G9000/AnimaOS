@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { lockedComponents } from './locked-components.mjs';
 
 const read = (path) =>
   readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
@@ -11,6 +12,132 @@ const { build } = workflow('build-portable');
 const release = workflow('release');
 const { sign } = workflow('sign-release');
 const native = workflow('native-installers');
+
+test('external actions use full commit hashes in workflows and setup steps', () => {
+  const steps = [
+    ...Bun.YAML.parse(read('.github/actions/setup/action.yml')).runs.steps,
+    ...Bun.YAML.parse(read('.github/build-setup.yml')),
+  ];
+  const directory = new URL('../../.github/workflows/', import.meta.url);
+  for (const file of readdirSync(directory)) {
+    if (!/\.ya?ml$/.test(file)) continue;
+    const { jobs } = Bun.YAML.parse(read('.github/workflows/' + file));
+    for (const job of Object.values(jobs))
+      steps.push(job, ...(job.steps ?? []));
+  }
+  const external = steps
+    .map((step) => step.uses)
+    .filter((uses) => uses && !uses.startsWith('./'));
+  expect(external.filter((uses) => !/@[a-f0-9]{40}$/.test(uses))).toEqual([]);
+  for (const step of steps.filter((step) =>
+    step.uses?.startsWith('actions/checkout@'),
+  ))
+    expect(step.with?.['persist-credentials']).toBe(false);
+});
+
+test('CI checks both lockfiles without installing repository dependencies', () => {
+  const ci = loadWorkflow('ci');
+  expect(ci.on).toHaveProperty('pull_request');
+  expect(ci.on.push.branches).toContain('main');
+  const job = ci.jobs.advisories;
+  expect(job.permissions ?? ci.permissions).toEqual({ contents: 'read' });
+  expect(job['continue-on-error']).toBeFalsy();
+  const commands = job.steps.map((step) => step.run ?? '').join('\n');
+  expect(commands).toContain('bun audit --audit-level=low');
+  expect(commands).toContain('audit --deny unsound --deny yanked');
+  expect(commands).toMatch(/[0-9a-f]{64}  cargo-audit\.tgz/);
+  expect(commands.indexOf('sha256sum --check')).toBeGreaterThan(-1);
+  expect(commands.indexOf('sha256sum --check')).toBeLessThan(
+    commands.indexOf('tar -xzf'),
+  );
+  expect(commands).not.toMatch(/--ignore|\|\| true|bun install/);
+});
+
+test('CI runs independent checks after a failure and preserves errors', () => {
+  const { steps } = workflow('ci').advisories;
+  expect(steps.find((step) => step.id === 'source')?.uses).toMatch(
+    /^actions\/checkout@/,
+  );
+  expect(steps.find((step) => step.id === 'bun')?.uses).toMatch(
+    /^oven-sh\/setup-bun@/,
+  );
+  for (const [command, requirement] of [
+    ['bun audit', 'bun'],
+    ['cargo-audit" audit', 'source'],
+    ['bun test tools/release', 'bun'],
+  ]) {
+    const step = steps.find((entry) => entry.run?.includes(command));
+    expect(step?.if).toBe(
+      `\${{ !cancelled() && steps.${requirement}.outcome == 'success' }}`,
+    );
+    expect(step['continue-on-error']).toBeFalsy();
+  }
+});
+
+test('the locked inventory covers each registry version and distinguishes local changes', () => {
+  const { components } = lockedComponents();
+  const cargo = Bun.TOML.parse(read('Cargo.lock')).package;
+  const lock = Bun.JSONC.parse(read('bun.lock'));
+  const npm = new Set(
+    Object.values(lock.packages)
+      .map(([name]) => name)
+      .filter((name) => !name.includes('@workspace:')),
+  );
+  const archives = components.filter((item) => item.purl);
+  const ids = new Set(components.map((item) => item['bom-ref']));
+  expect(ids.size).toBe(components.length);
+  expect(
+    archives.filter((item) => item.purl.startsWith('pkg:cargo/')),
+  ).toHaveLength(cargo.filter((item) => item.source).length);
+  expect(
+    archives.filter((item) => item.purl.startsWith('pkg:npm/')),
+  ).toHaveLength(npm.size);
+  expect(
+    archives.every(
+      (item) =>
+        item.hashes[0].content.length ===
+        (item.hashes[0].alg === 'SHA-512' ? 128 : 64),
+    ),
+  ).toBe(true);
+  expect(ids.has('local:win-custody')).toBe(true);
+  expect(
+    archives.filter((item) =>
+      item.properties?.some(
+        (prop) =>
+          prop.name === 'animaos:patch-sha256' &&
+          /^[a-f0-9]{64}$/.test(prop.value),
+      ),
+    ),
+  ).toHaveLength(Object.keys(lock.patchedDependencies ?? {}).length);
+  const { steps } = workflow('ci').advisories;
+  const generation = steps.findIndex((step) =>
+    step.run?.includes('locked-components.mjs'),
+  );
+  const upload = steps.findIndex((step) =>
+    step.with?.path?.endsWith('/locked-components.cdx.json'),
+  );
+  expect(generation).toBeGreaterThan(-1);
+  expect(upload).toBeGreaterThan(generation);
+  expect(upload).toBeLessThan(
+    steps.findIndex((step) => step.run?.includes('bun audit')),
+  );
+});
+
+test('the opt-in database job keeps disposable migration tests scoped to PostgreSQL', () => {
+  const job = workflow('harness-reliability')['isolated-postgres'];
+  expect(job.if).toContain('inputs.postgres');
+  expect(job.services.postgres.image).toMatch(
+    /^postgres:16@sha256:[0-9a-f]{64}$/,
+  );
+  const testStep = job.steps.find((step) =>
+    step.run?.includes('step_log_integration'),
+  );
+  expect(testStep.env.DATABASE_URL).toBe(
+    '${{ env.ANIMA_TEST_PROFILE_OWNER_POSTGRES_URL }}',
+  );
+  expect(testStep.run).toContain('postgres_store_meets_the_conformance_suite');
+  expect(testStep.run).toContain('--ignored --test-threads=1');
+});
 
 test('release jobs build only after the source preflight and keep credentials out of setup', () => {
   const setup = Bun.YAML.parse(read('.github/build-setup.yml'));

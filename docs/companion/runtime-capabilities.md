@@ -48,7 +48,7 @@ On a normal local installation, Operate, Full access and Unrestricted can run su
 
 All three presets include `search_tools` and `describe_tool`. The model can discover additional permitted tools during a turn.
 
-Other profiles can enable discovery with `settings.toolDiscovery` or by granting both discovery tools. The first request includes permitted essentials, discovery and required host controls. Owner chats can preload explicitly named native tools when available.
+Other profiles can enable discovery with `settings.toolDiscovery` or by granting both discovery tools. The first request includes permitted essentials, such as the clock, memory search and web search, along with discovery and required host controls. Owner chats can preload explicitly named native tools when available.
 
 Searching for an exact advertised name loads that tool alone. Broader requests can match tool names, capabilities, descriptions and connection labels. Search and describe make the selected schemas available on the next model call in the same run. Later messages in the same chat start with the tools that chat already found or used, as long as those messages are still in the chat. Clearing or compacting the chat forgets them, and permission is checked again on every request and call. The run keeps at most eight loaded names and 64 KiB of loaded schemas. Discovery replies are limited to 4 KiB.
 

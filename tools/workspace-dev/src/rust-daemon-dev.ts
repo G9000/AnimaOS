@@ -92,10 +92,6 @@ function buildDaemon(): string {
       DAEMON_PACKAGE,
       '--bin',
       DAEMON_PACKAGE,
-      // Reuse work after edits to the large daemon crate without enabling
-      // incremental output for every dependency, validation or release build.
-      '--config',
-      `profile.dev.package.${DAEMON_PACKAGE}.incremental=true`,
       '--message-format=json-render-diagnostics',
     ],
     {

@@ -20,14 +20,14 @@ Work is done when the checks for the changed area pass in the current tree and t
 
 New `useEffect`, `useLayoutEffect` and `useInsertionEffect` calls fail lint.
 
-| Need                                   | Use                                                                |
-| -------------------------------------- | ------------------------------------------------------------------ |
-| A value from props or state            | Compute it during render                                           |
-| Respond to a click, key or submit      | Do it in the event handler                                         |
-| Reset state when an item changes       | Give the component a `key`                                         |
-| Follow a browser API, store or stream  | `useSyncExternalStore`                                             |
-| Measure, focus or attach to an element | A ref callback that returns its cleanup                            |
-| Load data                              | An existing data hook, or a store read with `useSyncExternalStore` |
+| Need                                   | Use                                                        |
+| -------------------------------------- | ---------------------------------------------------------- |
+| A value from props or state            | Compute it during render                                   |
+| Respond to a click, key or submit      | Do it in the event handler                                 |
+| Reset state when an item changes       | Give the component a `key`                                 |
+| Follow a browser API, store or stream  | `useSyncExternalStore`                                     |
+| Measure, focus or attach to an element | A ref callback that returns its cleanup                    |
+| Load data                              | An existing data hook, or `useResource` in the web console |
 
 Do not hide an effect inside a new wrapper hook. When you change a file that still has effects, remove the ones your change touches.
 

@@ -160,6 +160,51 @@ fn the_tool_free_final_reply_keeps_its_context_but_expects_no_reuse() {
 }
 
 #[test]
+fn instructions_for_one_message_change_without_touching_the_beginning() {
+    let (mut runtime, model) = runtime(Some(1));
+    send(&mut runtime, "Typed", "seen");
+    runtime.add_message_guidance(&[], "Answer aloud.".into());
+    runtime.add_message_guidance(&["look"], "Who is around.".into());
+    runtime.add_message_guidance(&["hidden"], "Never shown.".into());
+    send(&mut runtime, "Spoken", "again");
+    let requests = model.0.lock().unwrap();
+    let (typed, spoken, last) = (&requests[0], &requests[2], requests.last().unwrap());
+    let (fixed, changing) = spoken.cacheable_system().unwrap();
+    assert_eq!(fixed, typed.cacheable_system().unwrap().0);
+    let (background, instructions) = changing.split_once(REQUEST_INSTRUCTIONS_HEADING).unwrap();
+    assert!(background.contains("[clock]: tick"));
+    assert_eq!(instructions, "\n\nAnswer aloud.\n\nWho is around.");
+    assert!(!typed.system.contains(REQUEST_INSTRUCTIONS_HEADING));
+    assert!(last.cacheable_system().is_none());
+    assert!(last.system.contains("Answer aloud.") && !last.system.contains("Who is around."));
+    assert!(!spoken.system.contains("Never shown."));
+}
+
+#[test]
+fn a_shortened_history_is_reported_after_the_fixed_part() {
+    struct Letters;
+    impl crate::ContextTokenEstimator for Letters {
+        fn message_tokens(&self, message: &Message) -> u64 {
+            message.content.text.len() as u64
+        }
+        fn text_tokens(&self, _: &str) -> u64 {
+            0
+        }
+    }
+    let (mut runtime, model) = runtime(None);
+    runtime.set_request_budget(crate::request_budget::RequestBudget::new(200, Letters));
+    let long: &'static str = Box::leak("x".repeat(150).into_boxed_str());
+    send(&mut runtime, "First", long);
+    send(&mut runtime, "Second", long);
+    let requests = model.0.lock().unwrap();
+    let (first, last) = (&requests[0], requests.last().unwrap());
+    assert!(last.messages.len() < 6, "the first turn was left out");
+    let (fixed, changing) = last.cacheable_system().unwrap();
+    assert_eq!(fixed, first.cacheable_system().unwrap().0);
+    assert!(changing.contains("Earlier turns were omitted"));
+}
+
+#[test]
 fn a_split_outside_the_text_is_ignored() {
     let request = |system: &str, stable_system_len| ModelGenerateRequest {
         system: system.into(),

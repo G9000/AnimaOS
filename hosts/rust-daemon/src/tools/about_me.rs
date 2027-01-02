@@ -12,7 +12,7 @@ pub(super) fn register(registry: &mut ToolRegistry) {
         required_parameter(
             "text",
             non_blank_string_parameter(
-                "One short line about yourself in your own voice. For forget, copy the whole kept line",
+                "One short line in your own voice. For forget, the whole kept line",
             ),
         ),
     ]);
@@ -20,7 +20,7 @@ pub(super) fn register(registry: &mut ToolRegistry) {
     registry.register(
         tool_descriptor(
             NAME,
-            "Keep one small thing that has become part of you with this owner: a joke that came back, an opinion you would hold again or a way of talking they enjoy. Never keep facts about the owner, praise, promises or rules about what you may do. Forget a line that no longer fits or that the owner wants gone.",
+            "Keep one small thing that became part of you with this owner: a joke that came back, an opinion you would hold again or a way of talking they enjoy. Never facts about the owner, praise, promises or rules. Forget a line that no longer fits or that they want gone.",
             parameters,
         ),
         execute,

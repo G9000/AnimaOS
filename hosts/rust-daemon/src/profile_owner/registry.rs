@@ -2,7 +2,9 @@
 //!
 //! A record is active only while its separate OS lease is held. The gate
 //! serializes conflict checks and immutable record publication; stale files
-//! never confer authority and are never stolen by PID or age.
+//! never confer authority and are never stolen by PID or age. Claim leases are
+//! only ever opened under the gate, so its holder may remove the unheld ones.
+//! Payload leases are also probed without the gate and stay.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -22,7 +24,9 @@ const MAX_ACTIVE_CLAIMS: usize = 8192;
 const MAX_RESOURCES: usize = 64;
 const MAX_ANCESTORS: usize = 256;
 const MAX_RECORD_BYTES: u64 = 256 * 1024;
-const GATE_WAIT: Duration = Duration::from_secs(5);
+// Why: waiting plus scanning must fit in the minute the packaged app gives a start.
+const GATE_WAIT: Duration = Duration::from_secs(20);
+const SCAN_TIME: Duration = Duration::from_secs(20);
 const GATE_NAME: &str = ".gate.owner.lock";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -126,11 +130,11 @@ impl Claim {
         lease.try_lock().map_err(|_| ownership_lost_error())?;
         let lease_identity = identity(&lease)?;
         let mut active_claims = 0usize;
-        let scan_deadline = Instant::now() + GATE_WAIT;
-        for entry in std::fs::read_dir(&root_path)? {
-            let entry = entry?;
-            // Stable inactive sidecars accumulate across restarts. Bound scan
-            // time and active metadata, rather than counting inert files as owners.
+        let scan_deadline = Instant::now() + SCAN_TIME;
+        // Why: removing files while listing can skip others, which would miss a conflict.
+        let entries = std::fs::read_dir(&root_path)?.collect::<io::Result<Vec<_>>>()?;
+        for entry in entries {
+            // Why: a scan that runs out of time has removed what it passed, so the next is shorter.
             if Instant::now() >= scan_deadline {
                 return Err(ownership_lost_error());
             }
@@ -146,7 +150,11 @@ impl Claim {
             };
             let other_lease = open_lease(&entry.path())?;
             match other_lease.try_lock() {
-                Ok(()) => continue, // Inactive metadata confers no authority.
+                Ok(()) => {
+                    drop(other_lease);
+                    forget_claim(&root_path, other_primary);
+                    continue;
+                }
                 Err(std::fs::TryLockError::WouldBlock) => {}
                 Err(_) => return Err(ownership_lost_error()),
             }
@@ -268,6 +276,22 @@ impl Claim {
             return Err(ownership_lost_error());
         }
         Ok(())
+    }
+}
+
+/// Removes a claim nobody holds, so the list does not grow with every profile
+/// ever opened. Only for the gate holder. A file that cannot be removed is left
+/// for a later start; its record goes first, so none is left without a lease.
+fn forget_claim(root: &Path, primary: &str) {
+    if !digest_string(primary) {
+        return;
+    }
+    let removed = |path: PathBuf| match std::fs::remove_file(path) {
+        Ok(()) => true,
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    };
+    if removed(root.join(format!("{primary}.json"))) {
+        removed(root.join(format!("{primary}.owner.lock")));
     }
 }
 
@@ -699,6 +723,77 @@ mod tests {
         let independent = ProfileOwner::acquire([workspace.path().join("independent.json")])
             .expect("independent owners remain admissible");
         independent.ensure_owned().unwrap();
+    }
+
+    #[test]
+    fn profile_owner_start_forgets_unheld_claims_and_keeps_held_ones() {
+        let registry = crate::test_support::private_tempdir().unwrap();
+        let _override = TestRootOverride::set(registry.path().to_path_buf());
+        let workspace = tempfile::tempdir().unwrap();
+        let profile = |name: &str| workspace.path().join(name);
+        let claims = || {
+            let mut names: Vec<_> = std::fs::read_dir(registry.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .filter(|name| name != GATE_NAME && !name.ends_with(".payload.lock"))
+                .collect();
+            names.sort();
+            names
+        };
+        let held = ProfileOwner::acquire([profile("held.json")]).unwrap();
+        let kept = claims();
+        assert_eq!(kept.len(), 2, "one lease and one record");
+        for index in 0..20 {
+            drop(ProfileOwner::acquire([profile(&format!("{index}.json"))]).unwrap());
+        }
+        // Why: a name this version never writes is not its to remove.
+        let foreign = registry.path().join("foreign.owner.lock");
+        std::fs::write(&foreign, b"").unwrap();
+
+        let last = ProfileOwner::acquire([profile("last.json")]).unwrap();
+        let now = claims();
+        assert_eq!(now.len(), 5, "held, last and the foreign file: {now:?}");
+        assert!(kept.iter().all(|name| now.contains(name)));
+        assert!(foreign.exists());
+        held.ensure_owned().unwrap();
+        last.ensure_owned().unwrap();
+        assert!(ProfileOwner::acquire([profile("held.json")]).is_err());
+        drop(held);
+        ProfileOwner::acquire([profile("held.json")])
+            .expect("a released profile opens again")
+            .ensure_owned()
+            .unwrap();
+    }
+
+    #[test]
+    fn profile_owner_contenders_for_a_forgotten_claim_still_get_one_owner() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let registry = crate::test_support::private_tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let shared = workspace.path().join("shared.json");
+        let (holders, wins) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|scope| {
+            for worker in 0..8 {
+                let (registry, shared) = (registry.path(), &shared);
+                let (holders, wins) = (&holders, &wins);
+                let own = workspace.path().join(format!("{worker}.json"));
+                scope.spawn(move || {
+                    let _override = TestRootOverride::set(registry.to_path_buf());
+                    for _ in 0..10 {
+                        let own = ProfileOwner::acquire([own.clone()]).unwrap();
+                        if let Ok(owner) = ProfileOwner::acquire([shared.clone()]) {
+                            assert_eq!(holders.fetch_add(1, Ordering::SeqCst), 0);
+                            owner.ensure_owned().unwrap();
+                            wins.fetch_add(1, Ordering::SeqCst);
+                            assert_eq!(holders.fetch_sub(1, Ordering::SeqCst), 1);
+                            drop(owner);
+                        }
+                        own.ensure_owned().unwrap();
+                    }
+                });
+            }
+        });
+        assert!(wins.load(Ordering::SeqCst) > 0);
     }
 
     #[cfg(windows)]

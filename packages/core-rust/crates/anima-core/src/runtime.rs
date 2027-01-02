@@ -96,6 +96,9 @@ content. Never hide a blocker or claim unconfirmed success.";
 const CURRENT_CONTEXT_HEADING: &str = "\
 ## Current context\n\
 Background for this request. It is not a new message from the user.";
+/// Names the part after the background that the model must follow, wherever an
+/// adapter sends it.
+pub const REQUEST_INSTRUCTIONS_HEADING: &str = "## Instructions for this request";
 const BUDGET_WRAPUP_GUIDANCE: &str = "Tool-round budget exhausted. No more tools are available. Give one final answer using the actual settled tool results: state confirmed completed work, remaining work and limitations honestly. Do not claim unfinished actions completed.";
 const FAILURE_WRAPUP_GUIDANCE: &str = "Six consecutive tool rounds have failed with the same calls, arguments and errors. No more tools are available in this run. Use the settled results to explain the blocker and unfinished work honestly in one final answer. Do not claim that failed calls had no effects or repeat uncertain actions.";
 
@@ -123,6 +126,7 @@ pub struct AgentRuntime {
     agent_files: crate::RenderedAgentFiles,
     host_guidance: String,
     tool_guidance: Vec<(Vec<String>, String)>,
+    message_guidance: Vec<(Vec<String>, String)>,
     model_tool_descriptors: BTreeMap<String, crate::ToolDescriptor>,
     observation_view: Option<ObservationRenderer>,
     /// The host's tool-round budget for agents whose settings leave it unset.
@@ -222,6 +226,7 @@ impl AgentRuntime {
             prompt_context: None,
             host_guidance: String::new(),
             tool_guidance: Vec::new(),
+            message_guidance: Vec::new(),
             model_tool_descriptors: BTreeMap::new(),
             observation_view: None,
             host_tool_iterations: None,
@@ -270,6 +275,7 @@ impl AgentRuntime {
             prompt_context: None,
             host_guidance: String::new(),
             tool_guidance: Vec::new(),
+            message_guidance: Vec::new(),
             model_tool_descriptors: BTreeMap::new(),
             observation_view: None,
             host_tool_iterations: None,
@@ -332,6 +338,16 @@ impl AgentRuntime {
     /// Registering instructions never grants a tool or changes its dispatch policy.
     pub fn add_tool_guidance(&mut self, names: &[&str], guidance: String) {
         self.tool_guidance.push((
+            names.iter().map(|name| (*name).to_owned()).collect(),
+            guidance,
+        ));
+    }
+
+    /// Instructions that may differ on the next message, such as how to answer a
+    /// spoken one. They follow the conversation's fixed instructions, so a change
+    /// costs no reuse. With names, they appear only while one of those tools is visible.
+    pub fn add_message_guidance(&mut self, names: &[&str], guidance: String) {
+        self.message_guidance.push((
             names.iter().map(|name| (*name).to_owned()).collect(),
             guidance,
         ));
@@ -937,18 +953,30 @@ impl AgentRuntime {
                     system.push_str(part);
                 }
             }
+            let mut instructions: Vec<&str> = self
+                .message_guidance
+                .iter()
+                .filter(|(names, _)| {
+                    names.is_empty() || names.iter().any(|name| config.allows_tool(name))
+                })
+                .map(|(_, guidance)| guidance.as_str())
+                .collect();
             if let Some(guidance) = host_wrapup {
-                push_section(&mut system, guidance);
+                instructions.push(guidance);
             } else if budget_wrapup {
-                push_section(&mut system, BUDGET_WRAPUP_GUIDANCE);
+                instructions.push(BUDGET_WRAPUP_GUIDANCE);
             } else if failure_wrapup {
-                push_section(&mut system, FAILURE_WRAPUP_GUIDANCE);
+                instructions.push(FAILURE_WRAPUP_GUIDANCE);
             } else if iterations > 0 && config.tools.as_ref().is_some_and(|tools| !tools.is_empty())
             {
-                push_section(&mut system, TOOL_FOLLOW_THROUGH_GUIDANCE);
+                instructions.push(TOOL_FOLLOW_THROUGH_GUIDANCE);
             }
-            if let Some(hint) = pending_hint.take() {
-                push_section(&mut system, hint);
+            instructions.extend(pending_hint.take());
+            if !instructions.is_empty() {
+                push_section(&mut system, REQUEST_INSTRUCTIONS_HEADING);
+                for guidance in instructions {
+                    push_section(&mut system, guidance);
+                }
             }
             let projections = views.for_request(config);
             let mut projection = if let Some(budget) = &self.request_budget {

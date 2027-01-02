@@ -97,6 +97,10 @@ pub(crate) struct ScheduledPromptRecord {
     pub(crate) pending_reports: Vec<deferred::Report>,
     #[serde(default)]
     pub(crate) created_by: AutomationCreator,
+    /// Written for someone the owner did not name: a role or group member, or
+    /// a mail sender. Its runs may not act elsewhere in connected chat apps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) asked_by_guest: bool,
     #[serde(default)]
     pub(crate) preset: Option<AutomationPreset>,
     #[serde(default)]

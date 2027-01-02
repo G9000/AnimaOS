@@ -1,5 +1,6 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useResource } from '../../hooks/useResource';
+import { useCallback, useId, useState } from 'react';
 
 import {
   daemon,
@@ -46,45 +47,39 @@ export interface AutonomyView {
 }
 
 export function useAutonomy(agentId: string, revision = 0): AutonomyView {
-  const [autonomy, setAutonomy] = useState<AgentAutonomy | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => daemon.autonomy(agentId), [agentId]);
+  const {
+    data: autonomy = null,
+    error,
+    loading,
+    isCurrent,
+    setData,
+    setError,
+  } = useResource(load, { version: revision });
   const [saving, setSaving] = useState(false);
-  const generation = useRef(0);
-
-  useResetOnChange([agentId, revision], () => setError(null));
-  useEffect(() => {
-    const current = ++generation.current;
-    daemon.autonomy(agentId).then(
-      (result) => {
-        if (generation.current === current) setAutonomy(result);
-      },
-      (caught: unknown) => {
-        if (generation.current === current) setError(errorText(caught));
-      },
-    );
-  }, [agentId, revision]);
-
-  useResetOnChange([agentId], () => setAutonomy(null));
 
   const save = async (patch: AutonomyPatch): Promise<boolean> => {
     if (!autonomy || saving) return false;
-    const current = generation.current;
     setSaving(true);
-    setError(null);
+    setError(undefined);
     try {
       const result = await daemon.setAutonomy(agentId, patch);
-      if (generation.current !== current) return false;
-      setAutonomy(result);
-      return true;
+      setData(result);
+      return isCurrent();
     } catch (caught) {
-      if (generation.current === current) setError(errorText(caught));
+      setError(caught);
       return false;
     } finally {
-      if (generation.current === current) setSaving(false);
+      setSaving(false);
     }
   };
 
-  return { autonomy, error, saving, save };
+  return {
+    autonomy,
+    error: loading || error === undefined ? null : errorText(error),
+    saving,
+    save,
+  };
 }
 
 export function SmartCheck({ autonomy, saving, save }: AutonomyView) {

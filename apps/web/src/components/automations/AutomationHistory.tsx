@@ -1,13 +1,10 @@
-import { useEffect, useState } from 'react';
-import {
-  DaemonHttpError,
-  type Automation,
-  type AutomationRun,
-} from '@animaos/sdk';
+import { useCallback } from 'react';
+import { DaemonHttpError, type Automation } from '@animaos/sdk';
 
 import { COMPANION_UNREACHABLE, formatWhen } from '../../lib/approvals';
 import { RUN_OUTCOME_LABELS } from '../../lib/automations';
 import type { AutomationCardActions } from '../../lib/automation-cards';
+import { useResource } from '../../hooks/useResource';
 import { DeliveryReceipt } from './DeliveryReceipt';
 import { daemon } from '../../lib/daemon-api';
 import { revealInvisible } from '../../lib/skills';
@@ -72,29 +69,18 @@ function AutomationHistoryContent({
   onResend?: AutomationCardActions['onResend'];
   onShowInChat: ShowInChat;
 }) {
-  const [runs, setRuns] = useState<AutomationRun[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!online) return;
-    const controller = new AbortController();
-    daemon
-      .automationHistory(agentId, automation.id, { signal: controller.signal })
-      .then((next) => {
-        if (controller.signal.aborted) return;
-        setRuns(next);
-        setError(null);
-      })
-      .catch((caught: unknown) => {
-        if (controller.signal.aborted) return;
-        setError(
-          caught instanceof DaemonHttpError
-            ? caught.message
-            : COMPANION_UNREACHABLE,
-        );
-      });
-    return () => controller.abort();
-  }, [agentId, automation.id, online]);
+  const load = useCallback(
+    (signal: AbortSignal) =>
+      daemon.automationHistory(agentId, automation.id, { signal }),
+    [agentId, automation.id],
+  );
+  const { data: runs, error: failure } = useResource(online ? load : null);
+  const error =
+    failure === undefined
+      ? null
+      : failure instanceof DaemonHttpError
+        ? failure.message
+        : COMPANION_UNREACHABLE;
 
   if (!online)
     return <p className="automations-empty">History is unavailable offline.</p>;
@@ -106,11 +92,11 @@ function AutomationHistoryContent({
           {error}
         </p>
       )}
-      {runs === null && !error && <p className="automations-empty">Loading…</p>}
-      {runs !== null && runs.length === 0 && (
+      {!runs && !error && <p className="automations-empty">Loading…</p>}
+      {runs?.length === 0 && (
         <p className="automations-empty">It has not run yet.</p>
       )}
-      {runs !== null && runs.length > 0 && (
+      {runs && runs.length > 0 && (
         <ul className="automation-history-list">
           {runs.map((run) => (
             <li key={run.id} className="automation-history-run">

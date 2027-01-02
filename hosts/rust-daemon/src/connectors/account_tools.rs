@@ -2,7 +2,11 @@
 //! grants them, disconnecting removes them, and a permission preset keeps them.
 use anima_core::AgentConfigUpdate;
 
+use tokio::sync::Mutex;
+
+use super::chat_apps;
 use crate::{
+    app::SharedDaemonState,
     permissions::PermissionMode,
     state::{DaemonState, UpdateAgentError},
 };
@@ -14,6 +18,23 @@ pub(crate) const CALENDAR: &[&str] = &[
     "calendar_update_event",
     "calendar_delete_event",
 ];
+
+pub(crate) const DISCORD: &[&str] = &[chat_apps::DISCORD_READ, chat_apps::DISCORD_CHANGE];
+pub(crate) const TELEGRAM: &[&str] = &[chat_apps::TELEGRAM_READ, chat_apps::TELEGRAM_CHANGE];
+
+pub(crate) fn has_discord(state: &DaemonState, agent: &str) -> bool {
+    state
+        .discord_connectors
+        .values()
+        .any(|record| record.agent_id == agent && record.deleted_at_ms.is_none())
+}
+
+pub(crate) fn has_telegram(state: &DaemonState, agent: &str) -> bool {
+    state
+        .connectors
+        .values()
+        .any(|record| record.agent_id == agent && record.deleted_at_ms.is_none())
+}
 
 pub(crate) fn has_mail(state: &DaemonState, agent: &str) -> bool {
     state.mail_records.values().any(|record| {
@@ -40,7 +61,9 @@ pub(crate) fn for_mode(
 ) -> Vec<&'static str> {
     let mail = has_mail(state, agent).then_some(MAIL);
     let calendar = has_calendar(state, agent).then_some(CALENDAR);
-    [mail, calendar]
+    let discord = has_discord(state, agent).then_some(DISCORD);
+    let telegram = has_telegram(state, agent).then_some(TELEGRAM);
+    [mail, calendar, discord, telegram]
         .into_iter()
         .flatten()
         .flatten()
@@ -84,6 +107,97 @@ pub(super) fn update(
         },
     )?;
     Ok(())
+}
+
+/// Matches one agent's chat-app tools to what it is connected to. The
+/// connection itself is already saved, so a failure here is only logged; the
+/// next start repairs it.
+pub(super) async fn sync_chat_app(
+    state: &SharedDaemonState,
+    transaction: &Mutex<()>,
+    agent: &str,
+    names: &[&str],
+) {
+    let connected = {
+        let state = state.read().await;
+        if names == DISCORD {
+            has_discord(&state, agent)
+        } else {
+            has_telegram(&state, agent)
+        }
+    };
+    grant(state, transaction, vec![(agent, names, connected)]).await;
+}
+
+/// Agents connected before these tools existed get them once their owner has
+/// chosen a preset. A Custom list is the owner's own and stays as it is.
+pub(crate) async fn restore_chat_apps(state: &SharedDaemonState, transaction: &Mutex<()>) {
+    let missing: Vec<(String, &[&str])> = {
+        let state = state.read().await;
+        let mut agents: Vec<_> = state.agents.keys().cloned().collect();
+        agents.sort();
+        agents
+            .into_iter()
+            .flat_map(|agent| [(agent.clone(), DISCORD), (agent, TELEGRAM)])
+            .filter(|(agent, names)| {
+                let config = state.agents[agent].config();
+                let Some(mode) = PermissionMode::of(config) else {
+                    return false;
+                };
+                mode != PermissionMode::Custom
+                    && for_mode(&state, agent, mode)
+                        .iter()
+                        .any(|name| names.contains(name) && !config.allows_tool(name))
+            })
+            .collect()
+    };
+    let changes = missing
+        .iter()
+        .map(|(agent, names)| (agent.as_str(), *names, true))
+        .collect();
+    grant(state, transaction, changes).await;
+}
+
+async fn grant(
+    state: &SharedDaemonState,
+    transaction: &Mutex<()>,
+    changes: Vec<(&str, &[&str], bool)>,
+) {
+    if changes.is_empty() {
+        return;
+    }
+    let _transaction = transaction.lock().await;
+    let (previous, persist) = {
+        let mut state = state.write().await;
+        let mut previous = Vec::new();
+        for (agent, names, connected) in changes {
+            let before = state
+                .agents
+                .get(agent)
+                .and_then(|runtime| runtime.config().tools.clone());
+            match update(&mut state, agent, names, connected) {
+                Ok(()) => previous.push((agent.to_owned(), before)),
+                Err(error) => tracing::warn!(?error, "chat app tools were not updated"),
+            }
+        }
+        if previous.is_empty() {
+            return;
+        }
+        (previous, state.control_plane_persist_request())
+    };
+    if persist.save().await.is_err() {
+        tracing::warn!("chat app tools could not be saved");
+        let mut state = state.write().await;
+        for (agent, tools) in previous.into_iter().rev() {
+            let _ = state.update_agent(
+                &agent,
+                AgentConfigUpdate {
+                    tools: Some(tools.unwrap_or_default()),
+                    ..Default::default()
+                },
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -176,6 +290,68 @@ mod tests {
         }
         update(&mut *state.write().await, &id, CALENDAR, true).unwrap();
         assert_eq!(granted(&state, &id).await, READS);
+    }
+
+    async fn chat_agent(mode: Option<&str>) -> (SharedDaemonState, String) {
+        let (state, id) = connected_agent().await;
+        if let Some(mode) = mode {
+            // Why: only Custom takes a list; the other modes choose their own tools.
+            let body = match mode {
+                "custom" => json!({"permissionMode": mode, "tools": ["bash"]}),
+                _ => json!({ "permissionMode": mode }),
+            };
+            patch(&state, &id, body).await;
+        }
+        let telegram = json!({
+            "id": "t1", "agentId": id, "roomId": "telegram:t1", "bot": {"id": "12"},
+            "createdAtMs": 1, "updatedAtMs": 1
+        });
+        let telegram = serde_json::from_value(telegram).unwrap();
+        state.write().await.connectors.insert("t1".into(), telegram);
+        (state, id)
+    }
+
+    async fn chat_tools(state: &SharedDaemonState, id: &str) -> Vec<&'static str> {
+        let config = state.read().await.get_agent(id).unwrap().state.config;
+        TELEGRAM
+            .iter()
+            .chain(DISCORD)
+            .copied()
+            .filter(|name| config.allows_tool(name))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn an_agent_connected_before_an_update_gets_its_chat_tools() {
+        let lock = Mutex::new(());
+        for (mode, expected) in [
+            (Some("operate"), TELEGRAM.to_vec()),
+            (Some("full_access"), TELEGRAM.to_vec()),
+            (Some("read_only"), vec!["telegram_read"]),
+            // Why: these lists belong to the owner.
+            (Some("custom"), vec![]),
+            (None, vec![]),
+        ] {
+            let (state, id) = chat_agent(mode).await;
+            restore_chat_apps(&state, &lock).await;
+            assert_eq!(chat_tools(&state, &id).await, expected, "{mode:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn chat_tools_come_and_go_with_the_connection() {
+        let lock = Mutex::new(());
+        let (state, id) = chat_agent(Some("custom")).await;
+        sync_chat_app(&state, &lock, &id, TELEGRAM).await;
+        assert_eq!(chat_tools(&state, &id).await, TELEGRAM);
+        let record = |state: &mut DaemonState| {
+            state.connectors.get_mut("t1").unwrap().deleted_at_ms = Some(2);
+        };
+        record(&mut *state.write().await);
+        sync_chat_app(&state, &lock, &id, TELEGRAM).await;
+        assert!(chat_tools(&state, &id).await.is_empty());
+        let config = state.read().await.get_agent(&id).unwrap().state.config;
+        assert!(config.allows_tool("bash"));
     }
 
     #[tokio::test]

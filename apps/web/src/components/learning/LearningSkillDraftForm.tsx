@@ -1,5 +1,4 @@
-import { useResetOnChange } from '../../hooks/useResetOnChange';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   LearningProposal,
   LearningReview,
@@ -7,7 +6,10 @@ import type {
   SkillDraft,
 } from '@animaos/sdk';
 import { DaemonHttpError } from '@animaos/sdk';
+import { useResource } from '../../hooks/useResource';
 import type { LearningReviewApi } from './LearningReviewPanel';
+
+const NO_SKILLS: Skill[] = [];
 
 interface SkillFields {
   slug: string;
@@ -35,12 +37,9 @@ export function LearningSkillDraftForm({
   onSavingChange?: (saving: boolean) => boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [skills, setSkills] = useState<Skill[]>([]);
   const [fields, setFields] = useState(() => initialFields(proposal));
-  const [loading, setLoading] = useState(false);
   const [loadingSkill, setLoadingSkill] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [selectedSkill, setSelectedSkill] = useState<Skill | null>(null);
   const selection = useRef(0);
   const lifetime = useRef(0);
@@ -53,31 +52,21 @@ export function LearningSkillDraftForm({
     };
   }, [agentId, review.id, proposal.id]);
 
-  useResetOnChange([api, open], () => {
-    if (open) setLoading(true);
-  });
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    void api
-      .listSkills({ signal: controller.signal })
-      .then(
-        (next) => {
-          if (!controller.signal.aborted) setSkills(next);
-        },
-        (cause: unknown) => {
-          if (!controller.signal.aborted) setError(errorMessage(cause));
-        },
-      )
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [api, open]);
+  const readSkills = useCallback(
+    (signal: AbortSignal) => api.listSkills({ signal }),
+    [api],
+  );
+  const {
+    data: skills = NO_SKILLS,
+    error: failure,
+    loading,
+    setError,
+  } = useResource(readSkills, { enabled: open });
+  const error = failure === undefined ? null : errorMessage(failure);
 
   const chooseSkill = async (slug: string) => {
     const request = ++selection.current;
-    setError(null);
+    setError(undefined);
     if (!slug) {
       setSelectedSkill(null);
       setFields(initialFields(proposal));
@@ -111,7 +100,7 @@ export function LearningSkillDraftForm({
         expectedHash: detail.file.hash,
       });
     } catch (cause) {
-      if (request === selection.current) setError(errorMessage(cause));
+      if (request === selection.current) setError(cause);
     } finally {
       if (request === selection.current) setLoadingSkill(false);
     }
@@ -122,7 +111,7 @@ export function LearningSkillDraftForm({
     if (onSavingChange && !onSavingChange(true)) return;
     const requestLifetime = lifetime.current;
     setSaving(true);
-    setError(null);
+    setError(undefined);
     try {
       const draft = await api.createSkillDraft(
         agentId,
@@ -298,6 +287,7 @@ function initialFields(proposal: LearningProposal): SkillFields {
 }
 
 function errorMessage(cause: unknown): string {
+  if (typeof cause === 'string') return cause;
   return cause instanceof Error
     ? cause.message
     : 'Skill draft creation failed.';

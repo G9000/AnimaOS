@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { ConversationShareCreated, ConversationShareGrant } from '@animaos/sdk';
+import { useResource } from '../../hooks/useResource';
 import { chatSharesApi } from '../../lib/daemon-api';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { XIcon } from '../icons';
@@ -16,55 +17,49 @@ export function ShareConversationDialog(props: { agentId: string; sessionId: str
   return <ShareAccess key={`${props.agentId}:${props.sessionId}:${props.clearGeneration}`} {...props} />;
 }
 
+function showCredential(section: HTMLElement | null) {
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView?.({ block: 'start' });
+}
+
 function ShareAccess({ agentId, sessionId, title, clearGeneration, onClose }: { agentId: string; sessionId: string; title: string; clearGeneration: number; onClose: () => void }) {
   const dialog = useModalDialog();
-  const [grants, setGrants] = useState<ConversationShareGrant[] | null>(null);
+  const load = useCallback(
+    async (signal: AbortSignal): Promise<ConversationShareGrant[]> =>
+      (await chatSharesApi.list(agentId, sessionId, signal)).grants,
+    [agentId, sessionId],
+  );
+  const { data: grants = null, error: failure, isCurrent, setData, setError } = useResource(load);
+  const error = failure === undefined ? null : typeof failure === 'string' ? failure : failure instanceof Error ? failure.message : 'Viewer access could not be loaded.';
   const [viewerName, setViewerName] = useState('');
   const [created, setCreated] = useState<ConversationShareCreated | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const live = useRef(true);
-  const credential = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!created) return;
-    credential.current?.focus({ preventScroll: true });
-    credential.current?.scrollIntoView?.({ block: 'start' });
-  }, [created]);
-
-  useEffect(() => {
-    live.current = true;
-    const controller = new AbortController();
-    chatSharesApi.list(agentId, sessionId, controller.signal)
-      .then((result) => { if (live.current) setGrants(result.grants); })
-      .catch((failure: unknown) => { if (live.current && !controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Viewer access could not be loaded.'); });
-    return () => { live.current = false; controller.abort(); };
-  }, [agentId, sessionId]);
 
   const issue = async () => {
     if (busy || !viewerName.trim()) return;
-    setBusy(true); setError(null); setCreated(null);
+    setBusy(true); setError(undefined); setCreated(null);
     try {
       const result = await chatSharesApi.create(agentId, sessionId, { viewerName: viewerName.trim(), clearGeneration });
-      if (!live.current) return;
-      setCreated(result); setViewerName(''); setGrants((known) => [...(known ?? []), result.grant]);
-    } catch (failure) { if (live.current) setError(failure instanceof Error ? failure.message : 'Viewer access could not be created.'); }
-    finally { if (live.current) setBusy(false); }
+      if (!isCurrent()) return;
+      setCreated(result); setViewerName(''); setData((known) => [...(known ?? []), result.grant]);
+    } catch (failure) { setError(failure instanceof Error ? failure : 'Viewer access could not be created.'); }
+    finally { setBusy(false); }
   };
 
   const revoke = async (shareId: string) => {
     if (busy) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(undefined);
     try {
       const result = await chatSharesApi.revoke(agentId, sessionId, shareId);
-      if (!live.current) return;
-      setGrants(result.grants); if (created?.grant.id === shareId) setCreated(null);
-    } catch (failure) { if (live.current) setError(failure instanceof Error ? failure.message : 'Viewer access could not be revoked.'); }
-    finally { if (live.current) setBusy(false); }
+      if (!isCurrent()) return;
+      setData(result.grants); if (created?.grant.id === shareId) setCreated(null);
+    } catch (failure) { setError(failure instanceof Error ? failure : 'Viewer access could not be revoked.'); }
+    finally { setBusy(false); }
   };
 
   const copy = async (value: string) => {
     try { await navigator.clipboard.writeText(value); }
-    catch { if (live.current) setError('Copy is unavailable. Select and copy the displayed value.'); }
+    catch { setError('Copy is unavailable. Select and copy the displayed value.'); }
   };
 
   return (
@@ -106,7 +101,7 @@ function ShareAccess({ agentId, sessionId, title, clearGeneration, onClose }: { 
         </button>
       </form>
       {created && (
-        <section ref={credential} tabIndex={-1} className="share-new-credential" aria-label="New viewer access">
+        <section ref={showCredential} tabIndex={-1} className="share-new-credential" aria-label="New viewer access">
           <strong role="status">Copy the secret now. It is shown only once.</strong>
           <label>Share link<input className="field" readOnly value={shareConversationUrl(created.grant.id)} /></label>
           <button type="button" className="ui-button" onClick={() => void copy(shareConversationUrl(created.grant.id))}>

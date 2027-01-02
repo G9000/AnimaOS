@@ -4,6 +4,7 @@ const MAX_SECONDS = 120;
 export function createTalkPlayback(
   onPlaying: (playing: boolean) => void,
   onError: (message: string) => void,
+  continuous = false,
 ) {
   // Use a separate output clock so a pause never suspends the microphone.
   const context = new AudioContext({ latencyHint: 'interactive' });
@@ -70,7 +71,11 @@ export function createTalkPlayback(
     if (
       drained ||
       (rate && sampleRate !== rate) ||
-      bytes + chunk.length > sampleRate * 2 * MAX_SECONDS
+      (continuous
+        ? Math.max(0, until - context.currentTime) +
+            chunk.length / (sampleRate * 2) >
+          8
+        : bytes + chunk.length > sampleRate * 2 * MAX_SECONDS)
     )
       throw new Error('Invalid speech stream.');
     rate = sampleRate;

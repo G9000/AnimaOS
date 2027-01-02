@@ -18,7 +18,6 @@ use crate::app::SharedDaemonState;
 use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};
 use crate::control_plane_store::WorkspaceConfig;
 use crate::permissions::PermissionMode;
-use crate::runtime_model::provider_summaries_with_pool;
 
 #[cfg(test)]
 #[path = "workspace_boundary_tests.rs"]
@@ -276,17 +275,14 @@ pub(crate) async fn handle_inspect_workspace(
             "anima.yaml: mission or description is required",
         ));
     }
-    // providerAvailable mirrors the providers catalog: unknown or
-    // unconfigured providers (and the deterministic adapter) report false.
-    // Only new agents use the providers named by the file.
-    let (provider_keys, roster) = {
+    let roster = {
         let guard = state.read().await;
-        (guard.provider_keys.clone(), reviewed_roster(&guard, &file)?)
+        reviewed_roster(&guard, &file)?
     };
     let root = candidate
         .canonicalize()
         .map_err(|_| ApiError::bad_request_static("Could not resolve this folder"))?;
-    let providers = provider_summaries_with_pool(&provider_keys);
+    let providers = super::provider_responses(state).await;
     let provider_available = file.agents.iter().all(|agent| {
         if roster.contains_key(&agent.name.trim().to_lowercase()) {
             return true;

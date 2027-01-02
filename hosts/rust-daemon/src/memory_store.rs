@@ -1042,10 +1042,7 @@ mod tests {
         let owner = ProfileOwner::acquire(Vec::<PathBuf>::new()).unwrap();
         owner.attach_postgres(&pool).await.unwrap();
         let mut writer = owner.postgres_writer().await.unwrap();
-        sqlx::migrate!("./migrations")
-            .run_direct(&mut *writer)
-            .await
-            .unwrap();
+        writer.migrate().await.unwrap();
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(&mut *writer)
             .await

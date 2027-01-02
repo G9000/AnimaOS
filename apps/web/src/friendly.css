@@ -1274,7 +1274,7 @@
 @container (max-width: 560px) {
   .friendly-shell
     .composer-bar[data-empty]:not([data-voice], [data-open])
-    .composer-row:not(:has(.composer-mode, [aria-expanded='true'])) {
+    .composer-row:not(:has(.composer-mode, .composer-live, [aria-expanded='true'])) {
     textarea {
       grid-area: 1 / 2;
       padding-inline: 4px;
@@ -1288,7 +1288,7 @@
 @media (max-height: 540px) {
   .friendly-shell
     .composer-bar[data-empty]:not([data-voice], [data-open])
-    .composer-row:not(:has(.composer-mode, [aria-expanded='true'])) {
+    .composer-row:not(:has(.composer-mode, .composer-live, [aria-expanded='true'])) {
     textarea {
       grid-area: 1 / 2;
       padding-inline: 4px;

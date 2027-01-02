@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import {
   createServer as createHttpServer,
@@ -6,9 +6,7 @@ import {
 } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -26,22 +24,9 @@ import {
 import {
   DAEMON_TEST_OWNER_TOKEN,
   daemonTestEnvironment,
+  testDaemonBinary,
 } from './daemon-environment.js';
-import {
-  createPrivateTestHome,
-  preparePrivateTestHome,
-} from './private-test-home.js';
-
-const workspaceRoot = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../..',
-);
-const daemonManifestPath = resolve(workspaceRoot, 'Cargo.toml');
-const targetDir = resolve(
-  workspaceRoot,
-  process.env.CARGO_TARGET_DIR ?? 'target/cargo/validation',
-);
-const buildDaemon = promisify(execFile);
+import { createPrivateTestHome } from './private-test-home.js';
 
 describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
   '@animaos/sdk real daemon integration',
@@ -54,27 +39,6 @@ describe.skipIf(process.env.ANIMA_SKIP_SERVICE_TESTS === '1')(
     let client = createDaemonClient();
 
     beforeAll(async () => {
-      // Compilation has its own deadline. A cold Rust build is not a failed
-      // health check, and running the binary directly lets cleanup own its PID.
-      await preparePrivateTestHome();
-      await buildDaemon(
-        'cargo',
-        [
-          'build',
-          '--manifest-path',
-          daemonManifestPath,
-          '-p',
-          'anima-daemon',
-          '--target-dir',
-          targetDir,
-        ],
-        {
-          cwd: workspaceRoot,
-          windowsHide: true,
-          timeout: 300_000,
-          maxBuffer: 8 * 1024 * 1024,
-        },
-      );
       temporaryWorkspace = await mkdtemp(join(tmpdir(), 'anima-sdk-test-'));
       modelStub = await startOpenAiCompatibleStub();
       const daemon = await startTestDaemon(
@@ -1239,31 +1203,23 @@ async function startTestDaemon(
     baseUrl: `http://127.0.0.1:${port}`,
     ownerToken: DAEMON_TEST_OWNER_TOKEN,
   });
-  const child = spawn(
-    join(
-      targetDir,
-      'debug',
-      process.platform === 'win32' ? 'anima-daemon.exe' : 'anima-daemon',
-    ),
-    [],
-    {
-      cwd: workspace,
-      env: {
-        ...daemonTestEnvironment(process.env, workspace, port),
-        ...(profile && {
-          ANIMAOS_RS_CONTROL_PLANE_FILE: join(profile, 'control-plane.json'),
-          ANIMAOS_RS_KEYCHAIN_NAMESPACE: `sdk-outcomes-test-${port}`,
-        }),
-        OPENAI_API_KEY: 'sdk-integration-key',
-        OPENAI_BASE_URL: `${modelUrl}/v1`,
-        VLLM_API_KEY: 'sdk-local-key',
-        VLLM_BASE_URL: `${modelUrl}/vllm/v1`,
-        OLLAMA_BASE_URL: modelUrl,
-      },
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+  const child = spawn(await testDaemonBinary(), [], {
+    cwd: workspace,
+    env: {
+      ...daemonTestEnvironment(process.env, workspace, port),
+      ...(profile && {
+        ANIMAOS_RS_CONTROL_PLANE_FILE: join(profile, 'control-plane.json'),
+        ANIMAOS_RS_KEYCHAIN_NAMESPACE: `sdk-outcomes-test-${port}`,
+      }),
+      OPENAI_API_KEY: 'sdk-integration-key',
+      OPENAI_BASE_URL: `${modelUrl}/v1`,
+      VLLM_API_KEY: 'sdk-local-key',
+      VLLM_BASE_URL: `${modelUrl}/vllm/v1`,
+      OLLAMA_BASE_URL: modelUrl,
     },
-  );
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   let output = '';
   const capture = (chunk: Buffer) => {
     output += chunk.toString();

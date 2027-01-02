@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { DaemonCapabilities } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
-import { useResetOnChange } from '../hooks/useResetOnChange';
 
 const groups = [
   [
@@ -58,62 +57,78 @@ function implementationStatusLabel(status: string) {
   }
 }
 
-export function WorkspaceCapabilities({ online }: { online: boolean }) {
-  const [inventory, setInventory] = useState<DaemonCapabilities | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(online);
-  const [refresh, setRefresh] = useState(0);
-  const [query, setQuery] = useState('');
+interface CapabilityState {
+  inventory: DaemonCapabilities | null;
+  error: string | null;
+  loading: boolean;
+}
 
-  useResetOnChange([online, refresh], () => {
-    setInventory(null);
-    setError(null);
-    setLoading(online);
-  });
-  useEffect(() => {
-    let cancelled = false;
-    if (online) {
-      void daemon.capabilities().then(
-        (result) => {
-          if (!cancelled) {
-            // Older daemons may advertise only individual features. Keep the
-            // rest of Settings usable even when the inventory is incomplete.
-            if (
-              !Array.isArray(result?.tools) ||
-              !result.tools.every((tool) =>
-                Array.isArray(tool?.requirements),
-              ) ||
-              !result.persistence ||
-              !Array.isArray(result.extensions) ||
-              !Array.isArray(result.limitations) ||
-              (result.runtime &&
-                (!result.runtime.images?.configuration ||
-                  !result.runtime.pdfPages))
-            ) {
-              setError('The daemon returned an incomplete tool list.');
-            } else {
-              setInventory(result);
-            }
-            setLoading(false);
-          }
-        },
-        (reason: unknown) => {
-          if (!cancelled) {
-            setError(
-              reason instanceof Error
-                ? reason.message
-                : 'Capabilities could not be loaded.',
-            );
-            setLoading(false);
-          }
-        },
-      );
+function capabilityRequest(revision: number | null) {
+  let state: CapabilityState = {
+    inventory: null,
+    error: null,
+    loading: revision !== null,
+  };
+  let request: Promise<void> | undefined;
+
+  async function load() {
+    try {
+      const result = await daemon.capabilities();
+      if (
+        !Array.isArray(result?.tools) ||
+        !result.tools.every((tool) => Array.isArray(tool?.requirements)) ||
+        !result.persistence ||
+        !Array.isArray(result.extensions) ||
+        !Array.isArray(result.limitations) ||
+        (result.runtime &&
+          (!result.runtime.images?.configuration || !result.runtime.pdfPages))
+      ) {
+        throw new Error('The daemon returned an incomplete tool list.');
+      }
+      state = { inventory: result, error: null, loading: false };
+    } catch (reason) {
+      state = {
+        inventory: null,
+        error:
+          reason instanceof Error
+            ? reason.message
+            : 'Capabilities could not be loaded.',
+        loading: false,
+      };
+    }
+  }
+
+  function subscribe(notify: () => void) {
+    let active = true;
+    if (state.loading) {
+      request ??= load();
+      void request.then(() => {
+        if (active) notify();
+      });
     }
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, [online, refresh]);
+  }
 
+  return { subscribe, snapshot: () => state };
+}
+
+export function useWorkspaceCapabilities(online: boolean, refresh: number) {
+  const source = useMemo(
+    () => capabilityRequest(online ? refresh : null),
+    [online, refresh],
+  );
+  return useSyncExternalStore(source.subscribe, source.snapshot);
+}
+
+export function WorkspaceCapabilities({ online }: { online: boolean }) {
+  const [refresh, setRefresh] = useState(0);
+  const [query, setQuery] = useState('');
+  const { inventory, error, loading } = useWorkspaceCapabilities(
+    online,
+    refresh,
+  );
   const search = query.trim().toLowerCase();
   const tools =
     inventory?.tools.filter((tool) =>

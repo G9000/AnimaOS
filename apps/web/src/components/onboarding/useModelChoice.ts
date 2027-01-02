@@ -22,7 +22,7 @@ export function shortLabel(label: string): string {
 }
 
 /** Which local model servers are up, read again each time the list is shown. */
-function useLocalServers(shown: boolean) {
+export function useLocalServers(shown: boolean) {
   const [servers, setServers] = useState<LocalProviderServer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);

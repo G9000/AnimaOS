@@ -11,6 +11,38 @@ import { decideApproval } from '../../lib/approvals';
 
 describe('ApprovalCard', () => {
   it.each([true, false])(
+    'declines to offer approval with a missing destination (inline %s)',
+    (inline) => {
+      const onDecide = vi.fn();
+      const approval = approvalFixture('target-cut', {
+        tool: 'execution_run',
+        arguments: '{"targetId":"build-host","command":"pwd"}',
+        argumentsTruncated: true,
+      });
+      render(
+        <ApprovalCard
+          approval={approval}
+          inline={inline}
+          onDecide={onDecide}
+        />,
+      );
+      expect(screen.getByText(/target unavailable/i)).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'Ask less often' }),
+      ).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+      expect(
+        screen.queryByRole<HTMLButtonElement>('button', { name: 'Run it' })
+          ?.disabled,
+      ).toBe(inline ? true : undefined);
+      expect(
+        screen.getByRole('button', { name: inline ? 'Don’t run it' : 'Deny' }),
+      ).toBeEnabled();
+      expect(onDecide).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([true, false])(
     'withdraws a rejected repeat offer without deciding the call (inline %s)',
     async (inline) => {
       const user = userEvent.setup();

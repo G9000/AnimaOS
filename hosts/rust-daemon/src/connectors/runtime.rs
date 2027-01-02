@@ -3,6 +3,7 @@ mod configuration;
 mod delivery;
 mod inbound;
 mod lifecycle;
+mod media;
 mod owner;
 mod processing;
 mod workers;
@@ -21,6 +22,7 @@ use async_trait::async_trait;
 use tokio::sync::{oneshot, watch, Mutex};
 use tokio::task::JoinHandle;
 
+use super::chat_apps::{ApiBody, ApiReply};
 use super::credentials::{ConnectorCredentialStore, CredentialStoreError, TelegramBotToken};
 use super::registry::ConnectorRegistry;
 use super::telegram::{
@@ -69,6 +71,23 @@ pub(crate) trait TelegramTransport: Send + Sync {
         chat_id: &str,
         text: &str,
     ) -> Result<Vec<TelegramSentMessage>, TelegramTransportError>;
+    /// Any bot method. A refusal comes back with Telegram's own explanation.
+    async fn call(
+        &self,
+        _token: &TelegramBotToken,
+        _method: &str,
+        _body: &ApiBody,
+    ) -> Result<ApiReply, TelegramTransportError> {
+        Err(TelegramTransportError::Configuration)
+    }
+    /// A file someone sent the bot: its name and bytes.
+    async fn download(
+        &self,
+        _token: &TelegramBotToken,
+        _file_id: &str,
+    ) -> Result<(String, Vec<u8>), TelegramTransportError> {
+        Err(TelegramTransportError::Configuration)
+    }
 }
 
 #[async_trait]
@@ -95,6 +114,23 @@ impl TelegramTransport for TelegramClient {
         text: &str,
     ) -> Result<Vec<TelegramSentMessage>, TelegramTransportError> {
         TelegramClient::send_message(self, token, chat_id, text).await
+    }
+
+    async fn call(
+        &self,
+        token: &TelegramBotToken,
+        method: &str,
+        body: &ApiBody,
+    ) -> Result<ApiReply, TelegramTransportError> {
+        TelegramClient::call(self, token, method, body).await
+    }
+
+    async fn download(
+        &self,
+        token: &TelegramBotToken,
+        file_id: &str,
+    ) -> Result<(String, Vec<u8>), TelegramTransportError> {
+        TelegramClient::download(self, token, file_id).await
     }
 }
 
@@ -205,6 +241,10 @@ impl ConnectorManager {
             closing: Arc::new(AtomicBool::new(false)),
             owner_close: Some(owner_close),
         }
+    }
+
+    pub(crate) fn api_access(&self) -> (Arc<dyn ConnectorCredentialStore>, Arc<ConnectorRegistry>) {
+        (self.credentials.clone(), self.registry.clone())
     }
 
     /// Shutdown has begun: no new work starts (see `ensure_open`).

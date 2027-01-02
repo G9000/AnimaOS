@@ -1,4 +1,8 @@
-import type { Approval, ApprovalMatcher } from '@animaos/sdk';
+import {
+  executionTargetId,
+  type Approval,
+  type ApprovalMatcher,
+} from '@animaos/sdk';
 
 import { MAX_MATCHER_VALUE_CHARS, revealHiddenCharacters } from './approvals';
 import { codingAgentDetails, codingAgentHeadline } from './needs-you';
@@ -54,6 +58,16 @@ const WORDS: Readonly<Record<string, RequestWords>> = {
     yes: 'Save draft',
     no: 'Don’t save',
   },
+  discord_change: {
+    question: 'Do this in Discord?',
+    yes: 'Do it',
+    no: 'Don’t do it',
+  },
+  telegram_change: {
+    question: 'Do this in Telegram?',
+    yes: 'Do it',
+    no: 'Don’t do it',
+  },
   mail_send_message: {
     question: 'Send this email?',
     yes: 'Send email',
@@ -80,6 +94,16 @@ function runsCommand(approval: Approval): boolean {
 }
 
 export function requestWords(approval: Approval): RequestWords {
+  if (approval.tool === 'execution_run') {
+    const id = executionTargetId(approval);
+    return {
+      ...COMMAND,
+      question: id
+        ? `Run this command on target “${id}”?`
+        : 'Command target unavailable',
+      specific: true,
+    };
+  }
   if (runsCommand(approval)) return { ...COMMAND, specific: true };
   if (Object.hasOwn(WORDS, approval.tool))
     return { ...WORDS[approval.tool], specific: true };
@@ -174,6 +198,8 @@ export function coverage(tool: string, matcher: ApprovalMatcher): string {
   const value = revealHiddenCharacters(matcher.value);
   switch (matcher.kind) {
     case 'command_prefix':
+      if (tool === 'discord_change') return `Discord actions like “${value}”`;
+      if (tool === 'telegram_change') return `Telegram action “${value}”`;
       return `Commands starting with “${value}”`;
     case 'path_glob':
       return `Files matching “${value}”`;

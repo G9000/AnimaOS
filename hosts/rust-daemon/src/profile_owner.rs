@@ -1,7 +1,8 @@
 //! Lifetime authority for a production profile's durable resources.
 //!
-//! Lock sidecars are stable objects: never unlink them and never infer authority
-//! from a PID, port, timestamp, or a connection that can reconnect itself.
+//! Lock sidecars are stable objects: never unlink them, except for an unheld
+//! claim the registry drops under its gate. Never infer authority from a PID,
+//! port, timestamp, or a connection that can reconnect itself.
 
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
@@ -622,6 +623,12 @@ pub(crate) struct OwnedPostgresWriter {
     completed: bool,
 }
 impl OwnedPostgresWriter {
+    pub(crate) async fn migrate(&mut self) -> Result<(), sqlx::migrate::MigrateError> {
+        sqlx::migrate!("./migrations")
+            .run_direct(None, self.deref_mut(), false)
+            .await
+    }
+
     pub(crate) fn complete(&mut self) -> io::Result<()> {
         self.owner.ensure_owned()?;
         self.completed = true;
@@ -1223,10 +1230,7 @@ mod tests {
                 .unwrap();
         assert_eq!(before, after, "contending ownership touched migrations");
         let mut migration = old.postgres_writer().await.unwrap();
-        sqlx::migrate!("./migrations")
-            .run_direct(&mut *migration)
-            .await
-            .unwrap();
+        migration.migrate().await.unwrap();
         migration.complete().unwrap();
         drop(migration);
         let old_control = ControlPlaneStoreConfig::Postgres(pool.clone())

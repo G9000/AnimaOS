@@ -62,6 +62,12 @@ struct DaemonRuntime {
     drain: crate::system::DrainController,
 }
 
+impl DaemonRuntime {
+    fn chat_apps(&self, state: &SharedDaemonState) -> crate::connectors::chat_apps::ChatApps {
+        crate::connectors::chat_apps::ChatApps::new(state, &self.connectors, &self.discord)
+    }
+}
+
 const DEFAULT_MAX_CONCURRENT_RUNS: usize = 8;
 const DEFAULT_DB_MAX_CONNECTIONS: u32 = 10;
 
@@ -239,6 +245,7 @@ fn app_with_runtime(
 ) -> Router {
     if let Ok(mut guard) = state.try_write() {
         guard.set_calendar_manager(Some(runtime.calendar.clone()));
+        guard.chat_apps = Some(runtime.chat_apps(&state));
         guard.drive_manager = Some(runtime.drive.weak());
         guard.microsoft_files_manager = Some(runtime.microsoft_files.weak());
     }
@@ -259,6 +266,7 @@ fn app_with_runtime_for_owner_test(
 ) -> Router {
     if let Ok(mut guard) = state.try_write() {
         guard.set_calendar_manager(Some(runtime.calendar.clone()));
+        guard.chat_apps = Some(runtime.chat_apps(&state));
         guard.drive_manager = Some(runtime.drive.weak());
         guard.microsoft_files_manager = Some(runtime.microsoft_files.weak());
     }
@@ -308,10 +316,13 @@ async fn app_with_configured_persistence_for_bind(
     })?;
     let learning = runtime.agent_runs.learning();
     let turn_recovery = runtime.agent_runs.clone();
-    state
-        .write()
-        .await
-        .set_calendar_manager(Some(runtime.calendar.clone()));
+    {
+        let mut guard = state.write().await;
+        guard.set_calendar_manager(Some(runtime.calendar.clone()));
+        guard.chat_apps = Some(runtime.chat_apps(&state));
+    }
+    let chat_state = Arc::clone(&state);
+    let chat_transaction = runtime.agent_runs.control_plane_transactions();
     let jobs = runtime.jobs.clone();
     let connectors = runtime.connectors.clone();
     let discord = runtime.discord.clone();
@@ -333,6 +344,7 @@ async fn app_with_configured_persistence_for_bind(
             format!("job recovery failed: {error:?}"),
         )
     })?;
+    crate::connectors::account_tools::restore_chat_apps(&chat_state, &chat_transaction).await;
     connectors.start_restored().await;
     discord.start_restored().await;
     drive.start_restored().await;
@@ -507,10 +519,13 @@ async fn serve_with_state_and_voice(
             _ = requested.notified() => {}
         }
     };
-    state
-        .write()
-        .await
-        .set_calendar_manager(Some(runtime.calendar.clone()));
+    {
+        let mut guard = state.write().await;
+        guard.set_calendar_manager(Some(runtime.calendar.clone()));
+        guard.chat_apps = Some(runtime.chat_apps(&state));
+    }
+    let chat_state = Arc::clone(&state);
+    let chat_transaction = runtime.agent_runs.control_plane_transactions();
     let connectors = runtime.connectors.clone();
     let discord = runtime.discord.clone();
     let drive = runtime.drive.clone();
@@ -550,6 +565,7 @@ async fn serve_with_state_and_voice(
             format!("job recovery failed: {error:?}"),
         )
     })?;
+    crate::connectors::account_tools::restore_chat_apps(&chat_state, &chat_transaction).await;
     connectors.start_restored().await;
     discord.start_restored().await;
     drive.start_restored().await;
@@ -1053,6 +1069,7 @@ impl TelegramTransport for DeterministicTelegramTransport {
                         display_name: Some("Local Owner".to_string()),
                     },
                     chat: deterministic_chat(),
+                    details: Default::default(),
                 }],
                 next_update_id: 2,
             });

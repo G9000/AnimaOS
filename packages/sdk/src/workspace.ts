@@ -74,6 +74,7 @@ export interface WorkspaceInspectResponse {
   values?: string[];
   /** The agents the workspace file lists, all equals. */
   agents?: WorkspaceInspectAgentPreview[];
+  /** Aggregate configuration for new agents only. Server reachability and replies are separate checks. */
   providerAvailable?: boolean;
 }
 

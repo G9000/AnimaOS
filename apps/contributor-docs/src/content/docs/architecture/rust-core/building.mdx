@@ -16,9 +16,9 @@ bun run --filter core-rust test
 bun run --filter core-rust lint
 ```
 
-The package lint script checks formatting. `bun run core:check` runs formatting, strict Clippy and the `anima-core` tests. Use `bun run rust:test` and `bun run rust:lint` for broader changes involving the hosts.
+The package lint script checks formatting. `bun run core:check` runs formatting, strict Clippy and the `anima-core` tests. Use `bun run rust:test` and `bun run rust:lint` for broader changes involving the hosts. `rust:test` tests every crate in one Cargo command, so the daemon is built once for all of them.
 
-The wrapper monitors the shared build cache under `target/cargo` with a combined ceiling of 32 GiB. Validation uses `target/cargo/validation`. Keep focused checks on that target and run them sequentially when space is tight. When adding a crate, update the root workspace members and review the package selections in `packages/core-rust/package.json`.
+The wrapper monitors the shared build cache under `target/cargo` with a combined ceiling of 64 GiB in the main checkout and 32 GiB in each worktree. On Windows it also starts Rust builds one at a time across checkouts and waits for free memory. Validation uses `target/cargo/validation`. Keep focused checks on that target and run them sequentially when space is tight. When adding a crate, update the root workspace members and review the package selections in `packages/core-rust/package.json`.
 
 ### Workspace Facts
 

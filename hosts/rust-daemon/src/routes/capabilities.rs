@@ -10,6 +10,7 @@ use crate::state::DaemonState;
 pub(super) struct CapabilityInventory {
     schema_version: u32,
     runtime: RuntimeCapabilityObservation,
+    execution_targets: Vec<crate::execution_backends::TargetSummary>,
     tools: Vec<RegisteredTool>,
     persistence: PersistenceInventory,
     extensions: Vec<PlannedExtension>,
@@ -178,6 +179,7 @@ pub(super) fn inventory(state: &DaemonState) -> CapabilityInventory {
     CapabilityInventory {
         schema_version: 1,
         runtime: runtime_observation(state),
+        execution_targets: state.execution.targets(),
         projects: ProjectCapability { version: 1, shared_agents: true, selected_context: true },
         programmatic_tools: ProgrammaticToolsInventory {
             status: state.tool_rpc_service.configuration_status(), mode: "one_shot",
@@ -230,6 +232,14 @@ fn metadata(name: &str) -> (&'static str, Vec<&'static str>) {
         "mail_list_messages" | "calendar_list_events" => (
             "productivity",
             vec!["A connected account and permission to read it."],
+        ),
+        "discord_read" | "telegram_read" => (
+            "productivity",
+            vec!["A connected bot. It sees only what that bot is allowed to see."],
+        ),
+        "discord_change" | "telegram_change" => (
+            "productivity",
+            vec!["A connected bot with the platform permission for the action, and current Exec approval. People let in only by a server role or a group can direct it only inside their own conversation. Hard-to-undo actions ask even in Full access."],
         ),
         crate::tools::PLAN_TOOL => (
             "utility",

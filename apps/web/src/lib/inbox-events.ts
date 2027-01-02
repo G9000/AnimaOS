@@ -9,8 +9,12 @@ function listen(name: string, handler: (event: Event) => void): () => void {
 export const openInbox = () => window.dispatchEvent(new Event(OPEN));
 export const onOpenInbox = (handler: () => void) => listen(OPEN, handler);
 
-export const learningReviewsChanged = (from?: object) =>
+let reviewsRevision = 0;
+export const learningReviewsRevision = () => reviewsRevision;
+export const learningReviewsChanged = (from?: object) => {
+  reviewsRevision += 1;
   window.dispatchEvent(new CustomEvent(REVIEWS_CHANGED, { detail: from }));
+};
 export const onLearningReviewsChanged = (handler: () => void, self?: object) =>
   listen(REVIEWS_CHANGED, (event) => {
     if (!self || (event as CustomEvent).detail !== self) handler();

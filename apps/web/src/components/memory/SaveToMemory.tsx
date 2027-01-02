@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import {
   SAVE_SHORTENED_NOTE,
@@ -27,13 +27,6 @@ export function SaveToMemory({
   saved: SavedState | null;
 }) {
   const [state, setState] = useState<State>({ kind: 'idle' });
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   const shown: State =
     state.kind === 'saved' || state.kind === 'saving'
       ? state
@@ -49,7 +42,6 @@ export function SaveToMemory({
         onClick={() => {
           setState({ kind: 'saving' });
           void save(message).then((outcome) => {
-            if (!mounted.current) return;
             setState(
               outcome.kind === 'saved'
                 ? { kind: 'saved', shortened: outcome.shortened }

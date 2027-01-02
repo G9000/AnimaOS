@@ -916,6 +916,7 @@ async fn deletion_archives_completed_history_purges_pending_work_and_disables_sc
                 delivery_events: Vec::new(),
                 verification: None,
                 verification_for: None,
+                asked_by_guest: false,
                 goal_check: None,
                 done_at_ms: None,
             },
@@ -1090,6 +1091,8 @@ fn terminal_inbound_compaction_is_bounded_per_connector_and_keeps_live_records()
                 crate::connectors::TelegramInboundRecord {
                     connector_id: connector_id.into(),
                     update_id,
+                    message_id: None,
+                    attachment_ids: vec![],
                     agent_id: format!("agent-{connector_id}"),
                     room_id: format!("room-{connector_id}"),
                     normalized_text: "done".into(),
@@ -1107,6 +1110,8 @@ fn terminal_inbound_compaction_is_bounded_per_connector_and_keeps_live_records()
         crate::connectors::TelegramInboundRecord {
             connector_id: "selected".into(),
             update_id: 2_000,
+            message_id: None,
+            attachment_ids: vec![],
             agent_id: "agent-selected".into(),
             room_id: "room-selected".into(),
             normalized_text: "live".into(),

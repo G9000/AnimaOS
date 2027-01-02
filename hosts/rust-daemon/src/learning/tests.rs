@@ -875,6 +875,8 @@ fn only_a_private_telegram_chat_proves_a_connector_turn_is_the_owner_alone() {
     let inbound = |connector: &str, chat: TelegramChatMetadata| TelegramInboundRecord {
         connector_id: connector.into(),
         update_id: 1,
+        message_id: None,
+        attachment_ids: vec![],
         agent_id: "owner".into(),
         room_id: "room".into(),
         normalized_text: "hi".into(),

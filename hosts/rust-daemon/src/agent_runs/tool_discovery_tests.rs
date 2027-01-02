@@ -3,6 +3,7 @@ use super::*;
 use anima_core::ToolCall;
 use std::collections::BTreeMap;
 
+mod prompt_reuse_live;
 mod recall;
 mod routing;
 fn call(id: &str, name: &str, key: &str, value: &str) -> ToolCall {

@@ -155,3 +155,92 @@ async fn accepted_owner_attachment_uses_ledger_refs_and_keeps_text_delivery() {
     manager.shutdown().await;
     std::fs::remove_dir_all(temp).unwrap();
 }
+
+#[tokio::test]
+async fn a_telegram_file_is_saved_once_and_read_by_the_agent() {
+    use crate::agent_runs::test_support::{ScriptedModel, Step};
+    use crate::connectors::telegram::TelegramFile;
+    let model = ScriptedModel::new(vec![Step::Text(vec!["read it"])]);
+    let mut daemon = DaemonState::with_model_adapter(model.clone());
+    daemon.create_agent(test_config()).unwrap();
+    let state = Arc::new(RwLock::new(daemon));
+    let agent = state.read().await.list_agents()[0].state.id.clone();
+    let transport = Arc::new(FakeTransport::default());
+    let manager = manager(
+        state.clone(),
+        Arc::new(InMemoryCredentialStore::default()),
+        transport.clone(),
+    );
+    let token = TelegramBotToken::parse("42:files").unwrap();
+    let connector = manager.create(agent.clone(), token.clone()).await.unwrap();
+    manager.stop_worker(&connector.id).await.unwrap();
+    let batch = |update: TelegramTextUpdate| TelegramUpdateBatch {
+        next_update_id: update.update_id + 1,
+        updates: vec![update],
+    };
+    manager
+        .accept_batch(connector.id.clone(), batch(text_update(1, "101", "pair")))
+        .await
+        .unwrap();
+    manager.approve_pending(connector.id.clone()).await.unwrap();
+    let temp = std::env::temp_dir().join(format!("anima-telegram-file-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&temp).unwrap();
+    state.write().await.workspace = Some(crate::control_plane_store::WorkspaceConfig {
+        root_path: temp.clone(),
+        company_name: "test".into(),
+        mission: "test".into(),
+        values: vec![],
+    });
+    let mut update = text_update(2, "101", "read these");
+    let file = |id: &str| TelegramFile {
+        id: id.into(),
+        name: "notes.txt".into(),
+        size: Some(12),
+    };
+    update.details.files = vec![file("notes"), file("gone")];
+    update.details.callback_id = Some("tap-1".into());
+    let mut stranger = text_update(3, "999", "not approved");
+    stranger.details.files = vec![file("notes")];
+
+    let mut first = vec![update.clone(), stranger];
+    manager
+        .prepare_updates(&connector.id, &token, &mut first)
+        .await;
+    assert_eq!(first[1].details.files.len(), 1, "a stranger's file stays");
+    let update_with_file = first.remove(0);
+    let ids = update_with_file.details.attachment_ids.clone();
+    assert_eq!(ids.len(), 1);
+    manager
+        .accept_batch(connector.id.clone(), batch(update_with_file))
+        .await
+        .unwrap();
+    // Why: Telegram can deliver the same message again after an interrupted poll.
+    let mut again = vec![update];
+    manager
+        .prepare_updates(&connector.id, &token, &mut again)
+        .await;
+    assert_eq!(again[0].details.attachment_ids, ids);
+    let count = |name: &str| {
+        let calls = transport.calls.lock().unwrap();
+        calls.iter().filter(|call| **call == name).count()
+    };
+    assert_eq!(count("download"), 2, "one per file, none on redelivery");
+    assert!(count("call") >= 1, "the tap was acknowledged");
+
+    assert_eq!(
+        manager.process_pending_once(connector.id.clone()).await,
+        Ok(true)
+    );
+    let requests = model.requests();
+    let user = requests[0]
+        .messages
+        .iter()
+        .rfind(|message| message.role == anima_core::MessageRole::User)
+        .unwrap();
+    assert!(user.content.text.contains("read these"));
+    assert!(user.content.text.contains("lunch at one"));
+    assert!(user.content.text.contains("was not read"));
+    assert_eq!(user.content.attachments.as_ref().unwrap().len(), 1);
+    manager.shutdown().await;
+    std::fs::remove_dir_all(temp).unwrap();
+}

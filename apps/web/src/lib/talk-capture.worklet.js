@@ -1,4 +1,4 @@
-// This module runs on the audio thread. Only completed utterances leave it.
+// Talk emits utterances. Live emits consecutive one-second PCM blocks, including pauses.
 const RATE = 16_000;
 const FRAME = RATE / 50;
 const PRE_ROLL = FRAME * 18;
@@ -14,7 +14,7 @@ class TalkCapture extends AudioWorkletProcessor {
     this.epoch = 0;
     this.window = new Int16Array(FRAME);
     this.before = new Int16Array(PRE_ROLL);
-    this.samples = new Int16Array(MAX_SAMPLES);
+    this.samples = null;
     this.length = 0;
     this.meter = 0;
     this.reset();
@@ -26,13 +26,17 @@ class TalkCapture extends AudioWorkletProcessor {
         this.reset();
         this.enabled = data.type === 'listen' && data.enabled;
         this.epoch = data.epoch;
+        this.block = this.enabled && data.stream ? new Int16Array(RATE) : null;
+        this.samples =
+          this.enabled && !data.stream ? new Int16Array(MAX_SAMPLES) : null;
+        this.used = 0;
       }
     });
     this.port.start();
   }
 
   reset() {
-    this.samples.fill(0, 0, this.length);
+    this.samples?.fill(0, 0, this.length);
     this.before.fill(0);
     this.window.fill(0);
     this.offset = this.energy = this.position = this.lead = 0;
@@ -101,19 +105,23 @@ class TalkCapture extends AudioWorkletProcessor {
         return;
       }
       this.interrupted = louder;
-      const wrapped = this.lead - this.position;
-      this.samples.set(this.before.subarray(PRE_ROLL - wrapped));
-      this.samples.set(this.before.subarray(0, this.position), wrapped);
+      if (this.samples) {
+        const wrapped = this.lead - this.position;
+        this.samples.set(this.before.subarray(PRE_ROLL - wrapped));
+        this.samples.set(this.before.subarray(0, this.position), wrapped);
+      }
       this.length = this.lead;
       this.send({ type: 'speech', interrupted: louder });
       return;
     }
 
-    this.samples.set(this.window, this.length);
-    this.length += FRAME;
-    if (this.length >= MAX_SAMPLES) {
-      this.fail('too_long');
-      return;
+    if (this.samples) {
+      this.samples.set(this.window, this.length);
+      this.length += FRAME;
+      if (this.length >= MAX_SAMPLES) {
+        this.fail('too_long');
+        return;
+      }
     }
     if (rms >= gate * 0.73) {
       this.voiced++;
@@ -136,6 +144,11 @@ class TalkCapture extends AudioWorkletProcessor {
       Math.max(this.voiced < 20 ? 36 : 30, this.pause + 18),
     );
     if (this.quiet < end) return;
+    if (this.block) {
+      this.send({ type: 'quiet' });
+      this.reset();
+      return;
+    }
     const samples = this.samples.slice(
       0,
       this.length - (this.quiet - 8) * FRAME,
@@ -163,6 +176,16 @@ class TalkCapture extends AudioWorkletProcessor {
       );
       this.energy += sample * sample;
       if (this.offset === FRAME) {
+        if (this.block) {
+          this.block.set(this.window, this.used);
+          this.used += FRAME;
+          if (this.used === RATE) {
+            const samples = this.block;
+            this.block = new Int16Array(RATE);
+            this.used = 0;
+            this.send({ type: 'frame', samples }, [samples.buffer]);
+          }
+        }
         this.analyze(Math.sqrt(this.energy / FRAME));
         this.offset = this.energy = 0;
         if (!this.enabled) return false;

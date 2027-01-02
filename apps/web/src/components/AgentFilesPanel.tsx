@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import {
   DaemonHttpError,
   type AgentFileManifestEntry,
   type AgentFilesPreview,
 } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
-import { useResetOnChange } from '../hooks/useResetOnChange';
+import { useResource } from '../hooks/useResource';
 import { PhosphorIcon } from './PhosphorIcon';
 import {
   SettingsCard,
@@ -17,10 +17,6 @@ type PreviewLoader = (
   id: string,
   options: { signal?: AbortSignal },
 ) => Promise<AgentFilesPreview>;
-
-type PreviewState =
-  | { agentId: string; status: 'loading' | 'unavailable' | 'error' }
-  | { agentId: string; status: 'ready'; preview: AgentFilesPreview };
 
 const PROJECT_SOURCE_LABELS = {
   anima: 'Anima',
@@ -63,62 +59,34 @@ export function AgentFilesPanel({
   agentId: string;
   loadPreview?: PreviewLoader;
 }) {
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<PreviewState>({
-    agentId,
-    status: 'loading',
-  });
-
-  useResetOnChange([agentId, attempt, loadPreview], () => {
-    setState({ agentId, status: 'loading' });
-  });
-  useEffect(() => {
-    const controller = new AbortController();
-    let current = true;
-    void loadPreview(agentId, { signal: controller.signal }).then(
-      (preview) => {
-        if (current) setState({ agentId, status: 'ready', preview });
-      },
-      (error: unknown) => {
-        if (!current) return;
-        setState({
-          agentId,
-          status:
-            error instanceof DaemonHttpError && error.status === 404
-              ? 'unavailable'
-              : 'error',
-        });
-      },
-    );
-    return () => {
-      current = false;
-      controller.abort();
-    };
-  }, [agentId, attempt, loadPreview]);
-  const visible =
-    state.agentId === agentId ? state : { status: 'loading' as const };
-  const refresh = () => setAttempt((value) => value + 1);
+  const load = useCallback(
+    (signal: AbortSignal) => loadPreview(agentId, { signal }),
+    [agentId, loadPreview],
+  );
+  const { data: preview, error, loading, refresh } = useResource(load);
+  const failed = !loading && error !== undefined;
+  const unavailable = error instanceof DaemonHttpError && error.status === 404;
   return (
     <div className="agent-files">
       <p className="sk-note">
         Change them in your folder. New replies follow the current files; a
         reply in progress keeps the ones it started with.
       </p>
-      {visible.status === 'loading' && (
+      {loading && (
         <SettingsCard>
           <p role="status" className="sk-empty">
             Loading project rules…
           </p>
         </SettingsCard>
       )}
-      {visible.status === 'unavailable' && (
+      {failed && unavailable && (
         <SettingsCard>
           <p role="status" className="sk-empty">
             The rules preview is unavailable for this agent.
           </p>
         </SettingsCard>
       )}
-      {visible.status === 'error' && (
+      {failed && !unavailable && (
         <div role="alert" className="agent-files-error">
           <p>Could not load the rules preview.</p>
           <button type="button" className="ui-button" onClick={refresh}>
@@ -127,9 +95,9 @@ export function AgentFilesPanel({
           </button>
         </div>
       )}
-      {visible.status === 'ready' && (
+      {!loading && !failed && preview && (
         <>
-          <PreviewDetails preview={visible.preview} />
+          <PreviewDetails preview={preview} />
           <div className="sk-actions">
             <button type="button" className="ui-button" onClick={refresh}>
               Refresh

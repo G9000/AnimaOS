@@ -48,6 +48,8 @@ fn inbound(agent_id: &str, update_id: i64, text: &str) -> TelegramInboundRecord 
     TelegramInboundRecord {
         connector_id: CONNECTOR.into(),
         update_id,
+        message_id: None,
+        attachment_ids: vec![],
         agent_id: agent_id.into(),
         room_id: ROOM.into(),
         normalized_text: text.into(),

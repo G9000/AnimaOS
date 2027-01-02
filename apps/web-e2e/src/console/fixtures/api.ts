@@ -143,6 +143,7 @@ const settingsReads: Record<string, unknown> = {
     downloadBytes: 1_801_691_983,
     downloadedBytes: 0,
   },
+  '/api/voice/live/models': { active: null, models: [] },
   '/api/memories/recent': { memories: [] },
   '/api/memories/facts': { facts: [], total: 0 },
   '/api/memories/entities': { entities: [] },

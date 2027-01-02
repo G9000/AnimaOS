@@ -1,8 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { SessionContextUsage, SessionUsage } from '@animaos/sdk';
 
 import { daemon } from '../lib/daemon-api';
 import { useRenderScope } from './useRenderScope';
+import { useResource } from './useResource';
+
+interface SessionRead {
+  request: object;
+  model: string;
+  failed: boolean;
+  usage: SessionUsage | null;
+  contextUsage: SessionContextUsage | undefined;
+}
+
+interface SessionReadKey {
+  request: object;
+  model: string;
+}
 
 export function useSessionDetails(
   target: {
@@ -23,63 +37,58 @@ export function useSessionDetails(
   const agentId = target?.agentId ?? null;
   const sessionId = target?.sessionId ?? null;
   const generation = target?.clearGeneration;
-  const scope = useRenderScope(agentId, sessionId, generation);
-  const request = useRenderScope(scope, refreshKey, enabled);
-  const [read, setRead] = useState<{
-    scope: typeof scope;
-    request: typeof request;
-    model: string;
-    failed: boolean;
-    usage: SessionUsage | null;
-    contextUsage: SessionContextUsage | undefined;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!enabled || !agentId || !sessionId) return;
-    let current = true;
-    daemon
-      .getSession(agentId, sessionId)
-      .then((session) => {
-        if (!current) return;
+  const request = useRenderScope(
+    agentId,
+    sessionId,
+    generation,
+    refreshKey,
+    enabled,
+  );
+  const key = useMemo(() => ({ request, model }), [request, model]);
+  const load = useCallback(
+    async (
+      _signal: AbortSignal,
+      current: () => SessionRead | undefined,
+      { request, model }: SessionReadKey,
+    ): Promise<SessionRead> => {
+      try {
+        const session = await daemon.getSession(agentId!, sessionId!);
         const cleared =
           generation !== undefined &&
           session.clearGeneration !== undefined &&
           session.clearGeneration !== generation;
-        setRead({
-          scope,
+        return {
           request,
           model,
           failed: false,
           usage: cleared ? null : (session.usage ?? null),
           contextUsage: cleared ? undefined : session.contextUsage,
-        });
-      })
-      .catch(() => {
-        if (!current) return;
-        setRead((previous) => ({
-          scope,
+        };
+      } catch {
+        return {
           request,
           model,
           failed: true,
-          usage: previous?.scope === scope ? previous.usage : null,
+          usage: current()?.usage ?? null,
           contextUsage: undefined,
-        }));
-      });
-    return () => {
-      current = false;
-    };
-  }, [agentId, sessionId, generation, scope, request, enabled, model]);
-
-  const current = read?.scope === scope ? read : null;
+        };
+      }
+    },
+    [agentId, sessionId, generation],
+  );
+  const { data: current } = useResource(agentId && sessionId ? load : null, {
+    enabled,
+    version: key,
+  });
   const stale =
     !enabled || !current || current.request !== request || current.failed;
   return {
     usage: current?.usage ?? null,
-    // Totals belong to the chat. A budget estimate also depends on the selected
-    // model, so it stays through a refresh but not through a model change.
+    // Why: totals belong to the chat, but a budget estimate also depends on
+    // the model, so it must not outlive a model change.
     contextUsage:
       enabled && current?.model === model ? current.contextUsage : undefined,
-    settled: enabled && current !== null,
+    settled: enabled && current !== undefined,
     stale,
   };
 }

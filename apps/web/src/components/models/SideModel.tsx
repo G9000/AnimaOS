@@ -1,6 +1,7 @@
 import { modelIds } from '../../lib/model-catalog';
-import { useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
+import { useResource } from '../../hooks/useResource';
 import {
   daemon,
   isMockProvider,
@@ -19,6 +20,8 @@ function errorText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
 
+const loadSideModel = () => daemon.sideModel();
+
 export function SideModel({
   providers,
   disabled = false,
@@ -26,36 +29,21 @@ export function SideModel({
   providers: readonly DaemonProvider[] | null;
   disabled?: boolean;
 }) {
-  const [saved, setSaved] = useState<ModelChoice | null | undefined>(undefined);
-  const [provider, setProvider] = useState('');
-  const [model, setModel] = useState('');
+  const {
+    data: saved,
+    error,
+    setData,
+    setError,
+  } = useResource<ModelChoice | null>(loadSideModel);
+  const [edited, setEdited] = useState<ModelChoice | null>(null);
+  const { provider, model } = edited ?? saved ?? { provider: '', model: '' };
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    daemon
-      .sideModel()
-      .then((choice) => {
-        if (!live) return;
-        setSaved(choice);
-        setProvider(choice?.provider ?? '');
-        setModel(choice?.model ?? '');
-      })
-      .catch((caught) => {
-        if (live) setError(errorText(caught));
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!flash) return;
-    const timer = setTimeout(() => setFlash(false), 2000);
-    return () => clearTimeout(timer);
-  }, [flash]);
+  const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stopFlashOnClose = useCallback(
+    () => () => clearTimeout(flashTimer.current),
+    [],
+  );
 
   const choice: ModelChoice | null = provider
     ? { provider, model: model.trim() }
@@ -76,13 +64,15 @@ export function SideModel({
   const submit = async () => {
     if (unchanged || !valid || busy) return;
     setBusy(true);
-    setError(null);
+    setError(undefined);
     try {
       const result = await daemon.setSideModel(choice);
-      setSaved(result);
+      setData(result);
       setFlash(true);
+      clearTimeout(flashTimer.current);
+      flashTimer.current = setTimeout(() => setFlash(false), 2000);
     } catch (caught) {
-      setError(errorText(caught));
+      setError(caught);
     } finally {
       setBusy(false);
     }
@@ -92,12 +82,12 @@ export function SideModel({
     <SettingsSection
       id="settings-side-model"
       title="Side-task model"
-      now={error ? 'Unavailable' : saved === undefined ? 'Loading…' : saved?.model ?? 'Use main model'}
+      now={error !== undefined ? 'Unavailable' : saved === undefined ? 'Loading…' : saved?.model ?? 'Use main model'}
       description="Titles, summaries, the smart check and task reviews. Leave empty to use each agent's own model."
     >
       <SettingsCard>
         <SettingsRow icon="spark" title="Model for small background tasks">
-          <div className="side-model-row">
+          <div ref={stopFlashOnClose} className="side-model-row">
             <select
               aria-label="Side-task provider"
               className="field"
@@ -105,8 +95,10 @@ export function SideModel({
               disabled={busy || disabled}
               onChange={(event) => {
                 const next = event.target.value;
-                setProvider(next);
-                setModel(next ? (modelIds(providers, next)[0] ?? '') : '');
+                setEdited({
+                  provider: next,
+                  model: next ? (modelIds(providers, next)[0] ?? '') : '',
+                });
               }}
             >
               <option value="">Each agent's own model</option>
@@ -123,7 +115,9 @@ export function SideModel({
               value={model}
               disabled={busy || disabled || !provider}
               placeholder="model id"
-              onChange={(event) => setModel(event.target.value)}
+              onChange={(event) =>
+                setEdited({ provider, model: event.target.value })
+              }
             />
             <datalist id="side-model-suggestions">
               {modelIds(providers, provider).map((m) => (
@@ -140,9 +134,9 @@ export function SideModel({
               {busy ? 'Saving…' : flash ? 'Saved' : 'Save'}
             </button>
           </div>
-          {error ? (
+          {error !== undefined ? (
             <p role="alert" className="key-error">
-              {error}
+              {errorText(error)}
             </p>
           ) : null}
         </SettingsRow>

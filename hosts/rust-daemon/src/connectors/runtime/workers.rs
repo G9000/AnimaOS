@@ -276,7 +276,7 @@ impl ConnectorManager {
                 }
                 result = adapter.receive(ConnectorReceiveRequest { cursor: offset.to_string() }) => result,
             };
-            let batch = match batch {
+            let mut batch = match batch {
                 Ok(batch) => {
                     poll_backoff = POLL_RETRY_INITIAL;
                     batch
@@ -314,6 +314,12 @@ impl ConnectorManager {
                 }
             };
             let had_updates = !batch.updates.is_empty();
+            // Why: stopping here leaves the batch unaccepted, so Telegram sends it again.
+            tokio::select! {
+                _ = cancel.changed() => return,
+                _ = owner_close.changed() => return,
+                _ = self.prepare_updates(&connector_id, &token, &mut batch.updates) => {}
+            }
             if had_updates || batch.next_update_id != offset {
                 match self.accept_batch(connector_id.clone(), batch).await {
                     Ok(()) => {}

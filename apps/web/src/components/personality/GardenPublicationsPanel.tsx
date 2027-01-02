@@ -1,5 +1,6 @@
 import type { ControlMemoryPublication, MemoryPublication, MemoryPublicationsView } from '@animaos/sdk';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useResource } from '../../hooks/useResource';
 import { daemon } from '../../lib/daemon-api';
 
 export type GardenPublicationsProps = {
@@ -44,50 +45,44 @@ function reasonText(reason: string): string {
   return reasons[reason] ?? 'Sharing needs attention. Check the garden connection and current tool permissions.';
 }
 
+interface SharesRead { view: MemoryPublicationsView; uncertain: boolean }
+
 function Publications({ agentId, disabled = false, load = daemon.memoryPublications, control = daemon.controlMemoryPublication }: GardenPublicationsProps) {
   const [expanded, setExpanded] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const [view, setView] = useState<MemoryPublicationsView | null>(null);
-  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [uncertain, setUncertain] = useState(false);
-  const [error, setError] = useState('');
-  const active = useRef<AbortController | null>(null);
+  const read = useCallback(async (signal: AbortSignal): Promise<SharesRead> => ({
+    view: await load(agentId, { signal }).catch(() => {
+      throw new Error('Could not load selected shares. Refresh to check their current state.');
+    }),
+    uncertain: false,
+  }), [agentId, load]);
+  const shares = useResource(read, { enabled: expanded });
+  const { refresh, loading, setError } = shares;
+  const view = shares.data?.view;
+  const uncertain = shares.data?.uncertain ?? false;
+  const error = shares.error instanceof Error ? shares.error.message : '';
   const mutating = useRef(false);
-  useEffect(() => {
-    if (!expanded) return;
-    void refresh;
-    const controller = new AbortController();
-    active.current = controller;
-    void load(agentId, { signal: controller.signal }).then(next => {
-      if (controller.signal.aborted) return;
-      setView(next); setError(''); setUncertain(false);
-    }, () => {
-      if (!controller.signal.aborted) setError('Could not load selected shares. Refresh to check their current state.');
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [agentId, expanded, refresh, load]);
 
   async function change(row: MemoryPublication, action: ControlMemoryPublication['action']) {
-    const signal = active.current?.signal;
+    const signal = shares.signal();
     if (!signal || signal.aborted || disabled || loading || uncertain || mutating.current) return;
-    mutating.current = true; setBusy(true); setError('');
+    mutating.current = true; setBusy(true); setError(undefined);
     try {
       await control(agentId, row.id, { expectedRevision: row.revision, action });
-      if (!signal.aborted) { setLoading(true); setRefresh(value => value + 1); }
+      if (!signal.aborted) refresh();
     } catch {
       if (!signal.aborted) {
-        setUncertain(true);
-        setError('The change could not be confirmed. Refresh selected shares before trying again.');
+        shares.setData(current => current && { ...current, uncertain: true });
+        setError(new Error('The change could not be confirmed. Refresh selected shares before trying again.'));
       }
     } finally {
       mutating.current = false;
-      if (!signal.aborted) setBusy(false);
+      setBusy(false);
     }
   }
 
   return <div className="workspace-context-publications">
-    <button type="button" className="settings-item-action" aria-expanded={expanded} disabled={busy} onClick={() => { if (!expanded) setLoading(true); setExpanded(value => !value); }}>
+    <button type="button" className="settings-item-action" aria-expanded={expanded} disabled={busy} onClick={() => setExpanded(value => !value)}>
       {expanded ? 'Hide selected shares' : 'Show selected shares'}
     </button>
     {expanded && <>
@@ -113,7 +108,7 @@ function Publications({ agentId, disabled = false, load = daemon.memoryPublicati
         </ul>
         {view.omitted > 0 && <p>{view.omitted} older shares are not shown.</p>}
       </>}
-      <button type="button" className="settings-item-action" aria-label="Refresh selected shares" disabled={busy || loading} onClick={() => { setLoading(true); setRefresh(value => value + 1); }}>Refresh selected shares</button>
+      <button type="button" className="settings-item-action" aria-label="Refresh selected shares" disabled={busy || loading} onClick={refresh}>Refresh selected shares</button>
     </>}
   </div>;
 }

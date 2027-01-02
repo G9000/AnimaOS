@@ -1,12 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { SkillDraft } from '@animaos/sdk';
 
+import { useRenderScope } from '../../hooks/useRenderScope';
+import { useResource } from '../../hooks/useResource';
 import { daemon } from '../../lib/daemon-api';
 import { learningReviewsChanged } from '../../lib/inbox-events';
 import { revealInvisible } from '../../lib/skills';
 import { SkillSupportingFiles } from '../skills/SkillSupportingFiles';
 
 type Outcome = 'kept' | 'discarded';
+
+const NONE: SkillDraft[] = [];
+
+const loadPending = (signal: AbortSignal) =>
+  daemon.listSkillDrafts({ status: 'pending', signal });
 
 export function SessionSkillDrafts({
   sessionId,
@@ -21,32 +28,18 @@ export function SessionSkillDrafts({
   enabled: boolean;
   onReview?: () => void;
 }) {
-  const [drafts, setDrafts] = useState<SkillDraft[]>([]);
+  const { data: pending = NONE } = useResource(loadPending, {
+    enabled,
+    version: useRenderScope(version, epoch),
+  });
+  const drafts = pending.filter(
+    (draft) =>
+      draft.proposedBy?.sessionId === sessionId && draft.problem === null,
+  );
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    daemon
-      .listSkillDrafts({ status: 'pending', signal: controller.signal })
-      .then(
-        (pending) => {
-          if (controller.signal.aborted) return;
-          setDrafts(
-            pending.filter(
-              (draft) =>
-                draft.proposedBy?.sessionId === sessionId &&
-                draft.problem === null,
-            ),
-          );
-        },
-        () => undefined,
-      );
-    return () => controller.abort();
-  }, [sessionId, version, epoch, enabled]);
 
   const decide = async (draft: SkillDraft, outcome: Outcome) => {
     if (busy) return;

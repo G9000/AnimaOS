@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   DaemonHttpError,
   type Automation,
@@ -9,6 +9,8 @@ import {
 
 import { COMPANION_UNREACHABLE } from '../lib/approvals';
 import { daemon } from '../lib/daemon-api';
+import { useRenderScope } from './useRenderScope';
+import { useResourceData } from './useResource';
 import { useResetOnChange } from './useResetOnChange';
 
 export interface AutomationsOptions {
@@ -39,6 +41,18 @@ export interface AutomationsView {
   ) => Promise<boolean>;
 }
 
+interface AutomationsRead {
+  automations: Automation[];
+  loaded: boolean;
+  readError: string | null;
+}
+
+const NOT_READ: AutomationsRead = {
+  automations: [],
+  loaded: false,
+  readError: null,
+};
+
 function message(error: unknown): string {
   return error instanceof DaemonHttpError
     ? error.message
@@ -51,51 +65,42 @@ export function useAutomations({
   epoch,
   enabled,
 }: AutomationsOptions): AutomationsView {
-  const [automations, setAutomations] = useState<Automation[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [readError, setReadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionStatus, setActionStatus] = useState<number | null>(null);
-  const reading = useRef<AbortController | null>(null);
 
   useResetOnChange([agentId], () => {
-    setAutomations([]);
-    setLoaded(false);
-    setReadError(null);
     setActionError(null);
     setActionStatus(null);
   });
 
-  const load = useCallback(async () => {
-    if (!agentId) return;
-    reading.current?.abort();
-    const controller = new AbortController();
-    reading.current = controller;
-    try {
-      const next = await daemon.listAutomations(agentId, {
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      // Why: keep the same empty list so nothing renders again.
-      setAutomations((previous) =>
-        previous.length === 0 && next.length === 0 ? previous : next,
-      );
-      setReadError(null);
-      setLoaded(true);
-    } catch (caught) {
-      if (controller.signal.aborted) return;
-      setReadError(message(caught));
-      setLoaded(true);
-    }
-  }, [agentId]);
-
-  useEffect(() => {
-    if (!enabled || !agentId) return;
-    // eslint-disable-next-line react/set-state-in-effect
-    void load();
-  }, [enabled, agentId, version, epoch, load]);
-
-  useEffect(() => () => reading.current?.abort(), []);
+  const read = useCallback(
+    async (
+      signal: AbortSignal,
+      current: () => AutomationsRead | undefined,
+    ): Promise<AutomationsRead> => {
+      const shown = current() ?? NOT_READ;
+      try {
+        const automations = await daemon.listAutomations(agentId!, { signal });
+        // Why: keep the same empty list so nothing renders again.
+        return automations.length === 0 &&
+          shown.loaded &&
+          shown.automations.length === 0 &&
+          shown.readError === null
+          ? shown
+          : { automations, loaded: true, readError: null };
+      } catch (caught) {
+        return { ...shown, loaded: true, readError: message(caught) };
+      }
+    },
+    [agentId],
+  );
+  const {
+    data: { automations, loaded, readError },
+    refresh: load,
+  } = useResourceData(agentId ? read : null, NOT_READ, {
+    enabled,
+    version: useRenderScope(version, epoch),
+  });
 
   const refresh = useCallback(() => void load(), [load]);
 

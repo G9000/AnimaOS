@@ -12,13 +12,16 @@ for (const key of Object.keys(process.env)) {
 Object.assign(process.env, isolated);
 
 const args = process.argv.slice(2);
+// Why: separate Cargo commands pick different dependency features and build the daemon again.
+const packages =
+  args[0] === '--workspace' ? [args.shift()!] : ['-p', 'anima-daemon'];
 if (args[0] === '--') args.shift();
 
 try {
   // Report every failing test binary in one run, not only the first.
   process.exitCode = await runTask(
     'cargo',
-    ['test', '-p', 'anima-daemon', '--no-fail-fast', ...args],
+    ['test', ...packages, '--no-fail-fast', ...args],
     {
       cwd: fileURLToPath(new URL('../../..', import.meta.url)),
     },

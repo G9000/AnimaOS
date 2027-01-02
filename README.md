@@ -8,7 +8,7 @@ AnimaOS brings persistent AI agents, memory, tools, and automations into one per
 
 Talk to anima in the web console or through a connected chat app. Give it work to do, let it bring in helpers, and follow its plans, actions, and results in the same place. Its context carries across conversations through saved memory and reusable skills.
 
-This repository contains the system: a reusable Rust agent runtime, the daemon that hosts it, a TypeScript SDK, CLI and terminal UI, and the web console.
+This repository contains the system: a reusable Rust agent runtime, the daemon that hosts it, a TypeScript SDK and CLI, and the web console.
 
 ## What you can do
 
@@ -56,7 +56,8 @@ own words.
 
 ## Development quick start
 
-Install Bun and Rust. Building the built-in Whisper engine also needs a C++
+Install Bun, then install Rust with rustup. SQLx requires Rust 1.94 or newer. The
+checkout selects Rust 1.94.1 with Clippy and rustfmt. Building Whisper also needs a C++
 compiler, CMake and libclang. On Windows, install the Visual Studio C++ Build
 Tools with **C++ CMake tools for Windows** and LLVM. If LLVM is unavailable,
 you can provision libclang for this checkout with
@@ -81,22 +82,23 @@ For UI work, `bun dev --no-build` starts the last debug daemon without checking 
 
 Run the optional surfaces explicitly from the repository root:
 
-| Command                  | Starts                                                 |
-| ------------------------ | ------------------------------------------------------ |
-| `bun dev`                | Daemon/API and web console                             |
-| `bun run dev:docs`       | User and contributor documentation sites               |
-| `bun run dev:game`       | Village game host and browser                          |
-| `bun run dev:all`        | Daemon/API, web, both docs sites, and game             |
+| Command            | Starts                                   |
+| ------------------ | ---------------------------------------- |
+| `bun dev`          | Daemon/API and web console               |
+| `bun run dev:docs` | User and contributor documentation sites |
+| `bun run dev:all`  | Daemon/API, web, and both docs sites     |
 
-Docs and game commands run independently of the assistant daemon. The game keeps its own ports, saves, model-connection resolution and explicit durable-engine configuration; see the [Village instructions](poc/village/README.md). Install its dependencies once from `poc/village` with `bun install`.
+The documentation sites can run without the assistant daemon.
 
-Rust build outputs share a 32 GiB budget under `target/cargo`. The wrapped build and test commands clean inactive output when needed and check running builds every 15 seconds, stopping their own command if it exceeds the budget. Running Anima and Village instances are protected. Tests and `bun run rust:clippy` share `target/cargo/validation` so they don't hold the dev build lock. Avoid creating a new target folder for each feature. Development and test profiles keep limited debug information and disable incremental state by default. The dev launcher enables it only for `anima-daemon` within the same budget.
+Rust build outputs share a 64 GiB budget under `target/cargo` in the main checkout and 32 GiB in each worktree. The wrapped build and test commands clean inactive output when needed and check running builds every 15 seconds, stopping their own command if it exceeds the budget. Running Anima instances are protected. Tests and `bun run rust:clippy` share `target/cargo/validation` so they don't hold the dev build lock. Avoid creating a new target folder for each feature. Development and test profiles keep limited debug information and turn off incremental state for every crate except `anima-daemon`, which is large enough to be worth it. That state takes over 12 GiB, so tests and Clippy skip it in worktrees.
 
-Use `bun run rust:cache:status` to inspect cache size. For an explicit full reset, stop programs/builds using the cache, then run `bun run rust:cache:clean`; later builds will recompile. The maximum managed cache budget is 32 GiB. `ANIMA_RUST_CACHE_BUDGET_GIB` can lower it; higher values, including inherited overrides, are capped at 32 GiB, and child commands receive the effective limit. Checks permit temporary overshoot between scans, and raw Cargo commands or explicitly selected external target directories are outside the wrapper's live monitoring.
+On Windows, wrapped Rust builds from every checkout start one at a time and wait until a quarter of the memory, at most 10 GiB, is free. A waiting build says so and stops with an error after 30 minutes.
+
+Use `bun run rust:cache:status` to inspect cache size. For an explicit full reset, stop programs/builds using the cache, then run `bun run rust:cache:clean`; later builds will recompile. `ANIMA_RUST_CACHE_BUDGET_GIB` can lower the budget; higher values, including inherited overrides, are capped at the same limits, and child commands receive the effective limit. Checks permit temporary overshoot between scans, and raw Cargo commands or explicitly selected external target directories are outside the wrapper's live monitoring.
 
 Each Git worktree has its own packages and build cache. Run `bun run worktrees:install-hook` once per clone to clean them up after every `git pull` or merge in the main folder. The hook runs in the background and logs to `.git/anima-worktree-cleanup.log`. Use `bun run worktrees:status` to preview and `bun run worktrees:clean` to run it yourself.
 
-It covers worktrees under `~/.t3/worktrees/<repo>`, `~/.codex/worktrees` and `.claude/worktrees`. It removes one only when its commits are on `main` or its exact commit was merged by a pull request, nothing is uncommitted, no program is using it, it has no ignored local files such as `.env`, and it has been idle for two hours. Branches stay. `test-output` and notes or screenshots left in `target` are copied to `test-output/removed-worktrees`, or to `.git/removed-worktrees` in a repository that doesn't ignore `test-output`. Any other worktree keeps its files and loses only the Rust output Cargo can rebuild after 24 idle hours. The main folder loses that output after a week unused, or oldest first when it passes 32 GiB. Finished programs stay. Protect a worktree with `git worktree lock <path>`.
+It covers worktrees under `~/.t3/worktrees/<repo>`, `~/.codex/worktrees` and `.claude/worktrees`. It removes one only when its commits are on `main` or its exact commit was merged by a pull request, nothing is uncommitted, no program is using it, it has no ignored local files such as `.env`, and it has been idle for two hours. Branches stay. `test-output` and notes or screenshots left in `target` are copied to `test-output/removed-worktrees`, or to `.git/removed-worktrees` in a repository that doesn't ignore `test-output`. Any other worktree keeps its files and loses only the Rust output Cargo can rebuild after 24 idle hours. The main folder loses that output after a week unused, or oldest first when it passes 64 GiB. Finished programs stay. Protect a worktree with `git worktree lock <path>`.
 
 The same cleanup works in other local repositories whose default branch is `main`. Run `bun run worktrees:install-hook <path>` from here. Their hook calls this checkout, so nothing is added to their tracked files.
 
@@ -114,17 +116,17 @@ Use [`anima-harness`](packages/core-rust/crates/anima-harness) for a builder wit
 
 Reusable engine code lives in `packages/`; runnable backend processes live in `hosts/`; user-facing surfaces live in `apps/`. Host selection stays in `tools/workspace-dev`.
 
-| Path                                                    | What lives there                                                                                                                                                                              |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core-rust`                                    | The reusable Rust runtime: `anima-core`, `anima-memory`, `anima-swarm`, `anima-schedule`, `anima-harness`, model adapters, and document support. The core stays independent of backend hosts. |
-| `hosts/rust-daemon`                                     | `anima-daemon`, the runnable Axum host. It exposes HTTP and SSE, and embeds the Telegram and Discord connectors.                                                                              |
-| `packages/sdk`                                          | The public TypeScript client for the daemon. It owns the shared TypeScript types.                                                                                                             |
-| `packages/cli`, `packages/ui`                           | The `animaos` command line and shared web components. Both are thin clients of the daemon.                                                                                                    |
-| `apps/web`                                              | The companion web console (React and Vite).                                                                                                                                                   |
-| `apps/docs`, `apps/contributor-docs`                    | The two Astro documentation sites.                                                                                                                                                            |
-| `tools/workspace-dev`                                   | The `bun dev` launcher, which picks the host and starts the browser apps.                                                                                                                     |
-| `deploy/vps`                                            | Docker Compose, Caddy and the daemon image for a one-owner server.                                                                                                                            |
-| `design/`                                               | The pen.dev design file and the orb shader.                                                                                                                                                   |
+| Path                                 | What lives there                                                                                                                                                                              |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core-rust`                 | The reusable Rust runtime: `anima-core`, `anima-memory`, `anima-swarm`, `anima-schedule`, `anima-harness`, model adapters, and document support. The core stays independent of backend hosts. |
+| `hosts/rust-daemon`                  | `anima-daemon`, the runnable Axum host. It exposes HTTP and SSE, and embeds the Telegram and Discord connectors.                                                                              |
+| `packages/sdk`                       | The public TypeScript client for the daemon. It owns the shared TypeScript types.                                                                                                             |
+| `packages/cli`, `packages/ui`        | The `animaos` command line and shared web components. Both are thin clients of the daemon.                                                                                                    |
+| `apps/web`                           | The companion web console (React and Vite).                                                                                                                                                   |
+| `apps/docs`, `apps/contributor-docs` | The two Astro documentation sites.                                                                                                                                                            |
+| `tools/workspace-dev`                | The `bun dev` launcher, which picks the host and starts the browser apps.                                                                                                                     |
+| `deploy/vps`                         | Docker Compose, Caddy and the daemon image for a one-owner server.                                                                                                                            |
+| `design/`                            | The pen.dev design file and the orb shader.                                                                                                                                                   |
 
 More detail: [Rust daemon architecture](docs/rust-daemon-architecture.md), [swarm architecture](docs/swarm-architecture.md).
 
@@ -156,8 +158,7 @@ bun run lint               # lint workspace code
 
 bun dev                    # daemon/API + web console (same as bun dev --host rust)
 bun run dev:docs           # user and contributor docs only
-bun run dev:game           # Village game host + browser
-bun run dev:all            # all development services, including the game
+bun run dev:all            # all development services
 bun run daemon             # the Rust daemon only
 bun run web                # the web console only (daemon must be running)
 ```
@@ -209,6 +210,11 @@ Set provider environment variables on the daemon. `run`, `chat` and `launch` rej
 ## Tech stack
 
 Rust (Axum, SQLite), Bun, TypeScript, React, Vite, Tailwind, Vitest, Playwright, and pen.dev for design.
+
+## Security
+
+See [Security and private reporting](SECURITY.md) for how to report a concern,
+check dependencies and verify release inputs.
 
 ## License
 
