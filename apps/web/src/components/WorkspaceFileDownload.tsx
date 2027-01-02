@@ -1,5 +1,5 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useResetOnChange } from '../hooks/useResetOnChange';
+import { useContext, type ReactNode } from 'react';
+import { useFileDownload } from '../hooks/useFileDownload';
 import { daemon } from '../lib/daemon-api';
 import { ChatExportScope } from './sessions/ChatExportDownload';
 
@@ -60,70 +60,14 @@ export function FileDownloadButton({
   children?: ReactNode;
   fetchFile: (signal: AbortSignal) => Promise<Blob>;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const controller = useRef<AbortController | null>(null);
-  const urls = useRef(new Map<string, number>());
-  const contextKey = path;
-  const boundContext = useRef(contextKey);
-  useResetOnChange([contextKey], () => {
-    setBusy(false);
-    setError(null);
-  });
-  useEffect(() => {
-    boundContext.current = contextKey;
-    const ownedUrls = urls.current;
-    return () => {
-      controller.current?.abort();
-      controller.current = null;
-      for (const [blobUrl, timer] of ownedUrls) {
-        window.clearTimeout(timer);
-        URL.revokeObjectURL(blobUrl);
-      }
-      ownedUrls.clear();
-    };
-  }, [contextKey]);
-
-  const download = async () => {
-    if (controller.current) return;
-    const operation = new AbortController();
-    controller.current = operation;
-    setBusy(true);
-    setError(null);
-    const active = () =>
-      boundContext.current === contextKey &&
-      controller.current === operation &&
-      !operation.signal.aborted;
-    try {
-      const blob = await fetchFile(operation.signal);
-      if (!active()) return;
-      const blobUrl = URL.createObjectURL(blob);
-      const timer = window.setTimeout(() => {
-        URL.revokeObjectURL(blobUrl);
-        urls.current.delete(blobUrl);
-      }, 0);
-      urls.current.set(blobUrl, timer);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = path.split('/').at(-1)!;
-      link.click();
-    } catch (caught) {
-      if (active())
-        setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      if (active()) {
-        controller.current = null;
-        setBusy(false);
-      }
-    }
-  };
+  const { busy, error, start } = useFileDownload(path);
   return (
     <span>
       <button
         type="button"
         className="text-accent underline underline-offset-2"
         disabled={busy}
-        onClick={() => void download()}
+        onClick={() => void start(fetchFile)}
       >
         {busy ? 'Preparing download…' : (children ?? 'Download file')}
       </button>

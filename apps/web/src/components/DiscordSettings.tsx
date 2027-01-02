@@ -1,5 +1,7 @@
+import { useLatest } from '../hooks/useLatest';
+import { useRenderScope } from '../hooks/useRenderScope';
 import { useResetOnChange } from '../hooks/useResetOnChange';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type {
   DiscordConnector,
   CreateDiscordConnectorInput,
@@ -531,9 +533,8 @@ export function DiscordSettings(p: DiscordSettingsProps) {
   const [checked, setChecked] = useState<DiscordBotCheck | null>(null);
   const [checking, setChecking] = useState(false);
   const request = useRef(0);
-  const invalidateCheck = useCallback(() => {
-    request.current += 1;
-  }, []);
+  const scope = useRenderScope(p.agentId, p.online, p.epoch);
+  const currentScope = useLatest(scope);
   useResetOnChange([p.agentId], () => {
     setGuild('');
     setChannel('');
@@ -544,10 +545,6 @@ export function DiscordSettings(p: DiscordSettingsProps) {
     setChecked(null);
     setChecking(false);
   });
-  useLayoutEffect(() => {
-    invalidateCheck();
-    return invalidateCheck;
-  }, [p.agentId, p.online, p.epoch, invalidateCheck]);
   const disabled = Boolean(
     p.disabled ||
     p.online === false ||
@@ -567,13 +564,15 @@ export function DiscordSettings(p: DiscordSettingsProps) {
       (isDiscordSnowflake(guild) && isDiscordSnowflake(channel)));
   const check = async () => {
     const revision = ++request.current;
+    const isCurrent = () =>
+      revision === request.current && currentScope.current === scope;
     setChecked(null);
     setChecking(true);
     try {
       const result = await p.check(token.trim());
-      if (revision === request.current) setChecked(result);
+      if (isCurrent()) setChecked(result);
     } finally {
-      if (revision === request.current) setChecking(false);
+      if (isCurrent()) setChecking(false);
     }
   };
   const create = () => {

@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import {
   daemon,
   type DiscordConnector,
@@ -12,15 +6,18 @@ import {
   type DiscordConnectorSettings,
   type DiscordBotCheck,
 } from '../lib/daemon-api';
+import { createConnection } from '../lib/connection';
 import { safeDiscordError } from '../lib/discord';
-import { useConnectorLifetime } from './useConnectorLifetime';
+import { useScopedValue } from './useScopedValue';
 
 export const DISCORD_STATUS_POLL_MS = 10_000;
-interface StatusRead {
-  generation: number;
-  revision: number;
-  promise: Promise<void>;
-}
+
+const createDiscord = (agentId: string | null, online: boolean) =>
+  createConnection<DiscordConnector[]>({
+    empty: [],
+    load: agentId && online ? () => daemon.discordConnectors(agentId) : null,
+    describeError: safeDiscordError,
+  });
 
 export function useDiscordIntegrations(
   agentId: string | null,
@@ -28,225 +25,57 @@ export function useDiscordIntegrations(
   online = true,
   epoch = 0,
 ) {
-  const { token, isCurrent } = useConnectorLifetime(agentId, online, epoch);
-  const lifetime = useRef(0);
-  const mutation = useRef(0);
-  const activeAgent = useRef(agentId);
-  const statusRead = useRef<StatusRead | null>(null);
-  const inFlight = useRef(false);
-  const [owner, setOwner] = useState(agentId);
-  const [connectors, setConnectors] = useState<DiscordConnector[]>([]);
-  const [loading, setLoading] = useState(Boolean(agentId));
-  const [available, setAvailable] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [previousToken, setPreviousToken] = useState(token);
-  if (previousToken !== token) {
-    setPreviousToken(token);
-    setOwner(agentId);
-    setConnectors([]);
-    setBusy(null);
-    setError(null);
-    setAvailable(false);
-    setLoading(Boolean(agentId) && online);
-  }
-  useLayoutEffect(() => {
-    lifetime.current++;
-    mutation.current++;
-    activeAgent.current = agentId;
-    inFlight.current = false;
-    statusRead.current = null;
-    return () => {
-      activeAgent.current = null;
-    };
-  }, [agentId, online, epoch]);
-  const readStatus = useCallback(
-    async (preserveError = false): Promise<void> => {
-      if (
-        !isCurrent(token) ||
-        !agentId ||
-        activeAgent.current !== agentId ||
-        inFlight.current
-      )
-        return;
-      const generation = lifetime.current;
-      // Why: wait for an older read to settle before the one a change requires.
-      while (statusRead.current?.generation === generation) {
-        const previous = statusRead.current;
-        await previous.promise;
-        if (
-          generation !== lifetime.current ||
-          !isCurrent(token) ||
-          activeAgent.current !== agentId ||
-          inFlight.current
-        )
-          return;
-        if (previous.revision === mutation.current) return;
-      }
-      const revision = mutation.current;
-      const claim: StatusRead = {
-        generation,
-        revision,
-        promise: Promise.resolve(),
-      };
-      statusRead.current = claim;
-      setLoading(true);
-      claim.promise = (async () => {
-        try {
-          const listed = await daemon.discordConnectors(agentId);
-          if (
-            !isCurrent(token) ||
-            generation !== lifetime.current ||
-            revision !== mutation.current
-          )
-            return;
-          setConnectors(listed);
-          setAvailable(true);
-          if (!preserveError) setError(null);
-        } catch (caught) {
-          if (
-            !isCurrent(token) ||
-            generation !== lifetime.current ||
-            revision !== mutation.current
-          )
-            return;
-          setAvailable(false);
-          setError((current) =>
-            preserveError && current ? current : safeDiscordError(caught),
-          );
-        } finally {
-          if (statusRead.current === claim) statusRead.current = null;
-          if (generation === lifetime.current && isCurrent(token))
-            setLoading(false);
-        }
-      })();
-      await claim.promise;
-    },
-    [agentId, token, isCurrent],
+  const discord = useScopedValue(
+    () => createDiscord(agentId, online),
+    agentId,
+    online,
+    epoch,
   );
-  useEffect(() => {
-    void readStatus();
-  }, [readStatus]);
-  useEffect(() => {
-    if (!online || !active || !agentId) return;
-    void readStatus(true);
-    const timer = setInterval(() => {
-      if (!inFlight.current && statusRead.current === null)
-        void readStatus(true);
-    }, DISCORD_STATUS_POLL_MS);
-    return () => clearInterval(timer);
-  }, [active, agentId, online, readStatus]);
-  const action = useCallback(
-    async (
-      kind: string,
-      run: () => Promise<DiscordConnector | void>,
-      removedId?: string,
-    ) => {
-      if (
-        !isCurrent(token) ||
-        !agentId ||
-        activeAgent.current !== agentId ||
-        inFlight.current
-      )
-        return false;
-      const generation = lifetime.current;
-      const revision = ++mutation.current;
-      inFlight.current = true;
-      setBusy(kind);
-      setError(null);
-      setAvailable(false);
-      try {
-        const connector = await run();
-        if (
-          !isCurrent(token) ||
-          generation !== lifetime.current ||
-          revision !== mutation.current
-        )
-          return false;
-        setConnectors((current) =>
-          connector
-            ? [...current.filter((c) => c.id !== connector.id), connector]
-            : current.filter((c) => c.id !== removedId),
-        );
-        return true;
-      } catch (caught) {
-        if (
-          isCurrent(token) &&
-          generation === lifetime.current &&
-          revision === mutation.current
-        )
-          setError(safeDiscordError(caught));
-        return false;
-      } finally {
-        if (
-          isCurrent(token) &&
-          generation === lifetime.current &&
-          revision === mutation.current
-        ) {
-          inFlight.current = false;
-          setBusy(null);
-          // Why: a failed request may still have
-          // changed something, so read the real state.
-          await readStatus(true);
-        }
-      }
-    },
-    [agentId, readStatus, token, isCurrent],
+  const { data, loading, available, busy, error } = useSyncExternalStore(
+    discord.subscribe,
+    discord.get,
   );
-  const check = async (botToken: string): Promise<DiscordBotCheck | null> => {
-    if (
-      !isCurrent(token) ||
-      !agentId ||
-      activeAgent.current !== agentId ||
-      inFlight.current
-    )
-      return null;
-    const generation = lifetime.current;
-    const revision = ++mutation.current;
-    inFlight.current = true;
-    setBusy('check');
-    setError(null);
-    try {
-      const checked = await daemon.checkDiscordBot(agentId, botToken);
-      return isCurrent(token) &&
-        generation === lifetime.current &&
-        revision === mutation.current
-        ? checked
-        : null;
-    } catch (caught) {
-      if (
-        isCurrent(token) &&
-        generation === lifetime.current &&
-        revision === mutation.current
-      )
-        setError(safeDiscordError(caught));
-      return null;
-    } finally {
-      if (
-        isCurrent(token) &&
-        generation === lifetime.current &&
-        revision === mutation.current
-      ) {
-        inFlight.current = false;
-        setBusy(null);
-        await readStatus(true);
-      }
-    }
-  };
+  const watch = useCallback(
+    () => (active ? discord.watch(DISCORD_STATUS_POLL_MS) : () => undefined),
+    [discord, active],
+  );
+  useSyncExternalStore(watch, discord.get);
+
+  const change = async (
+    kind: string,
+    run: () => Promise<DiscordConnector | void>,
+    removedId?: string,
+  ) =>
+    (await discord.act({
+      busy: kind,
+      run,
+      apply: (connectors, connector) =>
+        connector
+          ? [...connectors.filter((c) => c.id !== connector.id), connector]
+          : connectors.filter((c) => c.id !== removedId),
+    })) !== null;
+
   return {
-    connectors: owner === agentId && isCurrent(token) ? connectors : [],
+    connectors: data,
     loading,
-    available: owner === agentId && isCurrent(token) && available,
+    available,
     busy,
     error,
-    refresh: () => readStatus(),
-    check,
+    refresh: discord.refresh,
+    check: async (botToken: string): Promise<DiscordBotCheck | null> => {
+      const checked = await discord.act({
+        busy: 'check',
+        run: () => daemon.checkDiscordBot(agentId!, botToken),
+        keepsAccess: true,
+      });
+      return checked?.value ?? null;
+    },
     configure: (
       id: string,
       settings: DiscordConnectorSettings,
       approvedUserIds: string[],
     ) =>
-      action('configure', () =>
+      change('configure', () =>
         daemon.configureDiscordConnector(
           agentId!,
           id,
@@ -255,25 +84,25 @@ export function useDiscordIntegrations(
         ),
       ),
     create: (input: CreateDiscordConnectorInput) =>
-      action('create', () => daemon.createDiscordConnector(agentId!, input)),
+      change('create', () => daemon.createDiscordConnector(agentId!, input)),
     activate: (id: string) =>
-      action('activate', () => daemon.activateDiscordConnector(agentId!, id)),
+      change('activate', () => daemon.activateDiscordConnector(agentId!, id)),
     replace: (id: string, token: string) =>
-      action('replace', () =>
+      change('replace', () =>
         daemon.replaceDiscordCredential(agentId!, id, token),
       ),
     setEnabled: (id: string, enabled: boolean) =>
-      action('enabled', () => daemon.setDiscordEnabled(agentId!, id, enabled)),
+      change('enabled', () => daemon.setDiscordEnabled(agentId!, id, enabled)),
     restart: (id: string) =>
-      action('restart', () => daemon.restartDiscordConnector(agentId!, id)),
+      change('restart', () => daemon.restartDiscordConnector(agentId!, id)),
     retry: (id: string) =>
-      action('retry', () => daemon.retryDiscordDelivery(agentId!, id)),
+      change('retry', () => daemon.retryDiscordDelivery(agentId!, id)),
     suppress: (id: string) =>
-      action('suppress', () =>
+      change('suppress', () =>
         daemon.suppressDiscordUnknownDelivery(agentId!, id),
       ),
     disconnect: (id: string) =>
-      action(
+      change(
         'disconnect',
         () => daemon.deleteDiscordConnector(agentId!, id),
         id,
