@@ -229,12 +229,8 @@ pub(crate) struct ControlPlaneSnapshot {
     #[serde(default)]
     pub(crate) microsoft_file_records:
         Vec<crate::connectors::microsoft_files::model::MicrosoftFileRecord>,
-    #[serde(default)]
-    pub(crate) projects: Vec<crate::projects::ProjectRecord>,
     #[serde(default, rename = "documentEdits")]
     pub(crate) published_files: crate::published_files::PublishedFiles,
-    #[serde(default)]
-    pub(crate) project_creation_receipts: Vec<crate::projects::ProjectCreationReceipt>,
     #[serde(default)]
     pub(crate) discord_connectors: Vec<crate::connectors::discord::DiscordConnectorRecord>,
     #[serde(default)]
@@ -879,9 +875,7 @@ impl ControlPlaneSnapshot {
             outbound,
             drive_records: vec![],
             microsoft_file_records: vec![],
-            projects: vec![],
             published_files: crate::published_files::PublishedFiles::default(),
-            project_creation_receipts: vec![],
             discord_connectors: vec![],
             discord_credential_intents: vec![],
             discord_inbound: vec![],
@@ -1362,6 +1356,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_store_saved_with_projects_still_loads_and_drops_them_on_the_next_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("control-plane.json");
+        let config = super::ControlPlaneStoreConfig::Json(path.clone());
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "version": super::CONTROL_PLANE_STORE_VERSION,
+                "agents": [],
+                "swarms": [],
+                "projects": [{"id": "project_old", "title": "Marketing", "revision": 3}],
+                "projectCreationReceipts": [{"requestKey": "old", "projectId": "project_old"}],
+                "sessions": [{
+                    "id": "chat:old",
+                    "agentId": "agent-1",
+                    "kind": "chat",
+                    "origin": "web",
+                    "title": "Old chat",
+                    "titleSource": "owner",
+                    "createdAtMs": 1,
+                    "lastActivityAtMs": 1,
+                    "projectId": "project_old",
+                    "projectBindingRevision": 4,
+                }],
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let snapshot = super::load_control_plane_snapshot(&config)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(snapshot.sessions.len(), 1);
+        assert_eq!(snapshot.sessions[0].id, "chat:old");
+        super::save_control_plane_snapshot(Some(&config), &snapshot)
+            .await
+            .unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("chat:old"));
+        for gone in ["project_old", "Marketing", "projectCreationReceipts"] {
+            assert!(!saved.contains(gone), "{gone}");
+        }
+        let reloaded = super::load_control_plane_snapshot(&config)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(reloaded.sessions[0].saved_binding_revision, 4);
+    }
+
+    #[tokio::test]
     async fn coordinated_upgrade_keeps_an_independent_exact_version_thirty_two_backup() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("control-plane.json");
@@ -1378,8 +1422,6 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot.version, 32);
         assert!(snapshot.microsoft_file_records.is_empty());
-        assert!(snapshot.projects.is_empty());
-        assert!(snapshot.project_creation_receipts.is_empty());
         assert_eq!(
             snapshot.published_files,
             crate::published_files::PublishedFiles::default()
@@ -1412,8 +1454,6 @@ mod tests {
             .unwrap();
         assert_eq!(upgraded.version, super::CONTROL_PLANE_STORE_VERSION);
         assert!(upgraded.microsoft_file_records.is_empty());
-        assert!(upgraded.projects.is_empty());
-        assert!(upgraded.project_creation_receipts.is_empty());
         assert_eq!(
             upgraded.published_files,
             crate::published_files::PublishedFiles::default()

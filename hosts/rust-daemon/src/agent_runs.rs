@@ -2005,15 +2005,6 @@ impl AgentRunCoordinator {
                     now_ms,
                 ),
             };
-            if accepted.is_some() {
-                crate::projects::validate_queued_witness(&guard, &record)
-                    .map_err(|error| ApiError::conflict(error.to_string()))?;
-            } else {
-                record.project_witness = Some(
-                    crate::projects::capture_run_witness(&guard, &agent_id, &session_id)
-                        .map_err(|error| ApiError::conflict(error.to_string()))?,
-                );
-            }
             record.reasoning_effort = crate::chat_models::effort(&config).map(str::to_owned);
             if system_followup.is_some() {
                 record.system_followup = Some(true);
@@ -2295,7 +2286,6 @@ impl AgentRunCoordinator {
             adapter,
             base,
             mut context,
-            project_context,
         } = admitted;
         let tool_context = tool_context.with_execution_budget(execution_budget.clone(), true);
         // Spec §5.4: turns about to leave the context are summarized first;
@@ -2309,7 +2299,6 @@ impl AgentRunCoordinator {
                     input: &content,
                     config: &frozen_config,
                     files: &accepted_files,
-                    project_context: project_context.as_ref(),
                     tools: &tool_context,
                     adapter: &adapter,
                     deadline: helper_deadline.map(|(_, deadline)| deadline),

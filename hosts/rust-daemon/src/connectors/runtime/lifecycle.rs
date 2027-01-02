@@ -105,18 +105,6 @@ impl ConnectorManager {
                 manager.restore_agent_delete_configuration(&previous).await?;
                 return Err(error);
             }
-            let project_removal = {
-                let mut state = manager.state.write().await;
-                crate::projects::ProjectAgentRemovalCandidate::prepare(&mut state, &agent_id, now_ms())
-            };
-            let project_removal = match project_removal {
-                Ok(candidate) => candidate,
-                Err(_) => {
-                    drop(_transaction);
-                    manager.restore_agent_delete_configuration(&previous).await?;
-                    return Err(ConnectorManagerError::Persistence);
-                }
-            };
             let deletion = HistoryDeletion::agent(&agent_id);
             let (agent_snapshot, previous_connectors, previous_inbound, previous_outbound, previous_schedules, cancelled_queued, previous_runs, previous_sessions, previous_drive, previous_microsoft_files, persist) = {
                 let mut state = manager.state.write().await;
@@ -173,8 +161,7 @@ impl ConnectorManager {
                 // registry until a restart (fix round 1, M2 review).
                 let previous_sessions = state.sessions.remove_for_agent(&agent_id);
                 state.record_history_deletion(deletion.clone());
-                let persist = project_removal.persistence_request(&mut state)
-                    .map_err(|_| ConnectorManagerError::Persistence)?;
+                let persist = state.control_plane_persist_request();
                 (
                     agent_snapshot,
                     previous_connectors,
@@ -190,23 +177,7 @@ impl ConnectorManager {
                 )
             };
 
-            let mut persist = Some(persist);
-            let mut saved = Err(std::io::Error::other("Project deletion save was superseded"));
-            for _ in 0..3 {
-                let request = match persist.take() {
-                    Some(request) => request,
-                    None => {
-                        let mut state = manager.state.write().await;
-                        match project_removal.persistence_request(&mut state) {
-                            Ok(request) => request,
-                            Err(_) => break,
-                        }
-                    }
-                };
-                saved = request.save_project_candidate().await;
-                if !saved.as_ref().is_err_and(crate::state::is_superseded_control_plane_save) { break; }
-            }
-            if let Err(error) = saved {
+            if persist.save().await.is_err() {
                 {
                     let mut state = manager.state.write().await;
                     for (connector_id, connector) in previous_connectors {
@@ -233,11 +204,6 @@ impl ConnectorManager {
                             .restore_removed_agent(agent_snapshot)
                             .map_err(|_| ConnectorManagerError::Persistence)?;
                     }
-                    if crate::control_plane_store::is_durability_uncertain(&error) {
-                        project_removal.fence_uncertain(&state);
-                    } else {
-                        project_removal.rollback(&mut state);
-                    }
                 }
                 manager.restore_agent_delete_configuration(&previous).await?;
                 drop(_transaction);
@@ -247,7 +213,6 @@ impl ConnectorManager {
             // announced; their controls go with them.
             {
                 let mut state = manager.state.write().await;
-                project_removal.publish(&mut state).map_err(|_| ConnectorManagerError::Persistence)?;
                 state.finalize_removed_agent_mcp(&agent_id);
                 state.erase_removed_agent_records(&agent_id);
                 for (_, cancelled) in &cancelled_queued {

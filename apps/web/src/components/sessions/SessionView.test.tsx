@@ -348,18 +348,13 @@ describe('input controls', () => {
     expect(screen.queryByRole('button', { name: 'Use checks' })).toBeNull();
   });
 
-  it('limits source coverage to project chat and clears it for a dedicated browser task', () => {
+  it('clears selected checks for a dedicated browser task', () => {
     const composer = {
       ...composerWith(false),
-      draft: 'Summarize the project sources',
+      draft: 'Reply with "Approved"',
     };
-    const view = renderView({ session: sessionFixture('plain'), composer });
-    expect(screen.queryByRole('button', { name: 'Use checks' })).toBeNull();
-    const session = sessionFixture('project', {
-      projectId: 'reports',
-      projectBindingRevision: 1,
-    });
-    view.rerender({ session });
+    const session = sessionFixture('plain');
+    const view = renderView({ session, composer });
     fireEvent.click(screen.getByRole('button', { name: 'Use checks' }));
     view.rerender({
       session,
@@ -992,9 +987,7 @@ describe('SessionView', () => {
     });
     expect(meter).toHaveAttribute('max', '1000');
     expect(meter).toHaveAttribute('value', '820');
-    expect(
-      screen.getByText(/82% of Nova’s working memory/),
-    ).toBeVisible();
+    expect(screen.getByText(/82% of Nova’s working memory/)).toBeVisible();
     for (const excluded of [
       'instructions',
       'tool schemas',
@@ -1812,7 +1805,10 @@ describe('SessionView', () => {
 describe('image backend compatibility', () => {
   it('keeps image history in flight during text deltas and refreshes on image work', async () => {
     const live = emptyLiveRun(runFixture('live', { status: 'running' }));
-    const view = renderView({ session: sessionFixture('chat:1'), runs: [live] });
+    const view = renderView({
+      session: sessionFixture('chat:1'),
+      runs: [live],
+    });
     await act(async () => {});
     const first = vi.mocked(daemon.images.list).mock.calls[0][2]?.signal;
     for (let i = 1; i <= 3; i++) {
@@ -1838,10 +1834,15 @@ describe('image backend compatibility', () => {
     await act(async () => {});
     expect(first?.aborted).toBe(true);
     expect(daemon.images.list).toHaveBeenCalledTimes(2);
-    view.rerender({ runs: [{ ...live, tools: [{ ...image, status: 'success' }] }] });
+    view.rerender({
+      runs: [{ ...live, tools: [{ ...image, status: 'success' }] }],
+    });
     await act(async () => {});
     expect(daemon.images.list).toHaveBeenCalledTimes(3);
-    view.rerender({ contextRefreshKey: 'resync', runs: [{ ...live, tools: [{ ...image, status: 'success' }] }] });
+    view.rerender({
+      contextRefreshKey: 'resync',
+      runs: [{ ...live, tools: [{ ...image, status: 'success' }] }],
+    });
     await act(async () => {});
     expect(daemon.images.list).toHaveBeenCalledTimes(4);
   });

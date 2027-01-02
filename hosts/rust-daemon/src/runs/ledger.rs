@@ -290,6 +290,16 @@ pub(crate) struct SteeredKey {
     pub(crate) input: Option<RunInput>,
 }
 
+// Why: reports waiting for the owner hashed this value before Projects was
+// removed. Without it they could no longer be accepted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SavedBinding {
+    session_binding_revision: u64,
+    #[serde(skip_deserializing)]
+    project: Option<()>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RunRecord {
@@ -375,10 +385,12 @@ pub(crate) struct RunRecord {
     /// Requested effort frozen with this turn's resolved primary selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) reasoning_effort: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) project_witness: Option<crate::projects::QueuedProjectWitness>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) project_context: Option<crate::projects::ProjectContextManifest>,
+    #[serde(
+        default,
+        rename = "projectWitness",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) saved_binding: Option<SavedBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) recovery: Option<super::recovery::RecoveryRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -477,8 +489,7 @@ impl RunRecord {
             provider: start.provider,
             parent_run_id: start.parent_run_id,
             reasoning_effort: None,
-            project_witness: None,
-            project_context: None,
+            saved_binding: None,
             recovery: None,
             recovery_of: None,
             recovery_attempt: 0,

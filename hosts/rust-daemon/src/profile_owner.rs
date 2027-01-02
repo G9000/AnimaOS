@@ -105,7 +105,7 @@ pub(crate) fn ownership_lost_error() -> io::Error {
 }
 
 impl ProfileOwner {
-    /// Canonical profile payloads excluded from read-only project knowledge grants.
+    /// Canonical profile payloads that local skill sources may not read.
     pub(crate) fn protected_paths(&self) -> Vec<PathBuf> {
         self.0
             .files

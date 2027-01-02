@@ -639,10 +639,6 @@ impl RunActionJournal {
         {
             return Err("Native action run is no longer running".into());
         }
-        if starting {
-            crate::projects::validate_active_lease(state, record)
-                .map_err(|error| error.to_string())?;
-        }
         Ok(())
     }
 

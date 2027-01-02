@@ -2,7 +2,9 @@
 use super::*;
 
 pub(crate) fn cached_multilingual(directory: &std::path::Path) -> MemoryEmbeddingRuntime {
-    offline_project_runtime(directory).expect("offline cached multilingual E5 model")
+    MemoryEmbeddingRuntime::from_provider(
+        offline_e5_provider(directory).expect("offline cached multilingual E5 model"),
+    )
 }
 
 #[derive(Deserialize)]

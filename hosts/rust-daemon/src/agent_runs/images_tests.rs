@@ -312,7 +312,7 @@ async fn changed_image_scope_and_missing_selection_do_not_send() {
         .sessions
         .get_mut(&link.agent_id, &link.session_id)
         .unwrap()
-        .project_binding_revision += 1;
+        .clear_generation += 1;
     let port = Arc::new(Port {
         calls: AtomicUsize::new(0),
         fail: false,

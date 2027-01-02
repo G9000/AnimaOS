@@ -70,7 +70,6 @@ pub(crate) enum Frame {
 struct Scope {
     created: u64,
     generation: u64,
-    project: u64,
 }
 
 async fn scope(state: &SharedDaemonState, key: &OperationKey) -> Result<Scope, ServiceError> {
@@ -84,7 +83,6 @@ async fn scope(state: &SharedDaemonState, key: &OperationKey) -> Result<Scope, S
     Ok(Scope {
         created: chat.created_at_ms,
         generation: chat.clear_generation,
-        project: chat.project_binding_revision,
     })
 }
 

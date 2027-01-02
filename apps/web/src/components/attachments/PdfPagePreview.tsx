@@ -1,15 +1,8 @@
-import type { ProjectKnowledgeBinding, ProjectsClient } from '@animaos/sdk';
 import { useEffect, useRef, useState } from 'react';
 import { useLatest } from '../../hooks/useLatest';
 import { useRenderScope } from '../../hooks/useRenderScope';
 import { daemon } from '../../lib/daemon-api';
 import './PdfPagePreview.css';
-
-export type CitationPageScope = {
-  agentId: string;
-  projectId: string;
-  api: Pick<ProjectsClient, 'previewKnowledgeCitationPage'>;
-};
 
 export type PdfPagePreviewSource =
   | {
@@ -23,13 +16,7 @@ export type PdfPagePreviewSource =
       agentId: string;
       attachmentId: string;
       page: number;
-    }
-  | (CitationPageScope &
-      ProjectKnowledgeBinding & {
-        kind: 'citation';
-        citationId: string;
-        page: number;
-      });
+    };
 
 type PreviewState =
   | { phase: 'closed' }
@@ -49,17 +36,8 @@ export function PdfPagePreview({
   const scope = useRenderScope(
     source.kind,
     source.agentId,
-    source.kind === 'citation' ? source.projectId : source.attachmentId,
-    source.kind === 'attachment'
-      ? source.pageCount
-      : source.kind === 'citation'
-        ? source.citationId
-        : source.page,
-    source.kind !== 'attachment' ? source.page : null,
-    source.kind === 'citation' ? source.projectRevision : null,
-    source.kind === 'citation' ? source.accessEpoch : null,
-    source.kind === 'citation' ? source.memberGeneration : null,
-    source.kind === 'citation' ? source.api : null,
+    source.attachmentId,
+    source.kind === 'attachment' ? source.pageCount : source.page,
   );
   const lastPage =
     source.kind === 'attachment' ? source.pageCount : source.page;
@@ -111,20 +89,12 @@ function PagePreview({
       !current.controller.signal.aborted &&
       requestBoundary.current.generation === generation;
     const selected = latestSource.current;
-    const load =
-      selected.kind === 'citation'
-        ? selected.api.previewKnowledgeCitationPage(
-            selected.projectId,
-            selected.citationId,
-            selected.agentId,
-            { signal: current.controller.signal },
-          )
-        : daemon.previewAttachmentPage(
-            selected.agentId,
-            selected.attachmentId,
-            page,
-            { signal: current.controller.signal },
-          );
+    const load = daemon.previewAttachmentPage(
+      selected.agentId,
+      selected.attachmentId,
+      page,
+      { signal: current.controller.signal },
+    );
     void load
       .then((blob) => {
         if (!active()) return;

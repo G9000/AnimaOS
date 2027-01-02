@@ -24,7 +24,6 @@ impl AgentRunCoordinator {
                     s.agent_id == r.agent_id
                         && s.id == check.session_id
                         && s.clear_generation == check.clear_generation
-                        && s.project_binding_revision == check.project_binding_revision
                         && crate::sessions::goals::visible(&state, s)
                             .iter()
                             .any(|g| g.id == check.goal_id)

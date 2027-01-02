@@ -117,25 +117,9 @@ async fn native_publication_fence_blocks_mutations_and_releases_on_errors() {
             self.writer.take().unwrap().join().unwrap();
         }
     }
-    for change in ["source", "project", "profile"] {
+    for change in ["source", "profile"] {
         for refuse_after_authority in [false, true] {
             let fixture = Fixture::new(false).await;
-            let project = {
-                let mut state = fixture.coordinator.state.write().await;
-                let (project, _) = state
-                    .projects
-                    .create(
-                        crate::projects::ProjectCreateRequest {
-                            request_key: "fence-project".into(),
-                            title: "Fence".into(),
-                            member_agent_ids: vec![fixture.run.agent_id.clone()],
-                            instructions: String::new(),
-                        },
-                        1,
-                    )
-                    .unwrap();
-                project.id
-            };
             let call = call(
                 "publication-fence",
                 "write_file",
@@ -176,7 +160,6 @@ async fn native_publication_fence_blocks_mutations_and_releases_on_errors() {
                     let (release, released) = std::sync::mpsc::sync_channel(0);
                     let writer_state = state.clone();
                     let writer_run = run.clone();
-                    let writer_project = project.clone();
                     let writer = std::thread::spawn(move || {
                         blocked_tx.send(writer_state.try_write().is_err()).unwrap();
                         released
@@ -188,9 +171,6 @@ async fn native_publication_fence_blocks_mutations_and_releases_on_errors() {
                                 state
                                     .sessions
                                     .remove(&writer_run.agent_id, &writer_run.session_id);
-                            }
-                            "project" => {
-                                state.projects.delete(&writer_project, 1, 2).unwrap();
                             }
                             "profile" => state.checkpoint_root = None,
                             _ => unreachable!(),
@@ -232,7 +212,6 @@ async fn native_publication_fence_blocks_mutations_and_releases_on_errors() {
             .unwrap();
             match change {
                 "source" => assert!(!state.sessions.contains(&run.agent_id, &run.session_id)),
-                "project" => assert!(state.projects.records().next().is_none()),
                 "profile" => assert!(state.checkpoint_root.is_none()),
                 _ => unreachable!(),
             }

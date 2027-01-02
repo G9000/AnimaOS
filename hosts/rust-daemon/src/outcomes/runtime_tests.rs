@@ -660,119 +660,7 @@ async fn outcome_correction_denies_a_second_native_effect_even_with_a_different_
 }
 
 #[tokio::test]
-async fn admitted_project_coverage_cannot_accept_after_a_source_changes() {
-    use crate::projects::{
-        AddResourceRequest, ProjectCreateRequest, ProjectMutation, ProjectResourceRole,
-        ProjectResourceTarget, ProjectService,
-    };
-    let model = ScriptedModel::new(vec![Step::Text(vec!["Ready"])]);
-    let fixture = Fixture::new(model.clone());
-    let file = fixture.root.join("brief.txt");
-    std::fs::write(&file, "Synthetic delivery is on Tuesday.").unwrap();
-    add_chat(&fixture.coordinator, &fixture.agent, SESSION).await;
-    let state = coordinator_state(&fixture.coordinator);
-    let project = {
-        let mut guard = state.write().await;
-        let (project, _) = guard
-            .projects
-            .create(
-                ProjectCreateRequest {
-                    request_key: "review-sources".into(),
-                    title: "Review sources".into(),
-                    member_agent_ids: vec![fixture.agent.clone()],
-                    instructions: String::new(),
-                },
-                1,
-            )
-            .unwrap();
-        let session = guard.sessions.get_mut(&fixture.agent, SESSION).unwrap();
-        session.project_id = Some(project.id.clone());
-        session.project_binding_revision = 1;
-        guard
-            .project_access
-            .publish_records(&guard.projects)
-            .unwrap();
-        project
-    };
-    let service = ProjectService::new(
-        state.clone(),
-        fixture.coordinator.control_plane_transactions(),
-    );
-    service
-        .mutate(ProjectMutation::AddResource {
-            id: project.id,
-            input: AddResourceRequest {
-                expected_revision: project.revision,
-                request_key: "include-brief".into(),
-                as_agent_id: fixture.agent.clone(),
-                role: ProjectResourceRole::Reference,
-                label: None,
-                target: ProjectResourceTarget::WorkspaceFile {
-                    path: "brief.txt".into(),
-                },
-                use_in_context: true,
-            },
-        })
-        .await
-        .unwrap();
-    let id = fixture
-        .admit(OutcomeDefinition {
-            criteria: vec![
-                OutcomeCriterion::SourceCoverage {
-                    id: "sources".into(),
-                },
-                OutcomeCriterion::ResponseText {
-                    id: "reply".into(),
-                    contains: "Ready".into(),
-                },
-            ],
-            max_corrections: 0,
-            acceptance: OutcomeAcceptance::OwnerRequired,
-        })
-        .await;
-    let record = fixture.terminal(&id).await;
-    let outcome = record.outcome.as_ref().unwrap();
-    assert_eq!(
-        outcome.status,
-        OutcomeStatus::AwaitingOwner,
-        "{}",
-        fixture.failure_details(&record).await
-    );
-    assert_eq!(
-        outcome.iterations[0].observations[0]
-            .subject_sha256
-            .as_ref(),
-        Some(&outcome.source_sha256)
-    );
-    let request = &model.requests()[0];
-    let original = "Synthetic delivery is on Tuesday.";
-    assert!(
-        request.system.contains(original)
-            || request
-                .messages
-                .iter()
-                .any(|message| message.content.text.contains(original))
-    );
-    std::fs::write(&file, "Synthetic delivery is on Wednesday.").unwrap();
-    let stale = super::owner_report(
-        &state,
-        fixture.coordinator.control_plane_transactions(),
-        &fixture.agent,
-        &id,
-        Some((outcome.revision, outcome.report_sha256.clone().unwrap())),
-    )
-    .await;
-    assert!(stale.is_err());
-    let after = state.read().await.runs.get(&id).unwrap().clone();
-    let changed = after.outcome.as_ref().unwrap();
-    assert_eq!(changed.status, OutcomeStatus::NeedsReview);
-    assert!(changed.accepted_report_sha256.is_none());
-    assert!(after.action_receipts.is_empty());
-    assert_eq!(model.requests().len(), 1);
-}
-
-#[tokio::test]
-async fn unverified_quality_keeps_separate_file_and_source_results_without_retry() {
+async fn unverified_quality_keeps_a_separate_file_result_without_retry() {
     let model = ScriptedModel::new(vec![
         Step::Text(vec!["Everything passed"]),
         Step::Panic("no retry"),
@@ -787,9 +675,6 @@ async fn unverified_quality_keeps_separate_file_and_source_results_without_retry
                 OutcomeCriterion::FileExists {
                     id: "saved".into(),
                     path: path.into(),
-                },
-                OutcomeCriterion::SourceCoverage {
-                    id: "sources".into(),
                 },
                 OutcomeCriterion::Quality {
                     id: "quality".into(),
@@ -815,14 +700,9 @@ async fn unverified_quality_keeps_separate_file_and_source_results_without_retry
     );
     let observations = &outcome.iterations[0].observations;
     assert_eq!(observations[0].verdict, OutcomeVerdict::Met);
-    assert!(observations[1..]
-        .iter()
-        .all(|row| row.verdict == OutcomeVerdict::Inconclusive));
+    assert_eq!(observations.len(), 2);
+    assert_eq!(observations[1].verdict, OutcomeVerdict::Inconclusive);
     assert_eq!(observations[0].subject_sha256, Some(super::digest(bytes)));
-    assert_eq!(
-        observations[1].subject_sha256,
-        Some(outcome.source_sha256.clone())
-    );
     assert_eq!(outcome.consumed_corrections, 0);
     assert!(outcome.accepted_report_sha256.is_none());
     assert!(record.action_receipts.is_empty());

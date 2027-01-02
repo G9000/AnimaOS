@@ -294,33 +294,16 @@ describe('daemon agent requests', () => {
 });
 
 describe('daemon workspace requests', () => {
-  it('requests the project-knowledge picker purpose without changing the workspace picker', async () => {
+  it('opens the workspace folder picker', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockImplementation(async () =>
-        Response.json({ rootPath: 'D:\\Research' }),
-      );
+      .mockResolvedValue(Response.json({ rootPath: 'D:\\Research' }));
     vi.stubGlobal('fetch', fetchMock);
     expect(await daemon.pickWorkspaceFolder()).toEqual({
       rootPath: 'D:\\Research',
     });
-    expect(await daemon.pickKnowledgeFolder()).toEqual({
-      rootPath: 'D:\\Research',
-    });
-    expect(
-      fetchMock.mock.calls.map(([url, init]) => [
-        url,
-        init?.method,
-        init?.body,
-      ]),
-    ).toEqual([
-      ['/api/workspace/pick-folder', 'POST', undefined],
-      [
-        '/api/workspace/pick-folder?purpose=project_knowledge',
-        'POST',
-        undefined,
-      ],
-    ]);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/workspace/pick-folder');
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('POST');
   });
   const workspaceState = {
     configured: true,

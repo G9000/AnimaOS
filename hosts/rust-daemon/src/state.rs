@@ -2,7 +2,6 @@ pub(crate) mod agent_lifecycle;
 mod approval_state;
 mod automation_state;
 mod live_state;
-mod project_persistence;
 pub(crate) mod retired_tools;
 mod run_commit;
 pub(crate) mod run_stop;
@@ -1903,9 +1902,6 @@ pub(crate) fn memory_query_expander_from_env() -> Option<QueryExpander> {
 pub(crate) struct DaemonState {
     pub(crate) published_files: crate::published_files::PublishedFiles,
     pub(crate) publication_store: Option<crate::private_storage::PrivateDirectory>,
-    pub(crate) projects: crate::projects::ProjectRegistry,
-    pub(crate) project_knowledge: crate::projects::knowledge::KnowledgeService,
-    pub(crate) project_access: crate::projects::ProjectAccessRegistry,
     pub(crate) engine_bridge: Option<Arc<crate::engine_bridge::DaemonEngineBridge>>,
     pub(crate) memory: SharedMemoryStore,
     pub(crate) memory_embeddings: SharedMemoryEmbeddings,
@@ -2076,7 +2072,6 @@ pub(crate) struct ControlPlanePersistRequest {
     mcp_candidate: bool,
     mcp_removed_grants: Option<(String, Vec<String>)>,
     bundle_candidate: bool,
-    project_candidate: Option<project_persistence::ProjectCandidateBase>,
     execution_expected_generation: Option<u64>,
 }
 
@@ -2103,7 +2098,6 @@ struct ControlPlaneAcknowledged {
     mcp_removed_grants: Option<(String, Vec<String>)>,
     mcp_grants: HashMap<String, AcknowledgedMcpGrants>,
     bundles: Option<AcknowledgedBundles>,
-    projects: Option<project_persistence::AcknowledgedProjects>,
 }
 
 struct AcknowledgedBundles {
@@ -2336,7 +2330,6 @@ impl ControlPlanePersistRequest {
             }
             return Ok(());
         }
-        self.merge_acknowledged_projects(&acknowledged)?;
         // Ordinary writers may prepare newer snapshots while the candidate
         // saves and before its public patch acquires the state write lock.
         // Merge acknowledged actions under the same persistence ordering,
@@ -2569,13 +2562,6 @@ impl ControlPlanePersistRequest {
                     })
                     .collect();
             }
-            if self.project_candidate.is_some()
-                && crate::control_plane_store::is_durability_uncertain(&error)
-            {
-                acknowledged.revision = self.revision;
-                acknowledged.projects =
-                    Some(project_persistence::acknowledged_projects(&self.snapshot));
-            }
             if self.execution_expected_generation.is_some()
                 && crate::control_plane_store::is_durability_uncertain(&error)
             {
@@ -2594,7 +2580,6 @@ impl ControlPlanePersistRequest {
             return Err(error);
         }
         acknowledged.revision = self.revision;
-        acknowledged.projects = Some(project_persistence::acknowledged_projects(&self.snapshot));
         acknowledged.execution_budgets = Some(self.snapshot.execution_budgets.clone());
         acknowledged.bundles = Some(acknowledged_bundles(&self.snapshot));
         if self.mcp_candidate || acknowledged.mcp_connections.is_some() {
@@ -2761,9 +2746,6 @@ impl DaemonState {
             published_files: crate::published_files::PublishedFiles::default(),
             publication_store: None,
             engine_bridge: None,
-            projects: crate::projects::ProjectRegistry::default(),
-            project_knowledge: crate::projects::knowledge::KnowledgeService::disabled(),
-            project_access: crate::projects::ProjectAccessRegistry::default(),
             memory_embeddings,
             chatgpt_auth: crate::chatgpt_auth::ChatGptAuth::in_memory(),
             provider_keys: crate::provider_keys::KeyPool::open(None, &Default::default())
@@ -2992,7 +2974,6 @@ impl DaemonState {
             mcp_candidate: false,
             mcp_removed_grants: None,
             bundle_candidate: false,
-            project_candidate: None,
             execution_expected_generation: None,
         }
     }
@@ -3122,9 +3103,7 @@ impl DaemonState {
         snapshot.drive_records = self.drive_records.values().cloned().collect();
         snapshot.drive_records.sort_by(|a, b| a.id.cmp(&b.id));
         snapshot.microsoft_file_records = self.microsoft_file_records.values().cloned().collect();
-        snapshot.projects = self.projects.snapshot();
         snapshot.published_files = self.published_files.clone();
-        snapshot.project_creation_receipts = self.projects.creation_receipts_snapshot();
         snapshot
             .microsoft_file_records
             .sort_by(|a, b| a.id.cmp(&b.id));
@@ -3506,19 +3485,6 @@ impl DaemonState {
 
         self.sessions =
             crate::sessions::SessionRegistry::restored(snapshot.sessions, &self.live_agent_ids());
-        let projects = crate::projects::restore_projects(
-            snapshot.projects,
-            snapshot.project_creation_receipts,
-            self,
-        )
-        .map_err(|error| error.to_string())?;
-        // Retire all leases from the replaced state, even when its durable
-        // epochs happen to match. Restored access has a fresh publication root.
-        self.project_access
-            .publish_records(&crate::projects::ProjectRegistry::default())
-            .map_err(|error| error.to_string())?;
-        self.projects = projects.registry;
-        self.project_access = projects.access;
         self.published_files = snapshot.published_files;
         let derived_sessions = self.derive_legacy_sessions();
         let derived_session_count = derived_sessions.len();
@@ -3657,9 +3623,6 @@ impl DaemonState {
             );
         }
 
-        acknowledged.projects = Some(project_persistence::acknowledged_projects(
-            &self.control_plane_snapshot(),
-        ));
         Ok((restored_agents, restored_swarms))
     }
 
@@ -3794,30 +3757,8 @@ impl DaemonState {
             }
         }
         crate::runs::RunLedger::validate(&snapshot.runs)?;
-        for run in &snapshot.runs {
-            crate::projects::validate_run_project_fields(run).map_err(|error| error.to_string())?;
-        }
-        let projects = crate::projects::ProjectRegistry::from_snapshot(
-            snapshot.projects.clone(),
-            snapshot.project_creation_receipts.clone(),
-        )
-        .map_err(|error| error.to_string())?;
-        for project in projects.records() {
-            for member in &project.members {
-                if !persisted_agents
-                    .get(&member.agent_id)
-                    .is_some_and(|agent| !crate::agent_runs::is_helper_config(&agent.state.config))
-                {
-                    return Err("Saved project member is not an existing independent agent".into());
-                }
-            }
-        }
         crate::runs::validate_origin_snapshot(snapshot)?;
         crate::sessions::SessionRegistry::validate(&snapshot.sessions)?;
-        for session in &snapshot.sessions {
-            crate::projects::validate_session_project_fields(session)
-                .map_err(|error| error.to_string())?;
-        }
         crate::runs::validate_helper_snapshot_links(
             &snapshot.runs,
             &persisted_agents,
@@ -4622,7 +4563,6 @@ impl DaemonState {
         &self,
         agent_id: &str,
         room_id: &str,
-        lease: Option<crate::projects::ProjectAccessLease>,
         tools: &mut crate::tools::ToolExecutionContext,
     ) -> Arc<dyn ModelAdapter> {
         let attachments = crate::attachments::model::AttachmentModelAdapter::new(
@@ -4636,9 +4576,9 @@ impl DaemonState {
         )
         .with_workspace_scope_lease(self.workspace_authority.scope_lease());
         tools.text_attachments = Some(attachments.text_reads());
-        Arc::new(crate::fallback_model::FallbackModelAdapter::new(
-            crate::projects::bind_model_adapter(Arc::new(attachments), lease),
-        ))
+        Arc::new(crate::fallback_model::FallbackModelAdapter::new(Arc::new(
+            attachments,
+        )))
     }
 
     fn restore_agent_snapshot(&mut self, mut snapshot: AgentRuntimeSnapshot) -> Result<(), String> {

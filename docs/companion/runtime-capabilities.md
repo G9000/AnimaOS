@@ -35,7 +35,7 @@ Choose a mode during setup or in an agent's Permissions settings. The daemon sav
 | Read only         | Inspect files, search, read pages and answer questions. No file edits, program launches or delegation.                                                                                      |
 | Operate (default) | Edit files, write scripts and use programs or the browser. The agent asks before commands, browser actions and delegation unless an owner rule already covers the action.                   |
 | Full access       | Run programs as your OS user, interact with websites, and use available integrations and agents without routine prompts. Select this only for agents you trust with your files and network. |
-| Unrestricted      | Work without routine or sensitive-action prompts, including during automations. This can delete files, send data outside your device or incur charges. |
+| Unrestricted      | Work without routine or sensitive-action prompts, including during automations. This can delete files, send data outside your device or incur charges.                                      |
 | Custom            | Select tools and choose Allow, Ask or Deny for changes, execution, network use and delegation.                                                                                              |
 
 **Use Unrestricted at your own risk.** Choose it for one agent in Permissions, acknowledge the risk and save. You can also choose it while setting up a new agent. To turn it off, let active runs finish or stop them, then choose another mode and save. This choice stays on the current installation. Opening a project on another installation requires a new review. Existing agents keep their saved settings.

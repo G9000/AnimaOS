@@ -67,24 +67,24 @@ Choose **Link existing work** to attach a standalone job or a workflow owned by 
 
 A chat can have one foreground goal. A later message cannot change a waiting goal through the goal tool. Use **Move to waiting** on the foreground goal first if needed, then **Resume goal** on the desired goal. These controls change goal status. Existing jobs and workflows have their own controls. Changing the goal revision invalidates checks tied to its prior revision.
 
-Owner reads are bound to the companion, conversation generation, current workspace and project grant. `GET /api/agents/{agent_id}/goal-activity` lists goals with linked work for the owner's Work views. The SDK exposes this through `sessions.goalActivity`, alongside `sessions.goals` and `sessions.updateGoal`. An attachment supplies the chat generation and goal revision plus `link` with the item's kind (`job` or `workflow`), ID and current revision. A stale selection or attempted reassignment is refused.
+Owner reads are bound to the companion, conversation generation and current workspace. `GET /api/agents/{agent_id}/goal-activity` lists goals with linked work for the owner's Work views. The SDK exposes this through `sessions.goalActivity`, alongside `sessions.goals` and `sessions.updateGoal`. An attachment supplies the chat generation and goal revision plus `link` with the item's kind (`job` or `workflow`), ID and current revision. A stale selection or attempted reassignment is refused.
 
 ## API and persistence
 
 Owner routes are under `/api/agents/{agent_id}/sessions/{session_id}`:
 
-| Suffix | Operations |
-| --- | --- |
-| `/model-preferences` | GET effective selections; PATCH primary and/or reviewer |
-| `/capabilities` | GET effective tools and connection states |
-| `/goals` | GET goals in this chat and their recorded progress |
-| `/goals/{goal_id}` | PATCH a goal or link existing work with clear generation and expected revision |
-| `/results` | GET saved results; POST a result with clear generation |
-| `/results/{id}` | PATCH pinned state with clear generation and expected revision |
-| `/reviews` | GET review records; POST a bounded review request |
-| `/reviews/{id}/cancel` | POST explicit cancellation |
-| `/shares` | GET grants; POST a viewer name and required clear generation |
-| `/shares/{id}` | DELETE a grant |
+| Suffix                 | Operations                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `/model-preferences`   | GET effective selections; PATCH primary and/or reviewer                        |
+| `/capabilities`        | GET effective tools and connection states                                      |
+| `/goals`               | GET goals in this chat and their recorded progress                             |
+| `/goals/{goal_id}`     | PATCH a goal or link existing work with clear generation and expected revision |
+| `/results`             | GET saved results; POST a result with clear generation                         |
+| `/results/{id}`        | PATCH pinned state with clear generation and expected revision                 |
+| `/reviews`             | GET review records; POST a bounded review request                              |
+| `/reviews/{id}/cancel` | POST explicit cancellation                                                     |
+| `/shares`              | GET grants; POST a viewer name and required clear generation                   |
+| `/shares/{id}`         | DELETE a grant                                                                 |
 
 Viewer-only GET routes are `/api/shared/conversations/{share_id}` and `/api/shared/conversations/{share_id}/messages`. Viewer headers are rejected on other routes. Message pagination accepts only a cursor belonging to the authorized conversation.
 

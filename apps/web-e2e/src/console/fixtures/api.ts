@@ -199,7 +199,10 @@ export async function installConsoleFixture(
 ) {
   const models = new Map<string, ChatModelPreferencesView>();
   const reviews = new Map<string, ChatReview[]>();
-  let secondOpinion: unknown = { enabled: false, reviewer: { kind: 'same_model' } };
+  let secondOpinion: unknown = {
+    enabled: false,
+    reviewer: { kind: 'same_model' },
+  };
   const results = options.chatSuite?.results ?? [];
   const modelView = (id: string): ChatModelPreferencesView => {
     let view = models.get(id);
@@ -686,8 +689,6 @@ export async function installConsoleFixture(
         available: true,
         reason: 'available',
       });
-    if (get && (path === '/api/projects' || path === '/api/projects/manage'))
-      return json(route, { projects: [] });
     if (state.system && get && path === '/api/system')
       return json(route, state.system);
     if (state.system && method === 'PUT' && path === '/api/system/autostart') {
@@ -1020,7 +1021,11 @@ export async function installConsoleFixture(
             state: 'configured',
             models: [],
             suggestions: [
-              { id: 'gpt-4o', contextWindowTokens: 128000, reasoningEfforts: [] },
+              {
+                id: 'gpt-4o',
+                contextWindowTokens: 128000,
+                reasoningEfforts: [],
+              },
             ],
             checkedAtMs: null,
             expiresAtMs: null,
@@ -1094,7 +1099,8 @@ export async function installConsoleFixture(
           delegate: 'allow',
         },
       });
-    if (get && path === '/api/agents/archived') return json(route, { agents: [] });
+    if (get && path === '/api/agents/archived')
+      return json(route, { agents: [] });
     if (get && /^\/api\/agents\/[^/]+\/lifecycle$/.test(path))
       return json(route, {
         privateMemories: 0,

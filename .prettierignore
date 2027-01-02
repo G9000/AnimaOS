@@ -6,3 +6,5 @@
 # tools/release/generate_workflow.py --check compares the generated YAML.
 /.github/workflows/release.yml
 /.github/workflows/build-portable.yml
+# One record per line keeps this hand-edited table readable and its diffs small.
+/design/phosphor/library/inventory.js

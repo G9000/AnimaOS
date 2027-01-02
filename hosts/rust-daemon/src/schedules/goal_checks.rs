@@ -153,14 +153,13 @@ pub(crate) fn verify_reply(
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+// Why: unknown fields are allowed because older saved checks carry project fields.
+#[serde(rename_all = "camelCase")]
 pub(crate) struct GoalCheck {
     pub(crate) goal_id: String,
     pub(crate) goal_revision: u64,
     pub(crate) session_id: String,
     pub(crate) clear_generation: u64,
-    pub(crate) project_id: Option<String>,
-    pub(crate) project_binding_revision: u64,
     workspace_digest: String,
     pub(crate) reason: String,
     pub(crate) max_checks: u32,
@@ -315,8 +314,6 @@ impl GoalCheck {
             goal_revision: revision,
             session_id: session.id.clone(),
             clear_generation: session.clear_generation,
-            project_id: session.project_id.clone(),
-            project_binding_revision: session.project_binding_revision,
             workspace_digest: crate::runs::turn::workspace_digest(state),
             reason: reason.trim().into(),
             max_checks,
@@ -338,11 +335,7 @@ impl GoalCheck {
             && state
                 .sessions
                 .get(agent, &self.session_id)
-                .is_some_and(|s| {
-                    s.clear_generation == self.clear_generation
-                        && s.project_id == self.project_id
-                        && s.project_binding_revision == self.project_binding_revision
-                })
+                .is_some_and(|s| s.clear_generation == self.clear_generation)
             && crate::sessions::goals::current_for_session(
                 state,
                 agent,

@@ -151,7 +151,6 @@ struct Book {
 struct Scope {
     run: RunLink,
     workspace: String,
-    project: crate::projects::QueuedProjectWitness,
     generation: u64,
     grant_epoch: Option<uuid::Uuid>,
     purpose: &'static str,
@@ -251,11 +250,6 @@ impl Scope {
         Ok(Self {
             run: run.clone(),
             workspace: crate::tool_results::workspace_key(root).map_err(|_| REREAD)?,
-            project: crate::projects::current_authorized_witness(
-                state,
-                state.runs.get(&run.run_id).ok_or(REREAD)?,
-            )
-            .map_err(|_| REREAD)?,
             generation: session.clear_generation,
             grant_epoch: state.handoff_grants.get(&run.agent_id).copied(),
             purpose,

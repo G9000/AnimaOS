@@ -300,13 +300,6 @@ components:
     typography: '{typography.body}'
     rounded: '{rounded.control}'
     padding: '8px 12px'
-  project-row:
-    backgroundColor: 'transparent'
-    textColor: '{colors.ink}'
-    rounded: '0px'
-    padding: '19px 8px'
-  project-row-hover:
-    backgroundColor: '{colors.control-fill}'
   service-row:
     textColor: '{colors.ink}'
     typography: '{typography.body}'
@@ -356,7 +349,7 @@ components:
 
 The owner comes here to talk to an agent and see what it did. Keep the current agent, the conversation and the next action easy to find. The agent's character identifies it in the header. Keep portrait art in onboarding and give the conversation the full reading column.
 
-Phosphor uses a true-black canvas, flat graphite controls, warm white type and a lowercase wordmark. Keep the accent for attention, the active location and the next action. The main chat stays mounted when the owner opens a project or a setting.
+Phosphor uses a true-black canvas, flat graphite controls, warm white type and a lowercase wordmark. Keep the accent for attention, the active location and the next action. The main chat stays mounted when the owner opens a setting.
 
 The source files serve different purposes.
 
@@ -417,7 +410,7 @@ An agent is a small 3D body drawn in dithered pixels. `components/character/Agen
 Use the bundled Geist variable font with system sans-serif fallbacks. Reserve Geist Mono for literal values such as file paths, commands, identifiers and keyboard shortcuts. Use sentence case for headings, navigation and controls.
 
 - The **greeting** uses weight 568 from 1.5rem to 2.0625rem, line height 1.15 and −0.04em tracking. Show the saved name when available. Leave space for two lines.
-- **Page titles** use the 33px Phosphor heading scale. Settings pages use 28px. Projects can shrink to 26px.
+- **Page titles** use the 33px Phosphor heading scale. Settings pages use 28px.
 - **Sub-page headings** use 20px. Give **section headings** 14px muted type and **row names** 15px medium type.
 - **Chat** uses 1rem with line height 1.62. The owner can choose a root size of 15, 16 or 17px.
 - **Controls** use 0.875rem with medium weight. Primary actions use weight 570. Use 13px for supporting text and 12px for scope, times and captions.
@@ -425,15 +418,13 @@ Use the bundled Geist variable font with system sans-serif fallbacks. Reserve Ge
 
 ## Layout
 
-Fill 100dvh and respect the device safe areas. The top bar holds the agent and its status on the left and Search on the right. It takes 64px on desktop and 60px below 768px. In Settings and Projects the name of the place sits in the middle, above a hairline. In a chat, messages run behind the transparent bar to the top edge of the window and start clear of it when scrolled to the beginning. Below 1280px or beside an open preview, give the controls a solid panel fill and a thin edge so they stay legible over the words. A quiet agent gives its status line to the name of a side chat. That chat’s own actions open from Chat options beside Search, never from a row above the messages.
+Fill 100dvh and respect the device safe areas. The top bar holds the agent and its status on the left and Search on the right. It takes 64px on desktop and 60px below 768px. In Settings the name of the place sits in the middle, above a hairline. In a chat, messages run behind the transparent bar to the top edge of the window and start clear of it when scrolled to the beginning. Below 1280px or beside an open preview, give the controls a solid panel fill and a thin edge so they stay legible over the words. A quiet agent gives its status line to the name of a side chat. That chat’s own actions open from Chat options beside Search, never from a row above the messages.
 
 **Conversation.** Centre the writing area and messages in one column up to 720px wide. Keep 26px between turns, or 16px in compact density. In an empty chat, place a brief greeting above the writing line. Put recent conversations or prompt ideas below it. Once a conversation starts, the composer stays at the bottom. Follow the newest turn through a resize only when the reader was already at the bottom.
 
 Load older messages as the reader approaches the start. Keep the same text in place when the next page arrives. Float a compact **Jump to latest** arrow at the bottom centre of the transcript, just above the composer. Show it only while reading earlier messages. Keep the transcript scrollable on both sides of the button and preserve the height of the reading area when it appears or disappears. Give it a 44px touch target on phones.
 
 **Settings.** Centre one 720px column, the same width as the chat. From 1180px the 184px page list stands beside it and scrolls independently when the window is short. Below that, “All settings” leads back to the searchable page list with a current summary for each page. The message box stays at the bottom of every page, on one line until it is used, and asks about that page. Changing pages starts at the top.
-
-**Projects.** Use a single list up to 1040px wide. Show the project name, members and counts in one row. The empty page leads directly to the creation form.
 
 **Onboarding.** Place the form on the left and the matching artwork on the right. Long forms scroll between the step indicator and the footer. Keep approval choices and recovery actions reachable when the illustration is compact.
 
@@ -442,7 +433,7 @@ Load older messages as the reader approaches the start. Keep the same text in pl
 - Below 768px, the bar keeps the agent, what is waiting and Search as an icon. The agent’s status line names an open side chat.
 - At 900px and below, move the setup emblem next to the wordmark. At 590px and below, stack the welcome artwork below the choices.
 - Below 768px, a group of choices in Settings drops under its label and fills the row, 44px high.
-- At 560px and below, stack controls where the label loses room. Keep switches beside the label. Project tabs may wrap to a second line.
+- At 560px and below, stack controls where the label loses room. Keep switches beside the label.
 - Short windows prioritise the draft and send controls.
 - Verify the console from 320px through large desktop sizes. Include large type, compact density, long names, filenames and a non-default accent.
 
@@ -450,7 +441,7 @@ Load older messages as the reader approaches the start. Keep the same text in pl
 
 ## Elevation and shape
 
-Keep project lists flat on the canvas. Settings rows sit on one quiet panel per section. Separate rows with a 1px hairline, and never put a panel inside a panel. Reserve `--elevation-popover` for floating menus and `--elevation-window` for overlays. Use a plain dim backdrop. A selected segment changes fill and weight.
+Settings rows sit on one quiet panel per section. Separate rows with a 1px hairline, and never put a panel inside a panel. Reserve `--elevation-popover` for floating menus and `--elevation-window` for overlays. Use a plain dim backdrop. A selected segment changes fill and weight.
 
 Buttons, fields, segments, chips, panels and menus use the 3px Phosphor corner. Keep circular avatars, radio marks and status dots. Use a solid 2px bottom edge for a field’s focus and a visible outline for a button’s keyboard focus.
 
@@ -471,7 +462,7 @@ Use the sender’s name and spacing to distinguish turns. Keep messages free of 
 
 Use the ui-sdk `SegmentedControl` for a short, exclusive setting like theme, density or minimum log severity. The shared `.ph-segments` style gives choices a flat field track, 3px padding, 2px gaps and a stronger fill for the selected choice. Preserve checked state, keyboard movement and a visible focus indicator. In permission rows the words Allow and Deny carry their own meaning and status colour.
 
-Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the list an accessible label. Tabs are at least 44px tall, with a 2px underline on the active tab. Use manual activation when switching triggers a request, as in Projects, Inbox and importing a conversation.
+Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the list an accessible label. Tabs are at least 44px tall, with a 2px underline on the active tab. Use manual activation when switching triggers a request, as in Inbox and importing a conversation.
 
 ### Switches, checkboxes and radios
 
@@ -508,14 +499,14 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 - **You and the agent** has Profile, Voice, Look and Notifications tabs. Keep profile drafts across tab changes and release microphone resources when leaving Voice. Separate instructions from identity. Keep reset and delete under Manage agent with explicit confirmation.
 - **Manage agents** opens a searchable list. Keep agents at the same level, mark the current one and show the model, access, activity and chat action together. New agent opens the existing setup flow.
 - Name the back button for the destination.
-- **One agent menu** leads everywhere: the main chat, up to three recent chats with See all, Projects, Memory, Settings and the other agents with New agent. Mark the open place with `aria-current="page"`. Say what another agent is doing only when it is offline, working, stopped or needs attention.
-- The bar shows “N waiting” only while something off screen needs the owner. A request already open in the message box does not count. Settings and Projects replace Search with a named close button. Manage agents is reached through Search.
+- **One agent menu** leads everywhere: the main chat, up to three recent chats with See all, Memory, Settings and the other agents with New agent. Mark the open place with `aria-current="page"`. Say what another agent is doing only when it is offline, working, stopped or needs attention.
+- The bar shows “N waiting” only while something off screen needs the owner. A request already open in the message box does not count. Settings replaces Search with a named close button. Manage agents is reached through Search.
 
 ### Menus, drawers and dialogs
 
 - Menus use the panel surface, 3px corners and 5px padding. Arrow keys move among enabled choices. Home and End jump to either end. Escape returns focus to the opener. Tab leaves the menu.
 - **Search** opens a window up to 720px wide over a plain dim backdrop. Show the search icon, input and a close action in one row. Use familiar icons, sentence-case groups and a neutral fill on the current result. Omit repeated instructions and hide the keyboard legend when space is tight.
-- **History** opens from the left, up to 372px wide. Give project links and conversations room to scroll. The connection drawer opens from the right, up to 540px wide. Both share the window surface and a hairline edge.
+- **History** opens from the left, up to 372px wide. Give conversations room to scroll. The connection drawer opens from the right, up to 540px wide. Both share the window surface and a hairline edge.
 - For dialogs, use the shared primary and secondary pair, a named close control and an explicit heading. Keep previews and long lists scrollable within the available height.
 
 ### Conversation
@@ -532,12 +523,6 @@ Use [SectionTabs](src/components/SectionTabs.tsx) for related panels. Give the l
 - Keep highlighted **code blocks** dark in either theme, with a language label, a Copy button and 12px mono text on a 20px line. Scroll long lines inside the code block.
 - Align **tables** with the message text. Separate rows with hairlines and keep the background transparent. Use 0.8125rem headers, 0.875rem cells and tabular figures.
 - **Approvals** show the whole request once, in the box, or in the conversation when it has no composer or several requests wait. Show a lone command as itself and other requests as labelled parts. Fall back to the original text when parts would hide anything. Keep warnings and truncation notices visible. Once answered, a request folds into one line, such as “You allowed this at 09:41”, which opens to show it. Images, document edits and plans retain their own reviews. The Permissions page keeps every option in view.
-
-### Projects
-
-- Lead with the page name and one creation action. Provide a direct route back to chat.
-- Separate projects with hairlines. Give each a stable pixel mark derived from its ID, a 16px name, members and counts. On narrow screens put the counts below the name.
-- Keep the project’s working agent visible above the section tabs. Group the brief, knowledge search and linked sources with dividers. Show revision recovery alongside the draft only when the shared version has changed.
 
 ### Onboarding
 

@@ -5,8 +5,7 @@ use std::io::{self, Read, Write};
 use anima_core::CancelSignal;
 use anima_document_visual::{validate_pdf_evidence, PdfEvidence, PdfPageSelection};
 use anima_service_adapters::document_content::{
-    validate_document_extraction, validate_knowledge_document_extraction, DocumentFormat,
-    ExtractedDocumentText, MAX_KNOWLEDGE_DOCUMENT_TEXT_BYTES,
+    validate_document_extraction, DocumentFormat, ExtractedDocumentText,
 };
 use async_trait::async_trait;
 use tokio::time::Instant;
@@ -15,15 +14,11 @@ const READY: &[u8] = b"ANIMA-DOCUMENT-READY-v2\n";
 const MAX_INPUT: usize = 2 * 1024 * 1024;
 const MAX_STDOUT: usize = 64 * 1024;
 const MAX_FRAME: usize = MAX_STDOUT - READY.len() - 4;
-// JSON may escape one text byte as six bytes. Metadata remains separately bounded
-// by the same 2,000 blocks, 100 pages, 16 sheets, and cell/paragraph validators.
-const MAX_KNOWLEDGE_FRAME: usize = 6 * MAX_KNOWLEDGE_DOCUMENT_TEXT_BYTES + 256 * 1024;
 const MAX_STDERR: usize = 4 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ExtractionMode {
     Preview,
-    Knowledge,
     Pages { first: u32, second: Option<u32> },
 }
 
@@ -31,7 +26,6 @@ impl ExtractionMode {
     fn frame_limit(self) -> usize {
         match self {
             Self::Preview => MAX_FRAME,
-            Self::Knowledge => MAX_KNOWLEDGE_FRAME,
             Self::Pages { .. } => 256 * 1024,
         }
     }
@@ -39,7 +33,6 @@ impl ExtractionMode {
     fn validate(self, value: &ExtractedDocumentText) -> io::Result<()> {
         match self {
             Self::Preview => validate_document_extraction(value),
-            Self::Knowledge => validate_knowledge_document_extraction(value),
             Self::Pages { .. } => return Err(invalid()),
         }
         .map_err(|_| invalid())
@@ -96,18 +89,6 @@ pub(crate) trait DocumentExtractor: Send + Sync {
         let _ = (bytes, pages, cancel, deadline);
         Err(WorkerFailure::Unavailable)
     }
-
-    /// Separate indexing envelope; preview-only test extractors fail closed.
-    async fn extract_knowledge(
-        &self,
-        format: DocumentFormat,
-        bytes: Vec<u8>,
-        cancel: CancelSignal,
-        deadline: Option<Instant>,
-    ) -> Result<ExtractedDocumentText, WorkerFailure> {
-        let _ = (format, bytes, cancel, deadline);
-        Err(WorkerFailure::Unavailable)
-    }
 }
 
 #[derive(Default)]
@@ -154,17 +135,6 @@ impl DocumentExtractor for DocumentWorker {
         deadline: Option<Instant>,
     ) -> Result<ExtractedDocumentText, WorkerFailure> {
         self.extract_mode(format, ExtractionMode::Preview, bytes, cancel, deadline)
-            .await
-    }
-
-    async fn extract_knowledge(
-        &self,
-        format: DocumentFormat,
-        bytes: Vec<u8>,
-        cancel: CancelSignal,
-        deadline: Option<Instant>,
-    ) -> Result<ExtractedDocumentText, WorkerFailure> {
-        self.extract_mode(format, ExtractionMode::Knowledge, bytes, cancel, deadline)
             .await
     }
 }
@@ -221,9 +191,6 @@ fn read_request_mode(
         0 => (ExtractionMode::Preview, DocumentFormat::Docx),
         1 => (ExtractionMode::Preview, DocumentFormat::Pdf),
         2 => (ExtractionMode::Preview, DocumentFormat::Xlsx),
-        3 => (ExtractionMode::Knowledge, DocumentFormat::Docx),
-        4 => (ExtractionMode::Knowledge, DocumentFormat::Pdf),
-        5 => (ExtractionMode::Knowledge, DocumentFormat::Xlsx),
         6 => {
             let mut selection = [0; 9];
             reader.read_exact(&mut selection)?;
@@ -298,9 +265,6 @@ pub fn document_worker_entry() -> io::Result<()> {
         }
         let extracted = match mode {
             ExtractionMode::Preview => anima_document_content::extract_document(format, &bytes),
-            ExtractionMode::Knowledge => {
-                anima_document_content::extract_knowledge_document(format, &bytes)
-            }
             ExtractionMode::Pages { .. } => return Err(invalid()),
         };
         write_result_mode(&mut output, &extracted, mode)
@@ -358,14 +322,10 @@ async fn exchange_mode(
     let format_code = if matches!(mode, ExtractionMode::Pages { .. }) {
         6
     } else {
-        (match format {
+        match format {
             DocumentFormat::Docx => 0,
             DocumentFormat::Pdf => 1,
             DocumentFormat::Xlsx => 2,
-        }) + if mode == ExtractionMode::Knowledge {
-            3
-        } else {
-            0
         }
     };
     stdin
@@ -851,85 +811,6 @@ mod physical {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
             panic!("physical slot was not retired within two seconds");
-        }
-
-        #[tokio::test]
-        #[ignore = "root builds the finite peer and runs physical knowledge extraction acceptance explicitly"]
-        async fn knowledge_physical_worker_retains_late_passages_and_retires_the_shared_job() {
-            let mut blocks = (0..24)
-                .map(|index| {
-                    serde_json::json!({
-                        "type": "paragraph",
-                        "text": format!("Paragraph {index}: {}", "ordinary padding ".repeat(63)),
-                    })
-                })
-                .collect::<Vec<_>>();
-            blocks.push(serde_json::json!({
-                "type": "paragraph", "text": "LATE_KNOWLEDGE_ANCHOR_7319",
-            }));
-            let spec: anima_document_content::DocumentSpec = serde_json::from_value(
-                serde_json::json!({"format":"docx","title":"Knowledge passage regression","blocks":blocks}),
-            ).unwrap();
-            let bytes = anima_document_content::render_document(&spec)
-                .unwrap()
-                .bytes;
-            for mode in [ExtractionMode::Preview, ExtractionMode::Knowledge] {
-                let mut result = Err(WorkerFailure::Busy);
-                for _ in 0..100 {
-                    result = extract_with_program_mode(
-                        DocumentFormat::Docx,
-                        mode,
-                        bytes.clone(),
-                        CancelSignal::new(),
-                        None,
-                        peer("real"),
-                    )
-                    .await;
-                    if result != Err(WorkerFailure::Busy) {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-                let extraction = result
-                    .expect("bounded real worker completed")
-                    .text()
-                    .unwrap();
-                let text = extraction
-                    .blocks
-                    .iter()
-                    .map(|block| block.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                assert_eq!(
-                    text.contains("LATE_KNOWLEDGE_ANCHOR_7319"),
-                    mode == ExtractionMode::Knowledge
-                );
-                match mode {
-                    ExtractionMode::Preview => {
-                        validate_document_extraction(&extraction).unwrap();
-                    }
-                    ExtractionMode::Knowledge => {
-                        assert!(text.len() > 16 * 1024);
-                        validate_knowledge_document_extraction(&extraction).unwrap();
-                    }
-                    ExtractionMode::Pages { .. } => panic!("text-only test mode"),
-                }
-                // A success response follows whole-Job and both-pipes retirement.
-                // Give the independent owner its final permit-drop scheduling step.
-                let mut retired = false;
-                for _ in 0..100 {
-                    if let Ok(permit) = runtime().permit.clone().try_acquire_owned() {
-                        drop(permit);
-                        retired = true;
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-                assert!(
-                    retired,
-                    "the exact shared physical slot must retire after {mode:?}"
-                );
-            }
         }
 
         #[tokio::test]

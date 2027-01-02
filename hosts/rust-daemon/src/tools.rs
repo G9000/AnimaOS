@@ -166,7 +166,6 @@ pub(crate) struct ToolExecutionContext {
     checkpoint_root: Option<PathBuf>,
     action_approved: bool,
     protected_write: Option<crate::agent_files::write_policy::ProtectedWrite>,
-    project_lease: Option<crate::projects::ProjectAccessLease>,
     #[cfg(test)]
     checkpoint_validation_hook: Option<Arc<std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>>>,
     #[cfg(test)]
@@ -209,13 +208,6 @@ impl ToolExecutionContext {
         context: Option<Arc<crate::workspace_context::WorkspaceRunContext>>,
     ) -> Self {
         self.workspace_context = context;
-        self
-    }
-    pub(crate) fn with_project_lease(
-        mut self,
-        lease: Option<crate::projects::ProjectAccessLease>,
-    ) -> Self {
-        self.project_lease = lease;
         self
     }
     pub(crate) fn with_tool_results(
@@ -301,7 +293,6 @@ impl ToolExecutionContext {
             checkpoint_root: None,
             action_approved: false,
             protected_write: None,
-            project_lease: None,
             #[cfg(test)]
             checkpoint_preimage_hook: None,
             #[cfg(test)]
@@ -1093,17 +1084,6 @@ impl ToolExecutionContext {
             }
         }
         // No awaited custody proof may follow the final grant/RPC checks.
-        if let Some(lease) = &self.project_lease {
-            if let Err(error) = lease.check() {
-                let refused = TaskResult::error(error.to_string(), 0);
-                if let Some(journal) = &journal {
-                    if let Err(error) = journal.finish(&tool_call, &refused, 0).await {
-                        return TaskResult::error(error, 0);
-                    }
-                }
-                return refused;
-            }
-        }
         if let Some(owner) = &self.profile_owner {
             if let Err(error) = owner.ensure_owned() {
                 return TaskResult::error(error.to_string(), 0);
@@ -1170,7 +1150,6 @@ impl ToolExecutionContext {
                 return refused;
             }
         }
-        let project_lease = self.project_lease.clone();
         let write_guard = self.handoff.clone().filter(|_| call.name == "write_file");
         let source_context = self
             .handoff
@@ -1213,14 +1192,6 @@ impl ToolExecutionContext {
                 result.status == anima_core::TaskStatus::Success && result.error.is_none()
             }) {
                 journal.handoffs.file_written(&call, &guard);
-            }
-        }
-        if let Some(lease) = project_lease {
-            if let Err(error) = lease.check() {
-                return TaskResult::error(
-                    error.to_string(),
-                    started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                );
             }
         }
         result
@@ -1293,11 +1264,6 @@ impl ToolExecutionContext {
                 .check_outcome_tool(run, self.workspace_root.as_deref(), tool_call)
                 .await
                 .map_err(|error| TaskResult::error(error, 0))?;
-        }
-        if let Some(lease) = &self.project_lease {
-            lease
-                .check()
-                .map_err(|error| TaskResult::error(error.to_string(), 0))?;
         }
         if let Some(budget) = &self.execution_budget {
             budget

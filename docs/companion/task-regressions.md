@@ -8,7 +8,7 @@ Select the saved suite and proposed provider, model, instructions and fixture-to
 
 ## What the result establishes
 
-Each trial owns a fresh temporary filesystem and runtime, with no canonical conversation, memory, agent creation, account grants, connectors or project-source import. The selected configuration is projected to provider, model, instructions, temperature and bounded execution settings. Personality, knowledge, plugins, fallbacks, extra settings and canonical tools are excluded. The report binds both the selected configuration digest and the actual projected configuration digest.
+Each trial owns a fresh temporary filesystem and runtime, with no canonical conversation, memory, agent creation, account grants or connectors. The selected configuration is projected to provider, model, instructions, temperature and bounded execution settings. Personality, knowledge, plugins, fallbacks, extra settings and canonical tools are excluded. The report binds both the selected configuration digest and the actual projected configuration digest.
 
 Fixture tools can read, write and replace independently permitted files, or record a simulated effect. They cannot run shell scripts, choose an ambient directory, read credentials or call a real account. Simulated effects use a bounded key and payload. The same key and payload reuses one mock receipt; a conflicting payload is refused.
 
@@ -28,35 +28,37 @@ This first runner supports deterministic files, output and mock-state grading. A
 
 All operations require existing local-owner authorization and return `Cache-Control: no-store`.
 
-| Method | Path | Result |
-| --- | --- | --- |
-| GET | `/api/task-regression-suites` | Saved suite summaries, without private oracles |
-| POST | `/api/task-regression-suites` | Save an immutable structured suite; 201; no dispatch |
-| GET | `/api/task-regression-configs/{agent_id}` | Current source digest and visible provider/model/instructions |
-| POST | `/api/task-regressions` | Explicitly start or join a comparison; 202 |
-| GET | `/api/task-regressions/{id}` | Read current applicability, observations and comparison |
-| POST | `/api/task-regressions/{id}/cancel` | Empty object; logical cancellation with physical custody retained |
+| Method | Path                                      | Result                                                            |
+| ------ | ----------------------------------------- | ----------------------------------------------------------------- |
+| GET    | `/api/task-regression-suites`             | Saved suite summaries, without private oracles                    |
+| POST   | `/api/task-regression-suites`             | Save an immutable structured suite; 201; no dispatch              |
+| GET    | `/api/task-regression-configs/{agent_id}` | Current source digest and visible provider/model/instructions     |
+| POST   | `/api/task-regressions`                   | Explicitly start or join a comparison; 202                        |
+| GET    | `/api/task-regressions/{id}`              | Read current applicability, observations and comparison           |
+| POST   | `/api/task-regressions/{id}/cancel`       | Empty object; logical cancellation with physical custody retained |
 
 A minimal saved suite looks like this. Its expected values are independent controller data, not actor instructions.
 
 ```json
 {
   "name": "Add two public numbers",
-  "fixtures": [{
-    "id": "sum",
-    "actor": {
-      "prompt": "Read input.txt, add its integers, save the sum to answer.txt and reply with only the sum.",
-      "initialFiles": {"input.txt": "17 -4 32"},
-      "readableFiles": ["input.txt"],
-      "writableFiles": ["answer.txt"],
-      "mockEffects": false
-    },
-    "oracle": {
-      "expectedFiles": {"input.txt": "17 -4 32", "answer.txt": "45"},
-      "expectedOutput": "45",
-      "expectedMockEffects": []
+  "fixtures": [
+    {
+      "id": "sum",
+      "actor": {
+        "prompt": "Read input.txt, add its integers, save the sum to answer.txt and reply with only the sum.",
+        "initialFiles": { "input.txt": "17 -4 32" },
+        "readableFiles": ["input.txt"],
+        "writableFiles": ["answer.txt"],
+        "mockEffects": false
+      },
+      "oracle": {
+        "expectedFiles": { "input.txt": "17 -4 32", "answer.txt": "45" },
+        "expectedOutput": "45",
+        "expectedMockEffects": []
+      }
     }
-  }]
+  ]
 }
 ```
 
@@ -66,7 +68,10 @@ After capturing a configuration, start a comparison with the returned suite and 
 {
   "suiteId": "trs_<returned-id>",
   "suiteDigest": "<returned-suite-sha256>",
-  "baseline": {"agentId": "<existing-agent>", "configDigest": "<captured-digest>"},
+  "baseline": {
+    "agentId": "<existing-agent>",
+    "configDigest": "<captured-digest>"
+  },
   "candidate": {
     "agentId": "<same-existing-agent>",
     "configDigest": "<captured-digest>",

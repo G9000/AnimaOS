@@ -16,15 +16,7 @@ export function PendingGoalChecks({
   automations,
   onCancel,
 }: {
-  session: Pick<
-    Session,
-    | 'id'
-    | 'agentId'
-    | 'archived'
-    | 'clearGeneration'
-    | 'projectId'
-    | 'projectBindingRevision'
-  >;
+  session: Pick<Session, 'id' | 'agentId' | 'archived' | 'clearGeneration'>;
   automations: readonly Automation[];
   onCancel?: (automation: Automation) => Promise<boolean>;
 }) {
@@ -34,10 +26,7 @@ export function PendingGoalChecks({
       (enabled || running) &&
       agentId === session.agentId &&
       goalCheck?.sessionId === session.id &&
-      goalCheck.clearGeneration === (session.clearGeneration ?? 0) &&
-      goalCheck.projectId === (session.projectId ?? null) &&
-      goalCheck.projectBindingRevision ===
-        (session.projectBindingRevision ?? 0),
+      goalCheck.clearGeneration === (session.clearGeneration ?? 0),
   );
   if (checks.length === 0) return null;
   return (

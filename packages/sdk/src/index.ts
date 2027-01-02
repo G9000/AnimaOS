@@ -153,40 +153,6 @@ export {
   AccountWorkflowsClient,
 } from './connected-accounts.js';
 export { MicrosoftFilesClient } from './microsoft-files.js';
-export { ProjectsClient } from './projects.js';
-export type {
-  ProjectConnectedSourceGrant,
-  ProjectConnectedSourceChoice,
-  ProjectConnectedSourceChoices,
-  ProjectAddConnectedSourceInput,
-} from './project-connected-sources.js';
-export type {
-  Project,
-  ProjectMember,
-  ProjectStatus,
-  ProjectSummary,
-  ProjectTarget,
-  ProjectLinkTarget,
-  ProjectKnowledgeBinding,
-  ProjectAddKnowledgeFolderInput,
-  ProjectKnowledgeSource,
-  ProjectKnowledgeStatus,
-  ProjectKnowledgeHit,
-  ProjectKnowledgeSearch,
-  ProjectKnowledgeRetrieval,
-  ProjectKnowledgeCitation,
-  ProjectResourceState,
-  ProjectResource,
-  ProjectContextReport,
-  ProjectSourcePreview,
-  ProjectChatLink,
-  ProjectChatPage,
-  ProjectCreateInput,
-  ProjectPatchInput,
-  ProjectAddResourceInput,
-  ProjectResourcePatch,
-  ProjectMembersResult,
-} from './projects.js';
 export type {
   MicrosoftFileMode,
   MicrosoftFileConnector,
