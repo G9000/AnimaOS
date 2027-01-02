@@ -281,4 +281,38 @@ describe('useLogs', () => {
     expect(result.current.lines).toBe(before);
     expect(result.current.lines).toHaveLength(0);
   });
+
+  it('keeps lines held by one pause when it is paused again at once', async () => {
+    const { result, rerender } = renderHook(
+      (props: LogsOptions) => useLogs(props),
+      { initialProps: options },
+    );
+    await waitFor(() => expect(streams).toHaveLength(1));
+    rerender({ ...options, paused: true });
+    await act(async () => streams[0].line(3));
+    rerender({ ...options, paused: false });
+    rerender({ ...options, paused: true });
+    expect(seqs(result.current.lines)).toEqual([1, 2, 3]);
+    expect(result.current.held).toBe(0);
+
+    await act(async () => streams[0].line(4));
+    expect(seqs(result.current.lines)).toEqual([1, 2, 3]);
+    expect(result.current.held).toBe(1);
+  });
+
+  it('shows the first page of a new filter chosen while paused, then holds', async () => {
+    const { result, rerender } = renderHook(
+      (props: LogsOptions) => useLogs(props),
+      { initialProps: { ...options, paused: true } },
+    );
+    await waitFor(() => expect(streams).toHaveLength(1));
+    expect(seqs(result.current.lines)).toEqual([1, 2]);
+
+    vi.mocked(daemon.logs).mockResolvedValue(page([10]));
+    rerender({ ...options, paused: true, level: 'warn' });
+    await waitFor(() => expect(streams).toHaveLength(2));
+    await act(async () => streams[1].line(11));
+    expect(seqs(result.current.lines)).toEqual([10]);
+    expect(result.current.held).toBe(1);
+  });
 });

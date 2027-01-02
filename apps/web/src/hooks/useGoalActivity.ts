@@ -1,33 +1,26 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { ChatGoal, ChatGoalActivity, ChatGoalLink } from '@animaos/sdk';
+import { createChangeCounter } from '../lib/change-counter';
 import { daemon } from '../lib/daemon-api';
 import { useRenderScope } from './useRenderScope';
 import { useResource } from './useResource';
 
-const revisions = new Map<string, number>();
-const watchers = new Set<() => void>();
+const goalChanges = createChangeCounter();
 
-export function notifyGoalChange(agentId: string) {
-  revisions.set(agentId, (revisions.get(agentId) ?? 0) + 1);
-  for (const notify of watchers) notify();
-}
-
-function watchGoals(notify: () => void) {
-  watchers.add(notify);
-  return () => {
-    watchers.delete(notify);
-  };
-}
+export const notifyGoalChange = goalChanges.add;
 
 export function useGoalChanges(agentId: string) {
-  return useSyncExternalStore(watchGoals, () => revisions.get(agentId) ?? 0);
+  return useSyncExternalStore(goalChanges.watch, () =>
+    goalChanges.get(agentId),
+  );
 }
 
 function indexActivity(entries: ChatGoalActivity[]) {
   const index = new Map<string, ChatGoal>();
   for (const { goal } of entries) {
     if (!goal.progress) continue;
-    for (const link of goal.progress.links) index.set(`${link.kind}:${link.id}`, goal);
+    for (const link of goal.progress.links)
+      index.set(`${link.kind}:${link.id}`, goal);
     for (const event of goal.progress.timeline) {
       if (event.jobId) index.set(`job:${event.jobId}`, goal);
     }
@@ -49,6 +42,7 @@ export function useGoalActivity(agentId: string, listVersion: number | null) {
   const goals = unavailable ? undefined : data;
   return {
     unavailable,
-    linked: (kind: ChatGoalLink['kind'], id: string) => goals?.get(`${kind}:${id}`),
+    linked: (kind: ChatGoalLink['kind'], id: string) =>
+      goals?.get(`${kind}:${id}`),
   };
 }

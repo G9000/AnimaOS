@@ -1,4 +1,10 @@
-import { getConfig, render, screen, within } from '@testing-library/react';
+import {
+  fireEvent,
+  getConfig,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import { createAgent } from '@ui-sdk/react/agent';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,8 +57,14 @@ describe('LogsPage', () => {
   it('exposes the log severity choices to the SDK by name', async () => {
     render(<LogsPage online />);
     const agent = createAgent();
-    const choice = agent.snapshot().find((entry) => entry.label === 'Show at least');
-    expect(choice?.items?.map((item) => item.label)).toEqual(['All', 'Warnings', 'Errors']);
+    const choice = agent
+      .snapshot()
+      .find((entry) => entry.label === 'Show at least');
+    expect(choice?.items?.map((item) => item.label)).toEqual([
+      'All',
+      'Warnings',
+      'Errors',
+    ]);
     const result = await getConfig().asyncWrapper(() =>
       agent.act({
         steps: [{ ref: 'Show at least', action: 'setValue', args: ['error'] }],
@@ -97,7 +109,9 @@ describe('LogsPage', () => {
     expect(within(levels).getByRole('radio', { name: 'All' })).toBeChecked();
     within(levels).getByRole('radio', { name: 'All' }).focus();
     await user.keyboard('{ArrowRight}');
-    expect(within(levels).getByRole('radio', { name: 'Warnings' })).toHaveFocus();
+    expect(
+      within(levels).getByRole('radio', { name: 'Warnings' }),
+    ).toHaveFocus();
     expect(lastOptions()?.level).toBe('warn');
     expect(
       within(levels).getByRole('radio', { name: 'Warnings' }),
@@ -278,5 +292,39 @@ describe('LogsPage', () => {
     render(<LogsPage online />);
     expect(screen.getByText(LOGS_EMPTY)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled();
+  });
+
+  it('follows new lines only at the bottom and while not paused', async () => {
+    const user = userEvent.setup();
+    let height = 500;
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(
+      () => height,
+    );
+    const lines = [logLineFixture(1)];
+    vi.mocked(useLogs).mockReturnValue(view({ lines }));
+    const { rerender } = render(<LogsPage online />);
+    const region = screen.getByRole('log', { name: 'Daemon logs' });
+    const add = (seq: number) => {
+      height += 100;
+      lines.push(logLineFixture(seq));
+      vi.mocked(useLogs).mockReturnValue(view({ lines: [...lines] }));
+      rerender(<LogsPage online />);
+    };
+    expect(region.scrollTop).toBe(500);
+    add(2);
+    expect(region.scrollTop).toBe(600);
+
+    region.scrollTop = 100;
+    fireEvent.scroll(region);
+    add(3);
+    expect(region.scrollTop).toBe(100);
+
+    region.scrollTop = 700;
+    fireEvent.scroll(region);
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    add(4);
+    expect(region.scrollTop).toBe(700);
+    await user.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(region.scrollTop).toBe(800);
   });
 });

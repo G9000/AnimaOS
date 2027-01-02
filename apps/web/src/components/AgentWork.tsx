@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentTask, AgentTasks } from '@animaos/sdk';
-import { daemon } from '../lib/daemon-api';
+import { useCallback, useSyncExternalStore } from 'react';
+import type { AgentTask } from '@animaos/sdk';
+import {
+  createTasksEditor,
+  hasTaskDraft,
+  tasksChanged,
+} from '../lib/agent-tasks-editor';
 import { PhosphorIcon } from './PhosphorIcon';
 import { primaryBtnCls } from './ui-bits';
 import {
@@ -8,65 +12,9 @@ import {
   SettingsEmpty,
   SettingsSection,
 } from './settings/SettingsKit';
-import { useLatest } from '../hooks/useLatest';
-import { useRenderScope } from '../hooks/useRenderScope';
+import { useScopedValue } from '../hooks/useScopedValue';
 
-interface TasksContext {
-  agentId: string;
-  online: boolean;
-  generation: number;
-  owner: object;
-}
-
-interface TasksEditor {
-  owner: object;
-  snapshot: AgentTasks | null;
-  tasks: AgentTask[];
-  content: string;
-  read: {
-    context: TasksContext;
-    status: 'loading' | 'loaded' | 'error';
-    latest: AgentTasks | null;
-    error: string | null;
-  } | null;
-  actionError: string | null;
-  review: boolean;
-}
-
-interface PendingTasksSave {
-  context: TasksContext;
-  notify?: (busy: boolean) => void;
-  ownsBusy: boolean;
-}
-
-function emptyTasksEditor(context: TasksContext): TasksEditor {
-  return {
-    owner: context.owner,
-    snapshot: null,
-    tasks: [],
-    content: '',
-    read: null,
-    actionError: null,
-    review: false,
-  };
-}
-
-function changedTasks(editor: TasksEditor): boolean {
-  return (
-    editor.snapshot !== null &&
-    JSON.stringify(editor.tasks) !== JSON.stringify(editor.snapshot.tasks)
-  );
-}
-
-function hasTaskDraft(editor: TasksEditor): boolean {
-  return changedTasks(editor) || editor.content !== '';
-}
-
-function releaseTasksBusy(operation: PendingTasksSave) {
-  if (!operation.ownsBusy) return;
-  operation.ownsBusy = false;
-  operation.notify?.(false);
-}
+const offline = () => undefined;
 
 export function AgentTasksView({
   agentId,
@@ -81,226 +29,26 @@ export function AgentTasksView({
   running?: boolean;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const mounted = useRef(true);
-  const sequence = useRef(0);
-  const owner = useRenderScope(agentId);
-  const connection = useRenderScope(agentId, online);
-  const context = useMemo<TasksContext>(
-    () => ({
-      agentId,
-      online,
-      generation: connection.generation,
-      owner,
-    }),
-    [agentId, online, connection, owner],
+  const editor = useScopedValue(() => createTasksEditor(agentId), agentId);
+  const subscribe = useCallback(
+    (notify: () => void) => (online ? editor.subscribe(notify) : offline),
+    [editor, online],
   );
-  const contextRef = useLatest(context);
-  const isCurrent = useCallback(
-    (origin: TasksContext) =>
-      mounted.current && contextRef.current === origin && origin.online,
-    [contextRef],
-  );
-  const [state, setState] = useState(() => emptyTasksEditor(context));
-  const editorRef = useLatest(state);
-  const updateEditor = useCallback(
-    (update: (previous: TasksEditor) => TasksEditor) => {
-      const next = update(editorRef.current);
-      editorRef.current = next;
-      setState(next);
-    },
-    [editorRef],
-  );
-  // Why: only the finished save may allow another;
-  // a fresh-looking list must not submit twice.
-  const pendingRef = useRef<PendingTasksSave | null>(null);
-  const [pending, setPending] = useState<PendingTasksSave | null>(null);
-  const runningRef = useLatest(running);
-
-  const load = useCallback(
-    async (manual = false) => {
-      if (!isCurrent(context)) return;
-      const request = ++sequence.current;
-      updateEditor((previous) => {
-        if (!isCurrent(context)) return previous;
-        const base =
-          previous.owner === context.owner
-            ? previous
-            : emptyTasksEditor(context);
-        return {
-          ...base,
-          read: { context, status: 'loading', latest: null, error: null },
-          actionError: null,
-        };
-      });
-      try {
-        const latest = await daemon.agentTasks(context.agentId);
-        if (!isCurrent(context) || sequence.current !== request) return;
-        updateEditor((previous) => {
-          if (!isCurrent(context) || sequence.current !== request)
-            return previous;
-          const base =
-            previous.owner === context.owner
-              ? previous
-              : emptyTasksEditor(context);
-          const retain = base.snapshot !== null && hasTaskDraft(base);
-          return {
-            ...base,
-            snapshot: retain ? base.snapshot : latest,
-            tasks: retain ? base.tasks : latest.tasks,
-            content: retain ? base.content : '',
-            read: { context, status: 'loaded', latest, error: null },
-            actionError: null,
-            review:
-              retain && (manual || base.snapshot!.revision !== latest.revision),
-          };
-        });
-      } catch (caught) {
-        if (!isCurrent(context) || sequence.current !== request) return;
-        updateEditor((previous) => {
-          if (!isCurrent(context) || sequence.current !== request)
-            return previous;
-          return {
-            ...previous,
-            read: {
-              context,
-              status: 'error',
-              latest: null,
-              error: caught instanceof Error ? caught.message : String(caught),
-            },
-          };
-        });
-      }
-    },
-    [context, isCurrent, updateEditor],
-  );
-
-  // Why: StrictMode replays effects, so the
-  // discarded first read must stay fenced.
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      sequence.current += 1;
-      if (pendingRef.current) releaseTasksBusy(pendingRef.current);
-    };
-  }, []);
-  useEffect(
-    () => () => {
-      const operation = pendingRef.current;
-      if (operation?.context === context) releaseTasksBusy(operation);
-    },
-    [context],
-  );
-  useEffect(() => {
-    if (context.online) void load();
-  }, [context, load]);
-
-  const editor =
-    state.owner === context.owner ? state : emptyTasksEditor(context);
-  const currentRead = editor.read?.context === context ? editor.read : null;
-  const loaded = online && currentRead?.status === 'loaded';
-  const draft = hasTaskDraft(editor);
-  const snapshot = loaded || draft ? editor.snapshot : null;
-  const { tasks, content } = editor;
-  const dirty = changedTasks(editor);
-  const busy = pending !== null;
+  const state = useSyncExternalStore(subscribe, editor.get);
+  const { tasks, content, saving: busy } = state;
+  const loaded = online && state.status === 'loaded';
+  const draft = hasTaskDraft(state);
+  const snapshot = loaded || draft ? state.snapshot : null;
+  const dirty = tasksChanged(state);
   const editable = loaded && snapshot !== null && !busy;
-  const review = loaded && editor.review;
+  const review = loaded && state.review;
   const error = online
-    ? (currentRead?.error ??
-      (loaded ? editor.actionError : null) ??
+    ? (state.error ??
+      (loaded ? state.actionError : null) ??
       (review
         ? 'Tasks changed or were refreshed. Review your draft or discard it to load the saved list.'
         : null))
     : null;
-  const canEdit = () => {
-    const current = editorRef.current;
-    return (
-      isCurrent(context) &&
-      current.owner === context.owner &&
-      current.snapshot !== null &&
-      current.read?.context === context &&
-      current.read.status === 'loaded' &&
-      pendingRef.current === null
-    );
-  };
-  const edit = (update: (previous: TasksEditor) => TasksEditor) => {
-    if (!canEdit()) return;
-    updateEditor((previous) => (canEdit() ? update(previous) : previous));
-  };
-  const save = async () => {
-    if (!canEdit() || runningRef.current) return;
-    const origin = editorRef.current;
-    if (
-      !origin.snapshot ||
-      origin.review ||
-      !changedTasks(origin) ||
-      origin.tasks.some((task) => !task.content.trim())
-    )
-      return;
-    const operation: PendingTasksSave = {
-      context,
-      notify: onBusyChange,
-      ownsBusy: true,
-    };
-    const payload = {
-      tasks: origin.tasks.map((task) => ({ ...task })),
-      revision: origin.snapshot.revision,
-    };
-    pendingRef.current = operation;
-    setPending(operation);
-    updateEditor((previous) => ({ ...previous, actionError: null }));
-    try {
-      operation.notify?.(true);
-      if (!isCurrent(context)) return;
-      const saved = await daemon.updateAgentTasks(context.agentId, payload);
-      if (!isCurrent(context)) return;
-      updateEditor((previous) => {
-        if (!isCurrent(context)) return previous;
-        return {
-          ...previous,
-          snapshot: saved,
-          tasks: saved.tasks,
-          read: { context, status: 'loaded', latest: saved, error: null },
-          actionError: null,
-          review: false,
-        };
-      });
-    } catch (caught) {
-      if (!isCurrent(context)) return;
-      updateEditor((previous) =>
-        isCurrent(context)
-          ? {
-              ...previous,
-              actionError:
-                caught instanceof Error ? caught.message : String(caught),
-            }
-          : previous,
-      );
-    } finally {
-      if (pendingRef.current === operation) {
-        pendingRef.current = null;
-        if (mounted.current)
-          setPending((current) => (current === operation ? null : current));
-      }
-      if (isCurrent(context)) releaseTasksBusy(operation);
-    }
-  };
-  const discard = () => {
-    if (!canEdit()) return;
-    updateEditor((previous) => {
-      const latest = previous.read?.latest;
-      if (!canEdit() || !previous.review || !latest) return previous;
-      return {
-        ...previous,
-        snapshot: latest,
-        tasks: latest.tasks,
-        content: '',
-        actionError: null,
-        review: false,
-      };
-    });
-  };
   return (
     <section className="agent-work" aria-label={`${name}'s tasks`}>
       <header className="agent-work-head">
@@ -316,9 +64,7 @@ export function AgentTasksView({
           type="button"
           disabled={!online || busy}
           className="ui-button is-quiet"
-          onClick={() => {
-            if (isCurrent(context) && !pendingRef.current) void load(true);
-          }}
+          onClick={editor.refresh}
         >
           <PhosphorIcon name="again" />
           Refresh tasks
@@ -350,7 +96,7 @@ export function AgentTasksView({
           type="button"
           className="ui-button agent-work-discard"
           disabled={busy}
-          onClick={discard}
+          onClick={editor.discard}
         >
           Discard draft and load saved tasks
         </button>
@@ -362,10 +108,9 @@ export function AgentTasksView({
               className="sk-composer"
               onSubmit={(event) => {
                 event.preventDefault();
-                edit((previous) => {
-                  if (!previous.content.trim()) return previous;
+                editor.edit((previous) => {
+                  if (!previous.content.trim()) return {};
                   return {
-                    ...previous,
                     tasks: [
                       ...previous.tasks,
                       {
@@ -395,7 +140,7 @@ export function AgentTasksView({
                 disabled={!editable}
                 onChange={(event) => {
                   const value = event.target.value;
-                  edit((previous) => ({ ...previous, content: value }));
+                  editor.edit(() => ({ content: value }));
                 }}
                 rows={3}
               />
@@ -437,8 +182,7 @@ export function AgentTasksView({
                       value={task.content}
                       onChange={(event) => {
                         const value = event.target.value;
-                        edit((previous) => ({
-                          ...previous,
+                        editor.edit((previous) => ({
                           tasks: previous.tasks.map((item, i) =>
                             i === index
                               ? {
@@ -460,8 +204,7 @@ export function AgentTasksView({
                         onChange={(event) => {
                           const value = event.target
                             .value as AgentTask['status'];
-                          edit((previous) => ({
-                            ...previous,
+                          editor.edit((previous) => ({
                             tasks: previous.tasks.map((item, i) =>
                               i === index
                                 ? {
@@ -488,8 +231,7 @@ export function AgentTasksView({
                         className="ui-button is-quiet agent-work-remove"
                         disabled={!editable}
                         onClick={() =>
-                          edit((previous) => ({
-                            ...previous,
+                          editor.edit((previous) => ({
                             tasks: previous.tasks.filter((_, i) => i !== index),
                           }))
                         }
@@ -519,7 +261,9 @@ export function AgentTasksView({
                 !dirty ||
                 tasks.some((task) => !task.content.trim())
               }
-              onClick={() => void save()}
+              onClick={() => {
+                if (!running) void editor.save(onBusyChange);
+              }}
             >
               {busy ? 'Saving tasks…' : dirty ? 'Save tasks' : 'Tasks saved'}
             </button>

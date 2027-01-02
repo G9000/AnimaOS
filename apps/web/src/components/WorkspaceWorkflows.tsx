@@ -1,5 +1,5 @@
 import { PhosphorIcon } from './PhosphorIcon';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import {
   DaemonHttpError,
   type ChatGoal,
@@ -16,16 +16,19 @@ import {
   SettingsMore,
   SettingsSection,
 } from './settings/SettingsKit';
-import { useLatest } from '../hooks/useLatest';
 import { useRenderScope } from '../hooks/useRenderScope';
+import { useResource } from '../hooks/useResource';
+import { useScopedValue } from '../hooks/useScopedValue';
+import { createChangeCounter } from '../lib/change-counter';
+import type { NextRead } from '../lib/resource';
 import { WorkflowAttemptInspector } from './workflows/WorkflowAttemptInspector';
 import { GoalTimeline } from './GoalTimeline';
 import { notifyGoalChange, useGoalActivity } from '../hooks/useGoalActivity';
 
 const buttonClass = 'studio-tool-button disabled:opacity-50';
-const workflowChanges = new EventTarget();
+const workflowChanges = createChangeCounter();
 const notifyWorkflowChange = (agentId: string) => {
-  workflowChanges.dispatchEvent(new CustomEvent('change', { detail: agentId }));
+  workflowChanges.add(agentId);
   notifyGoalChange(agentId);
 };
 
@@ -43,6 +46,22 @@ type Command =
   | { type: 'resume'; id: string; input: WorkflowResumeInput }
   | { type: 'cancel'; id: string; input: { revision: number } };
 type Context = ReturnType<typeof useRenderScope>;
+interface WorkflowList {
+  workflows: WorkflowRun[];
+  read: number;
+  skipped?: boolean;
+}
+const POLL_MS = 5000;
+const MAX_POLLS = 60;
+const hasRunning = (list: WorkflowList | undefined) =>
+  !!list?.workflows.some((workflow) => workflow.status === 'running');
+const nextListRead: NextRead<WorkflowList> = ({ data, error, reads }) =>
+  data?.skipped ||
+  (error === undefined && hasRunning(data) && reads < MAX_POLLS)
+    ? POLL_MS
+    : null;
+const describe = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 const textValid = (text: string) =>
   text.trim().length > 0 && bytes(text) <= 8192;
@@ -70,8 +89,7 @@ function save(key: string, value: unknown) {
   try {
     if (value === null) sessionStorage.removeItem(key);
     else sessionStorage.setItem(key, JSON.stringify(value));
-  } catch {
-  }
+  } catch {}
 }
 function definitionError(draft: WorkflowInput): string | null {
   if (!draft.title.trim() || Array.from(draft.title).length > 160)
@@ -161,7 +179,7 @@ export function WorkflowAgentView({
 }) {
   const draftKey = `anima:workflow-draft:${agentId}`;
   const commandKey = `anima:workflow-command:${agentId}`;
-  const [draft, setDraft] = useState<WorkflowInput>(() => {
+  const [draft, showDraft] = useState<WorkflowInput>(() => {
     const candidate = stored<WorkflowInput>(draftKey);
     return candidate &&
       typeof candidate.title === 'string' &&
@@ -180,136 +198,65 @@ export function WorkflowAgentView({
       ? candidate
       : newDraft();
   });
+  const setDraft = (next: WorkflowInput) => {
+    save(draftKey, next);
+    showDraft(next);
+  };
   const [pending, setPending] = useState<Command | null>(() =>
     stored<Command>(commandKey),
   );
-  const [refresh, setRefresh] = useState(0);
   const [newWorkflowOpen, setNewWorkflowOpen] = useState(false);
   const [templateSummary, setTemplateSummary] = useState<TemplateSummary>(null);
   const contextKey = JSON.stringify([agentId, membership, online]);
   const context = useRenderScope(contextKey);
-  const contextRef = useLatest(context);
-  const mounted = useRef(false);
-  const [loaded, setLoaded] = useState<{
-    context: Context;
-    listVersion?: number;
-    workflows: WorkflowRun[] | null;
-    error: string | null;
-    loading: boolean;
-    paused: boolean;
-  } | null>(null);
   const [actionError, setActionError] = useState<{
     context: Context;
     message: string;
   } | null>(null);
   const [busy, setBusy] = useState<Context | null>(null);
   const busyRef = useRef<Context | null>(null);
-  const readEpoch = useRef(0);
-  const current = loaded?.context === context ? loaded : null;
+  const load = useScopedValue(
+    () =>
+      async (
+        signal: AbortSignal,
+        current: () => WorkflowList | undefined,
+      ): Promise<WorkflowList> => {
+        const known = current();
+        // Why: a list read during a change could show the state before it.
+        if (known && busyRef.current === context)
+          return { ...known, skipped: true };
+        return {
+          workflows: await daemon.listWorkflows(agentId, { signal }),
+          read: (known?.read ?? 0) + 1,
+        };
+      },
+    context,
+  );
+  const changes = useSyncExternalStore(
+    workflowChanges.watch,
+    useCallback(() => workflowChanges.get(agentId), [agentId]),
+  );
+  const list = useResource(load, {
+    enabled: online,
+    nextRead: nextListRead,
+    version: useRenderScope(refreshKey, changes),
+  });
+  // Why: after a failed read the last list may no longer be true.
+  const current = list.error === undefined ? list.data : undefined;
+  const loadError =
+    list.error === undefined || list.loading ? null : describe(list.error);
+  const paused =
+    !list.loading && hasRunning(current) && list.reads >= MAX_POLLS;
   const saving = busy === context;
-  const disabled =
-    !online || !current || current.loading || !current.workflows || saving;
-  const validContext = () =>
-    mounted.current && contextRef.current === context && online;
-
-  useEffect(() => {
-    const update = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === agentId)
-        setRefresh((value) => value + 1);
-    };
-    workflowChanges.addEventListener('change', update);
-    return () => workflowChanges.removeEventListener('change', update);
-  }, [agentId]);
-
-  useEffect(() => {
-    save(draftKey, draft);
-  }, [draftKey, draft]);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  useEffect(() => {
-    if (!online) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let count = 0;
-    const controller = new AbortController();
-    const load = async () => {
-      if (cancelled || !mounted.current || contextRef.current !== context)
-        return;
-      if (busyRef.current === context) {
-        timer = setTimeout(() => void load(), 5000);
-        return;
-      }
-      const epoch = ++readEpoch.current;
-      count += 1;
-      setLoaded((previous) => ({
-        context,
-        listVersion:
-          previous?.context === context ? previous.listVersion : undefined,
-        workflows: previous?.context === context ? previous.workflows : null,
-        error: null,
-        loading: true,
-        paused: false,
-      }));
-      try {
-        const workflows = await daemon.listWorkflows(agentId, {
-          signal: controller.signal,
-        });
-        if (
-          cancelled ||
-          !mounted.current ||
-          contextRef.current !== context ||
-          epoch !== readEpoch.current
-        )
-          return;
-        const running = workflows.some(
-          (workflow) => workflow.status === 'running',
-        );
-        setLoaded({
-          context,
-          listVersion: epoch,
-          workflows,
-          error: null,
-          loading: false,
-          paused: running && count >= 60,
-        });
-        if (running && count < 60) timer = setTimeout(() => void load(), 5000);
-      } catch (error) {
-        if (
-          cancelled ||
-          !mounted.current ||
-          contextRef.current !== context ||
-          epoch !== readEpoch.current
-        )
-          return;
-        setLoaded({
-          context,
-          workflows: null,
-          error: error instanceof Error ? error.message : String(error),
-          loading: false,
-          paused: false,
-        });
-      }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-      controller.abort();
-      if (timer) clearTimeout(timer);
-    };
-  }, [agentId, online, context, contextRef, refresh, refreshKey]);
+  const disabled = !online || list.loading || !current || saving;
 
   const remember = (command: Command | null) => {
     save(commandKey, command);
     setPending(command);
   };
   const mutate = async (command: Command) => {
-    if (!validContext() || disabled || busyRef.current === context) return;
+    if (!list.isCurrent() || disabled || busyRef.current === context) return;
     busyRef.current = context;
-    readEpoch.current += 1;
     setBusy(context);
     setActionError(null);
     remember(command);
@@ -319,34 +266,32 @@ export function WorkflowAgentView({
       else if (command.type === 'resume')
         await daemon.resumeWorkflow(agentId, command.id, command.input);
       else await daemon.cancelWorkflow(agentId, command.id, command.input);
+      if (busyRef.current === context) busyRef.current = null;
       notifyWorkflowChange(agentId);
-      if (!validContext()) return;
+      if (!list.isCurrent()) return;
       remember(null);
       if (command.type === 'create') {
         setDraft(newDraft());
         setNewWorkflowOpen(false);
       }
     } catch (error) {
-      if (!validContext()) return;
-      setActionError({
-        context,
-        message: error instanceof Error ? error.message : String(error),
-      });
+      if (busyRef.current === context) busyRef.current = null;
+      if (!list.isCurrent()) return;
+      setActionError({ context, message: describe(error) });
       if (
         error instanceof DaemonHttpError &&
         error.status >= 400 &&
         error.status < 500
       ) {
         remember(null);
-        setRefresh((value) => value + 1);
+        void list.refresh();
       }
     } finally {
-      if (busyRef.current === context) busyRef.current = null;
-      if (validContext()) setBusy(null);
+      if (list.isCurrent()) setBusy(null);
     }
   };
   const edit = (patch: Partial<WorkflowInput>) =>
-    setDraft((value) => ({ ...value, ...patch, requestKey: newKey() }));
+    setDraft({ ...draft, ...patch, requestKey: newKey() });
   const stepEdit = (index: number, patch: Partial<WorkflowStepInput>) =>
     edit({
       steps: draft.steps.map((step, position) =>
@@ -364,14 +309,12 @@ export function WorkflowAgentView({
   const [openIds, setOpenIds] = useState<readonly string[]>([]);
   const validation = definitionError(draft);
   const error =
-    actionError?.context === context ? actionError.message : current?.error;
+    actionError?.context === context ? actionError.message : loadError;
 
   const chat = surface === 'chat';
   const activity = useGoalActivity(
     agentId,
-    online && !chat && current?.workflows?.length
-      ? (current.listVersion ?? null)
-      : null,
+    online && !chat && current?.workflows.length ? current.read : null,
   );
   const workflows = current?.workflows ?? [];
   const active = workflows.filter(
@@ -384,10 +327,8 @@ export function WorkflowAgentView({
     <button
       type="button"
       className={chat ? buttonClass : 'ui-button'}
-      disabled={!online || saving || current?.loading}
-      onClick={() => {
-        if (validContext()) setRefresh((value) => value + 1);
-      }}
+      disabled={!online || saving || list.loading}
+      onClick={() => void list.refresh()}
     >
       <PhosphorIcon name="again" />
       Refresh
@@ -398,18 +339,14 @@ export function WorkflowAgentView({
       {!online ? (
         <p role="status">Offline. Reconnect to load this.</p>
       ) : (
-        (!current || (current.loading && !current.workflows)) && (
-          <p role="status">Loading…</p>
-        )
+        list.loading && !current && <p role="status">Loading…</p>
       )}
       {error && (
         <p role="alert" className="inline-error">
           {error}
         </p>
       )}
-      {current?.paused && (
-        <p>It stopped checking by itself. Refresh to check again.</p>
-      )}
+      {paused && <p>It stopped checking by itself. Refresh to check again.</p>}
       {pending && (
         <div className="space-y-3 rounded-xl border border-line p-4 text-sm">
           <p>
@@ -480,18 +417,20 @@ export function WorkflowAgentView({
       </section>
     );
 
-  const idle = online && current?.workflows && !current.loading && !error;
+  const idle = online && current && !list.loading && !error;
   const needsReview =
     error ||
     (pending && !saving) ||
-    current?.paused ||
+    paused ||
     templateSummary === 'needs-review' ||
-    active.some((workflow) => !workflow.paused && workflow.status !== 'running');
+    active.some(
+      (workflow) => !workflow.paused && workflow.status !== 'running',
+    );
   const status = !online ? (
     'Offline'
   ) : needsReview ? (
     <span className="settings-late">Needs review</span>
-  ) : !current?.workflows || (active.length === 0 && templateSummary === null) ? (
+  ) : !current || (active.length === 0 && templateSummary === null) ? (
     'Loading…'
   ) : active.length ? (
     `${active.length} in progress`
@@ -509,7 +448,7 @@ export function WorkflowAgentView({
       description="Run steps in order and pause when you need to approve or answer."
       action={
         <>
-          {(error || current?.paused) && refreshButton}
+          {(error || paused) && refreshButton}
           <button
             type="button"
             className="ui-button is-quiet"
@@ -773,7 +712,9 @@ function WorkflowCard({
           <li
             key={saved.id}
             data-status={saved.status}
-            data-here={(!terminal && index === workflow.currentStep) || undefined}
+            data-here={
+              (!terminal && index === workflow.currentStep) || undefined
+            }
             className="space-y-2 rounded-xl border border-line p-4"
           >
             <p className="text-sm font-semibold">

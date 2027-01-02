@@ -1,10 +1,10 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import { useIntervalClock } from '../../hooks/useClock';
+import { useLatest } from '../../hooks/useLatest';
 import { useListEdges } from '../../hooks/useListEdges';
 import { useMenuButton } from '../../hooks/useMenuButton';
 import { Input, InputClear, InputGroup } from '@ui-sdk/react/input';
 import {
-  useEffect,
   useMemo,
   useCallback,
   useRef,
@@ -396,10 +396,34 @@ export function SessionSidebar({
   const sessions = useMemo(() => listed.filter(shouldShowSession), [listed]);
   const [text, setText] = useState(query);
   const [kind, setKind] = useState<SessionKind | null>(null);
-  const navRef = useRef<HTMLElement>(null);
-  const [listRef, attachList] = useListEdges(
+  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const wantedSearch = useLatest(text);
+  const search = useLatest(onQueryChange);
+  const [listRef, watchEdges] = useListEdges(
     '.session-row, .session-group-label',
   );
+  const attachList = useCallback(
+    (root: HTMLDivElement) => {
+      const detach = watchEdges(root);
+      return () => {
+        detach();
+        clearTimeout(searchTimer.current);
+      };
+    },
+    [watchEdges],
+  );
+  const changeSearch = (next: string) => {
+    setText(next);
+    clearTimeout(searchTimer.current);
+    if (next === query) return;
+    if (!next) {
+      onQueryChange('');
+      return;
+    }
+    searchTimer.current = setTimeout(() => {
+      if (wantedSearch.current === next) search.current(next);
+    }, SESSION_SEARCH_DEBOUNCE_MS);
+  };
   const searchRef = useRef<HTMLInputElement>(null);
   // D5 (Delete), R4 (Archive/Unarchive): the row and its position are gone
   // once the list drops it, so the target to focus afterward — a sibling
@@ -410,33 +434,24 @@ export function SessionSidebar({
     target: HTMLElement | null;
   } | null>(null);
   useResetOnChange([query], () => setText(query));
-  useEffect(() => {
-    if (text === query) return;
-    if (!text) {
-      onQueryChange('');
-      return;
-    }
-    const timer = window.setTimeout(
-      () => onQueryChange(text),
-      SESSION_SEARCH_DEBOUNCE_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [text, query, onQueryChange]);
-  useEffect(() => {
-    const pending = pendingRemovalRef.current;
-    if (!pending) return;
-    if (sessions.some((session) => sessionKey(session) === pending.key)) return;
-    pendingRemovalRef.current = null;
-    // Only focus the removal dropped is moved: it sits on the body, or on a
-    // container around the list that caught it (the mobile drawer's panel).
-    // Focus the owner has taken elsewhere meanwhile stays where it is.
-    const active = document.activeElement;
-    const nav = navRef.current;
-    if (active && nav && !active.contains(nav)) return;
-    const target = pending.target;
-    if (target && target.isConnected) target.focus();
-    else searchRef.current?.focus();
-  }, [sessions]);
+  const focusAfterRemoval = useCallback(
+    (nav: HTMLElement | null) => {
+      const pending = pendingRemovalRef.current;
+      if (!nav || !pending) return;
+      if (sessions.some((session) => sessionKey(session) === pending.key))
+        return;
+      pendingRemovalRef.current = null;
+      // Only focus the removal dropped is moved: it sits on the body, or on a
+      // container around the list that caught it (the mobile drawer's panel).
+      // Focus the owner has taken elsewhere meanwhile stays where it is.
+      const active = document.activeElement;
+      if (active && !active.contains(nav)) return;
+      const target = pending.target;
+      if (target && target.isConnected) target.focus();
+      else searchRef.current?.focus();
+    },
+    [sessions],
+  );
 
   /** The row to focus once `key`'s row leaves the list: the next row outside
    *  its own list item (a chat's helpers remount at the top level once it
@@ -508,7 +523,11 @@ export function SessionSidebar({
   };
 
   return (
-    <nav className="session-sidebar" aria-label="Sessions" ref={navRef}>
+    <nav
+      className="session-sidebar"
+      aria-label="Sessions"
+      ref={focusAfterRemoval}
+    >
       <InputGroup className="session-search">
         <PhosphorIcon name="search" />
         <Input
@@ -520,7 +539,7 @@ export function SessionSidebar({
           value={text}
           onChange={(event) => {
             resetList();
-            setText(event.target.value);
+            changeSearch(event.target.value);
           }}
           onKeyDown={(event) => {
             if (pending || event.key !== 'ArrowDown' || !plainKey(event))

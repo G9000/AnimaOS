@@ -1,9 +1,7 @@
 {
   "effects": {
     "apps/web/src/ViewHarness.tsx": 15,
-    "apps/web/src/components/AgentRuns.tsx": 3,
     "apps/web/src/components/AgentSwitcher.tsx": 1,
-    "apps/web/src/components/AgentWork.tsx": 3,
     "apps/web/src/components/AnimaUpdateNotice.tsx": 2,
     "apps/web/src/components/ChatReadiness.tsx": 1,
     "apps/web/src/components/ChatScreen.tsx": 13,
@@ -17,7 +15,6 @@
     "apps/web/src/components/WorkflowTemplates.tsx": 2,
     "apps/web/src/components/WorkspaceGoals.tsx": 3,
     "apps/web/src/components/WorkspaceShell.tsx": 11,
-    "apps/web/src/components/WorkspaceWorkflows.tsx": 4,
     "apps/web/src/components/artifacts/WorkspaceArtifactPreview.tsx": 5,
     "apps/web/src/components/artifacts/useArtifactFullscreenMotion.ts": 1,
     "apps/web/src/components/attachments/MessageAttachments.tsx": 1,
@@ -46,7 +43,6 @@
     "apps/web/src/components/sessions/BrowserTaskControls.tsx": 2,
     "apps/web/src/components/sessions/RecoveryPreview.tsx": 1,
     "apps/web/src/components/sessions/RunActivity.tsx": 1,
-    "apps/web/src/components/sessions/SessionSidebar.tsx": 2,
     "apps/web/src/components/sessions/SessionView.tsx": 4,
     "apps/web/src/components/sessions/ToolResultArtifact.tsx": 1,
     "apps/web/src/components/settings/AgentManagement.tsx": 1,
@@ -58,7 +54,6 @@
     "apps/web/src/components/voice/MicrophoneCapture.tsx": 1,
     "apps/web/src/components/voice/NativeTranscription.tsx": 2,
     "apps/web/src/components/voice/TalkControl.tsx": 3,
-    "apps/web/src/components/workflows/WorkflowAttemptInspector.tsx": 1,
     "apps/web/src/hooks/useAgentEvents.ts": 2,
     "apps/web/src/hooks/useApprovalNotifications.ts": 1,
     "apps/web/src/hooks/useAttachmentPreview.ts": 1,
@@ -68,7 +63,6 @@
     "apps/web/src/hooks/useBrowserDictation.ts": 1,
     "apps/web/src/hooks/useChatGptModels.ts": 2,
     "apps/web/src/hooks/useChatModelPreferences.ts": 2,
-    "apps/web/src/hooks/useCompanionSessions.ts": 2,
     "apps/web/src/hooks/useComposerDictation.ts": 2,
     "apps/web/src/hooks/useConnectorLifetime.ts": 1,
     "apps/web/src/hooks/useConversationLifecycle.ts": 2,
@@ -79,7 +73,6 @@
     "apps/web/src/hooks/useLatest.ts": 1,
     "apps/web/src/hooks/useLiveSession.ts": 5,
     "apps/web/src/hooks/useLocalDictation.ts": 1,
-    "apps/web/src/hooks/useLogs.ts": 2,
     "apps/web/src/hooks/useMainChat.ts": 3,
     "apps/web/src/hooks/useMemory.ts": 2,
     "apps/web/src/hooks/useOwnerLookSync.ts": 1,
@@ -101,10 +94,8 @@
     "apps/web/src/lib/appearance-preferences.ts": 1,
     "apps/web/src/lib/header-context.tsx": 2,
     "apps/web/src/pages/AutomationsPage.tsx": 1,
-    "apps/web/src/pages/LogsPage.tsx": 1,
     "apps/web/src/pages/MemoryPage.tsx": 1,
-    "apps/web/src/pages/SkillsPage.tsx": 1,
-    "apps/web/src/pages/WorkPage.tsx": 1
+    "apps/web/src/pages/SkillsPage.tsx": 1
   },
   "comments": {
     "apps/contributor-docs/src/components/CoreLayers.astro": 1,

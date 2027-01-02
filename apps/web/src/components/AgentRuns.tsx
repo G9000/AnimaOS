@@ -1,5 +1,5 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   DaemonHttpError,
   type AgentJob,
@@ -9,6 +9,9 @@ import {
 import { FileDownloadButton } from './WorkspaceFileDownload';
 import { GoalTimeline } from './GoalTimeline';
 import { notifyGoalChange, useGoalActivity } from '../hooks/useGoalActivity';
+import { useRenderScope } from '../hooks/useRenderScope';
+import { useResource } from '../hooks/useResource';
+import type { NextRead } from '../lib/resource';
 import { daemon } from '../lib/daemon-api';
 import {
   currentJobReview,
@@ -64,18 +67,43 @@ function readDraft(id: string): Draft {
         requiresApproval: saved.requiresApproval === true,
         goalId: typeof saved.goalId === 'string' ? saved.goalId : null,
       };
-  } catch {
-  }
+  } catch {}
   return freshDraft();
 }
 function storeDraft(id: string, draft: Draft) {
   try {
     sessionStorage.setItem(storageKey(id), JSON.stringify(draft));
-  } catch {
-  }
+  } catch {}
 }
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
+
+const POLL_MS = 5000;
+const MAX_POLLS = 60;
+const NO_GOALS: GoalView[] = [];
+const loadGoals = (signal: AbortSignal) => daemon.goals({ signal });
+
+interface JobList {
+  jobs: AgentJob[];
+  read: number;
+}
+const isMoving = (list: JobList | undefined) =>
+  !!list?.jobs.some((job) =>
+    ['queued', 'running', 'pending_delegations'].includes(job.status),
+  );
+const nextJobsRead: NextRead<JobList> = ({ data, error, reads }) =>
+  error === undefined && isMoving(data) && reads < MAX_POLLS ? POLL_MS : null;
+const withJob = (jobs: readonly AgentJob[], job: AgentJob) => [
+  job,
+  ...jobs.filter((item) => item.id !== job.id),
+];
+function withSnapshot(jobs: AgentJob[] | null, snapshot?: AgentJob) {
+  if (!snapshot) return jobs;
+  const existing = jobs?.find((job) => job.id === snapshot.id);
+  return existing && existing.revision > snapshot.revision
+    ? jobs
+    : withJob(jobs ?? [], snapshot);
+}
 
 type RunsProps = {
   agentId: string;
@@ -101,95 +129,63 @@ function AgentRuns({
 }: RunsProps) {
   const [draft, setDraft] = useState(() => readDraft(agentId));
   const draftRef = useRef(draft);
-  const [jobs, setJobs] = useState<AgentJob[] | null>(
-    snapshot ? [snapshot] : null,
+  const version = useRenderScope(refreshKey);
+  const {
+    data: goals = NO_GOALS,
+    error: goalError,
+    refresh: refreshGoals,
+  } = useResource(loadGoals, { enabled: online, version });
+  const loadJobs = useCallback(
+    async (signal: AbortSignal, current: () => JobList | undefined) => ({
+      jobs: await daemon.agentJobs(agentId, { signal }),
+      read: (current()?.read ?? 0) + 1,
+    }),
+    [agentId],
   );
-  useResetOnChange([snapshot], () => {
-    if (!snapshot) return;
-    setJobs((current) => {
-      const existing = current?.find((job) => job.id === snapshot.id);
-      if (existing && existing.revision > snapshot.revision) return current;
-      return [
-        snapshot,
-        ...(current ?? []).filter((job) => job.id !== snapshot.id),
-      ];
-    });
+  const list = useResource(loadJobs, {
+    enabled: online,
+    nextRead: nextJobsRead,
+    version,
   });
-  const [loadError, setLoadError] = useState('');
-  const [jobsRead, setJobsRead] = useState(0);
-  const activity = useGoalActivity(agentId, online && !composeOnly && !loadError && jobsRead && jobs?.length ? jobsRead : null);
+  const { data: read, error: loadError, refresh: refreshJobs } = list;
+  const refresh = () => {
+    void refreshGoals();
+    void refreshJobs();
+  };
+  // Why: a newer snapshot only stands in until the next full read.
+  const [newer, setNewer] = useState({ snapshot, over: read });
+  useResetOnChange([snapshot], () => setNewer({ snapshot, over: read }));
+  const jobs = withSnapshot(
+    read?.jobs ?? null,
+    newer.over === read ? newer.snapshot : undefined,
+  );
+  const [readOffline, setReadOffline] = useState(0);
+  useResetOnChange([online], () => setReadOffline(read?.read ?? 0));
+  const activity = useGoalActivity(
+    agentId,
+    online &&
+      !composeOnly &&
+      !loadError &&
+      read &&
+      read.read > readOffline &&
+      jobs?.length
+      ? read.read
+      : null,
+  );
+  const pollingPaused =
+    !list.loading && !loadError && isMoving(read) && list.reads >= MAX_POLLS;
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const [refresh, setRefresh] = useState(0);
-  const [pollingPaused, setPollingPaused] = useState(false);
   const [acknowledged, setAcknowledged] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<Record<string, string>>({});
-  const [goals, setGoals] = useState<GoalView[]>([]);
-  const [goalError, setGoalError] = useState('');
-  useEffect(() => {
-    if (!online) return;
-    const controller = new AbortController();
-    void daemon
-      .goals({ signal: controller.signal })
-      .then((value) => {
-        if (!controller.signal.aborted) {
-          setGoals(value);
-          setGoalError('');
-        }
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) setGoalError(message(error));
-      });
-    return () => controller.abort();
-  }, [refresh, online, refreshKey]);
-  const live = useRef(true);
-  useEffect(() => {
+  const live = useRef(false);
+  const trackOpen = useCallback(() => {
     live.current = true;
     return () => {
       live.current = false;
     };
   }, []);
-
-  useResetOnChange([agentId, refresh, online, refreshKey], () => {
-    if (online) setPollingPaused(false);
-    if (!online) setJobsRead(0);
-  });
-  useEffect(() => {
-    if (!online) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let remaining = 60;
-    async function load() {
-      try {
-        const result = await daemon.agentJobs(agentId, {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        setJobs(result);
-        setJobsRead((n) => n + 1);
-        setLoadError('');
-        if (
-          result.some(
-            (job) =>
-              job.status === 'queued' ||
-              job.status === 'running' ||
-              job.status === 'pending_delegations',
-          )
-        ) {
-          if (--remaining > 0) timer = setTimeout(() => void load(), 5000);
-          else setPollingPaused(true);
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) setLoadError(message(error));
-      }
-    }
-    void load();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [agentId, refresh, online, refreshKey]);
 
   function change(patch: Partial<Omit<Draft, 'requestKey'>>) {
     const next = {
@@ -211,10 +207,10 @@ function AgentRuns({
       const result = await operation();
       notifyGoalChange(agentId);
       if (!live.current) return;
-      setJobs((current) => [
-        result,
-        ...(current ?? []).filter((job) => job.id !== result.id),
-      ]);
+      list.setData((current) => ({
+        jobs: withJob(current?.jobs ?? [], result),
+        read: current?.read ?? 0,
+      }));
       setAcknowledged((current) => ({ ...current, [result.id]: false }));
       if (submitted && draftRef.current.requestKey === submitted.requestKey) {
         const next = freshDraft();
@@ -222,7 +218,7 @@ function AgentRuns({
         storeDraft(agentId, next);
         setDraft(next);
       }
-      setRefresh((value) => value + 1);
+      refresh();
       onChanged?.(result);
     } catch (error) {
       if (!live.current) return;
@@ -235,7 +231,7 @@ function AgentRuns({
       );
       if (error instanceof DaemonHttpError && error.status === 409) {
         setAcknowledged({});
-        setRefresh((value) => value + 1);
+        refresh();
         onChanged?.();
       }
     } finally {
@@ -245,7 +241,11 @@ function AgentRuns({
   }
 
   return (
-    <fieldset disabled={!online} className="operator-run space-y-6 min-w-0">
+    <fieldset
+      ref={trackOpen}
+      disabled={!online}
+      className="operator-run space-y-6 min-w-0"
+    >
       {!online && (
         <p role="status">Offline. Reconnect to update this assignment.</p>
       )}
@@ -328,15 +328,15 @@ function AgentRuns({
                 ))}
               </select>
             </label>
-            {goalError && (
+            {goalError !== undefined && (
               <p role="alert" className="text-sm text-danger">
-                Could not load goals: {goalError}. Your selected goal is
-                retained.
+                Could not load goals: {message(goalError)}. Your selected goal
+                is retained.
                 <button
                   type="button"
                   className="ml-2 underline"
                   disabled={busy}
-                  onClick={() => setRefresh((value) => value + 1)}
+                  onClick={refresh}
                 >
                   Retry loading goals
                 </button>
@@ -398,21 +398,25 @@ function AgentRuns({
               type="button"
               className="rounded-xl border border-line px-4 py-2 text-sm"
               disabled={busy}
-              onClick={() => setRefresh((value) => value + 1)}
+              onClick={refresh}
             >
               Refresh runs
             </button>
           </div>
-          {loadError && (
+          {loadError !== undefined && (
             <p role="alert" className="text-sm text-danger">
-              Could not load runs: {loadError}.{' '}
+              Could not load runs: {message(loadError)}.{' '}
               {jobs
                 ? 'The history below may be outdated.'
                 : 'Run history is unavailable.'}{' '}
               Use Refresh runs to retry.
             </p>
           )}
-          {activity.unavailable && <p className="text-sm text-ink-3">Goal progress unavailable. Refresh runs to try again.</p>}
+          {activity.unavailable && (
+            <p className="text-sm text-ink-3">
+              Goal progress unavailable. Refresh runs to try again.
+            </p>
+          )}
           {pollingPaused && (
             <p className="text-sm text-ink-3">
               Automatic refresh paused after five minutes. Refresh runs to check
@@ -503,7 +507,9 @@ function AgentRuns({
                         </p>
                       )}
                       {attempt.artifacts?.map(({ runId, file }, index) => (
-                        <p key={JSON.stringify([runId, file.path, file.sha256])}>
+                        <p
+                          key={JSON.stringify([runId, file.path, file.sha256])}
+                        >
                           <FileDownloadButton
                             path={file.path}
                             fetchFile={(signal) =>

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState, type FormEvent } from 'react';
 import type { LogLevel } from '@animaos/sdk';
 import {
   SegmentedControl,
@@ -53,12 +53,15 @@ export function LogsPage({ online }: LogsPageProps) {
   const region = useRef<HTMLDivElement>(null);
   const stuck = useRef(true);
 
-  useLayoutEffect(() => {
-    const element = region.current;
-    if (element && stuck.current && !paused) {
-      element.scrollTop = element.scrollHeight;
-    }
-  }, [view.lines, paused]);
+  const newest = view.lines.at(-1);
+  const followNewest = useCallback(
+    (element: HTMLDivElement | null) => {
+      region.current = element;
+      if (element && newest && stuck.current && !paused)
+        element.scrollTop = element.scrollHeight;
+    },
+    [newest, paused],
+  );
 
   if (!online) {
     return (
@@ -203,7 +206,7 @@ export function LogsPage({ online }: LogsPageProps) {
         <p className="system-note">{LOGS_EMPTY}</p>
       )}
       <div
-        ref={region}
+        ref={followNewest}
         className="system-log"
         role="log"
         aria-label="Daemon logs"

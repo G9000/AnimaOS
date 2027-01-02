@@ -1,6 +1,6 @@
 import type { AgentTask, WorkspaceFileEntry } from '@animaos/sdk';
 import { Button } from '@ui-sdk/react/button';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { AgentRunsView } from '../components/AgentRuns';
 import { AgentTasksView } from '../components/AgentWork';
@@ -15,15 +15,39 @@ import {
 } from '../components/settings/SettingsKit';
 import { WorkspaceFiles } from '../components/WorkspaceFiles';
 import { WorkspaceGoals } from '../components/WorkspaceGoals';
-import { useLatest } from '../hooks/useLatest';
-import { useRenderScope } from '../hooks/useRenderScope';
 import { useResetOnChange } from '../hooks/useResetOnChange';
+import { useResource } from '../hooks/useResource';
 import { daemon } from '../lib/daemon-api';
 import type { AgentDetail } from '../lib/types';
 
-interface TaskRead {
-  scope: object;
-  lists: ReadonlyMap<string, readonly AgentTask[] | string>;
+type TaskLists = ReadonlyMap<string, readonly AgentTask[] | string>;
+
+const taskWatch = (agents: readonly AgentDetail[], revision: number) =>
+  JSON.stringify({
+    revision,
+    members: agents.map((item) => [item.id, item.status === 'Running']).sort(),
+  });
+
+async function readTaskLists(
+  _signal: AbortSignal,
+  _current: () => TaskLists | undefined,
+  watch: string,
+): Promise<TaskLists> {
+  const { members } = JSON.parse(watch) as { members: [string, boolean][] };
+  return new Map<string, readonly AgentTask[] | string>(
+    await Promise.all(
+      members.map(async ([id]) => {
+        try {
+          return [id, (await daemon.agentTasks(id)).tasks] as const;
+        } catch (caught) {
+          return [
+            id,
+            caught instanceof Error ? caught.message : String(caught),
+          ] as const;
+        }
+      }),
+    ),
+  );
 }
 
 export function WorkPage({
@@ -92,48 +116,21 @@ function Tasks({
   const [revision, setRevision] = useState(0);
   // Why: snapshots change constantly during a
   // chat, so only members and their state count.
-  const members = JSON.stringify(
-    agents.map((item) => [item.id, item.status === 'Running']).sort(),
-  );
-  const scope = useRenderScope(members, online, revision);
-  const latestScope = useLatest(scope);
-  const [read, setRead] = useState<TaskRead | null>(null);
+  const { data: read } = useResource(readTaskLists, {
+    enabled: online,
+    version: taskWatch(agents, revision),
+  });
   // Why: what was read before the connection dropped may be out of date.
-  const [stale, setStale] = useState(false);
-  useResetOnChange([online], () => setStale(true));
-  useEffect(() => {
-    if (!online) return;
-    let cancelled = false;
-    const ids = (JSON.parse(members) as [string, boolean][]).map(([id]) => id);
-    void Promise.allSettled(ids.map((id) => daemon.agentTasks(id))).then(
-      (answers) => {
-        if (cancelled || latestScope.current !== scope) return;
-        setStale(false);
-        setRead({
-          scope,
-          lists: new Map(
-            answers.map((answer, index) => [
-              ids[index],
-              answer.status === 'fulfilled'
-                ? answer.value.tasks
-                : answer.reason instanceof Error
-                  ? answer.reason.message
-                  : String(answer.reason),
-            ]),
-          ),
-        });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [members, online, scope, latestScope]);
+  const [staleRead, setStaleRead] = useState<TaskLists>();
+  useResetOnChange([online], () => setStaleRead(read));
+  const lists = online && read && read !== staleRead ? read : null;
+  const loading = lists === null;
 
   const several = agents.length > 1;
   const nameOf = (id: string) =>
     agents.find((item) => item.id === id)?.name ?? id;
-  const lists = online && !stale ? [...(read?.lists ?? [])] : [];
-  const all = lists.flatMap(([agentId, list]) =>
+  const entries = [...(lists ?? [])];
+  const all = entries.flatMap(([agentId, list]) =>
     typeof list === 'string'
       ? []
       : list.map((task, index) => ({
@@ -149,12 +146,12 @@ function Tasks({
   const finished = all.filter(
     ({ task }) => task.status === 'completed' || task.status === 'cancelled',
   );
-  const failures = lists.flatMap(([agentId, list]) =>
+  const failures = entries.flatMap(([agentId, list]) =>
     typeof list === 'string' ? [{ agentId, message: list }] : [],
   );
   const status = !online ? (
     'Offline'
-  ) : !read || stale ? (
+  ) : loading ? (
     'Loading…'
   ) : failures.length ? (
     <span className="settings-late">
@@ -192,7 +189,7 @@ function Tasks({
       <SettingsCard>
         {!online ? (
           <SettingsEmpty>Reconnect to see the tasks.</SettingsEmpty>
-        ) : !read || stale ? (
+        ) : loading ? (
           <SettingsEmpty>
             <span role="status">Loading tasks…</span>
           </SettingsEmpty>
