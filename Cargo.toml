@@ -50,13 +50,18 @@ new_without_default = "allow"
 win-custody = { path = "packages/vendor/win-custody" }
 
 # Keep local/test builds useful for backtraces without storing full dependency
-# symbols or incremental test state in the build cache.
+# symbols or incremental state for every crate in the build cache.
 [profile.dev]
 debug = "line-tables-only"
 incremental = false
 
 [profile.dev.package."*"]
 debug = false
+
+# The daemon is most of the Rust code, so each edit to it reuses earlier work.
+# The build wrapper turns this off for worktree tests, which lack the space.
+[profile.dev.package.anima-daemon]
+incremental = true
 
 # Native inspection hashes the complete pinned engine and font files within
 # its existing deadline. Keep that hashing usable in local and test builds.

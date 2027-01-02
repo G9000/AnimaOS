@@ -1410,7 +1410,7 @@ bun run rust:test
 
 Contributor-focused local workflow docs live in `apps/contributor-docs/src/content/docs/hosts/rust-daemon/local.mdx`.
 
-Wrapped Rust commands enforce the combined 32 GiB cache budget described in the root README. Avoid per-feature target directories. The daemon's compilation is monitored separately from its running lifetime, so another build exceeding the budget does not stop the owner's idle Anima process.
+Wrapped Rust commands enforce the combined cache budget described in the root README. Avoid per-feature target directories. The daemon's compilation is monitored separately from its running lifetime, so another build exceeding the budget does not stop the owner's idle Anima process.
 
 ---
 

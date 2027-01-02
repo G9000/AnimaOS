@@ -92,8 +92,8 @@ describe('Rust build cache maintenance', () => {
   });
 
   it('warns at the cache budget and stays quiet below it', () => {
-    expect(rustCacheSizeWarning(32 * 1024 ** 3)).toContain('32 GiB');
-    expect(rustCacheSizeWarning(32 * 1024 ** 3 - 1)).toBeNull();
+    expect(rustCacheSizeWarning(64 * 1024 ** 3)).toContain('threshold: 64 GiB');
+    expect(rustCacheSizeWarning(64 * 1024 ** 3 - 1)).toBeNull();
   });
 
   it('tolerates output disappearing while a concurrent build or prune changes it', async () => {

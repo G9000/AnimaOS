@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { admitRustBuild, BUILD_ADMITTED_ENV } from './build-gate.js';
 import { spawnManagedProcess, stopManagedProcess } from './process.js';
 import { withRustCacheLease } from './rust-cache-maintenance.js';
 import { rustNativeTools } from './rust-native-tools.js';
@@ -41,7 +42,7 @@ export async function runTask(
       ? args
       : args.slice(0, separator)
     : [];
-  const builds = new Set([
+  const buildCommands = new Set([
     'build',
     'check',
     'test',
@@ -54,7 +55,7 @@ export async function runTask(
   ]);
   const rustCache =
     options.rustCache ??
-    (cargoCommand && builds.has(cargoArgs[0])
+    (cargoCommand && buildCommands.has(cargoArgs[0])
       ? cargoArgs[0] === 'test'
         ? 'validation'
         : cargoArgs.includes('--release') ||
@@ -104,18 +105,29 @@ export async function runTask(
       rustCache === 'release'
         ? 'release'
         : 'dev');
-    return withRustCacheLease(
-      { workspaceRoot, targetDir, profile, monitor: options.rustCacheMonitor },
-      (lease) =>
-        executeTask(
-          command,
-          commandArgs,
-          options,
-          workspaceRoot,
-          { ...rustNativeTools(workspaceRoot), ...lease.env },
-          lease.signal,
-        ),
-    );
+    // Why: a running app holds its output for hours without compiling, so only builds wait.
+    const builds = options.rustCacheMonitor !== false;
+    const leaveGate = builds ? await admitRustBuild() : undefined;
+    try {
+      return await withRustCacheLease(
+        { workspaceRoot, targetDir, profile, monitor: options.rustCacheMonitor },
+        (lease) =>
+          executeTask(
+            command,
+            commandArgs,
+            options,
+            workspaceRoot,
+            {
+              ...rustNativeTools(workspaceRoot),
+              ...lease.env,
+              ...(builds ? { [BUILD_ADMITTED_ENV]: '1' } : {}),
+            },
+            lease.signal,
+          ),
+      );
+    } finally {
+      leaveGate?.();
+    }
   }
   return executeTask(command, args, options, workspaceRoot);
 }

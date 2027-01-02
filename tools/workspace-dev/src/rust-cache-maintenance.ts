@@ -4,7 +4,7 @@ import { lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, writeF
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
-import { measureRustCacheBytes, resolveRustCacheDir, RUST_CACHE_WARNING_BYTES } from './rust-cache.js';
+import { measureRustCacheBytes, resolveRustCacheDir, RUST_CACHE_WARNING_BYTES, WORKTREE_RUST_CACHE_BYTES } from './rust-cache.js';
 
 const execFileAsync = promisify(execFile);
 const GIB = 1024 ** 3;
@@ -103,6 +103,15 @@ export function within(parent: string, child: string): boolean {
 
 function absent(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
+
+// Why: Git marks a worktree with a .git file where the main checkout has a folder.
+async function cacheCeiling(workspaceRoot: string): Promise<number> {
+  const git = await lstat(join(workspaceRoot, '.git')).catch((error: unknown) => {
+    if (!absent(error)) throw error;
+    return undefined;
+  });
+  return git?.isFile() ? WORKTREE_RUST_CACHE_BYTES : MAX_BUDGET_BYTES;
 }
 
 /** Check each existing component; realpath alone would silently follow a junction. */
@@ -356,7 +365,7 @@ async function maintain(context: MaintenanceContext): Promise<void> {
     total = measuredBytes(await context.dependencies.measure(context.cacheDir));
     if (total <= context.budgetBytes) return;
   }
-  throw new Error(`Rust cache budget exceeded: ${total} bytes (${(total / GIB).toFixed(1)} GiB), budget ${context.budgetBytes} bytes (${(context.budgetBytes / GIB).toFixed(1)} GiB). Protected, active, linked, or unknown paths cannot be removed safely.${blocked.length ? ` ${blocked.join('; ')}.` : ''} Stop commands holding protected outputs and retry; the repository cache ceiling is 32 GiB.`);
+  throw new Error(`Rust cache budget exceeded: ${total} bytes (${(total / GIB).toFixed(1)} GiB), budget ${context.budgetBytes} bytes (${(context.budgetBytes / GIB).toFixed(1)} GiB). Protected, active, linked, or unknown paths cannot be removed safely.${blocked.length ? ` ${blocked.join('; ')}.` : ''} Stop commands holding protected outputs and retry; the cache ceiling is ${MAX_BUDGET_BYTES / GIB} GiB in the main checkout and ${WORKTREE_RUST_CACHE_BYTES / GIB} GiB in each worktree.`);
 }
 
 export interface RustCacheProcess {
@@ -571,7 +580,7 @@ export async function withRustCacheLease<T>(
   }
   const requestedBudget = options.budgetBytes ?? resolveRustCacheBudgetBytes(process.env[RUST_CACHE_BUDGET_ENV]);
   if (!Number.isFinite(requestedBudget) || requestedBudget <= 0) throw new Error('Rust cache budget must be finite and positive.');
-  const budgetBytes = Math.min(requestedBudget, MAX_BUDGET_BYTES);
+  const budgetBytes = Math.min(requestedBudget, await cacheCeiling(workspaceRoot));
   const cleanTimeoutMs = options.cleanTimeoutMs ?? DEFAULT_RUST_CACHE_CLEAN_TIMEOUT_MS;
   if (!Number.isSafeInteger(cleanTimeoutMs) || cleanTimeoutMs <= 0 || cleanTimeoutMs > 600_000) throw new Error('Rust cache cleaner timeout must be a positive integer at most 600000 ms.');
   const monitorIntervalMs = options.monitorIntervalMs ?? DEFAULT_RUST_CACHE_MONITOR_INTERVAL_MS;
@@ -600,7 +609,11 @@ export async function withRustCacheLease<T>(
     await writeRecord(leasePath, record);
   });
   const controller = new AbortController();
+  // Why: the daemon's saved work takes over 12 GiB, so at this budget it would force full rebuilds.
+  const savedWorkFits =
+    budgetBytes > WORKTREE_RUST_CACHE_BYTES || targetDir === cacheDir || !within(cacheDir, targetDir);
   const env = {
+    ...(savedWorkFits || process.env.CARGO_INCREMENTAL !== undefined ? {} : { CARGO_INCREMENTAL: '0' }),
     CARGO_TARGET_DIR: targetDir,
     [RUST_CACHE_BUDGET_ENV]: String(budgetBytes / GIB),
     [RUST_CACHE_WATCHER_PID_ENV]: watcher ? String(watcher.pid) : '',
