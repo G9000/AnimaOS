@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import type { CoreMemory, MailDraft } from '@animaos/sdk';
+import { useMemo, type ReactNode } from 'react';
+import type { MailDraft } from '@animaos/sdk';
 
+import { useResource } from './useResource';
 import { useMemory } from './useMemory';
 import { connectorClient } from './useConnectorService';
 import { readAppearancePreferences } from '../lib/appearance-preferences';
@@ -19,14 +20,53 @@ const THEMES = {
 } as const;
 const MAIL = ['gmail', 'outlook', 'email'] as const;
 
-interface Reads {
-  key: string;
-  core?: CoreMemory;
-  connected?: number;
-  trouble?: number;
-  drafts?: number;
-  working?: number;
-  costMicros?: number;
+async function readCost() {
+  const now = new Date();
+  const { totals } = await daemon.usageSummary({
+    from: new Date(now.getFullYear(), now.getMonth(), 1).getTime(),
+    to: now.getTime() + 1,
+    tzOffsetMinutes: -now.getTimezoneOffset(),
+  });
+  return totals.costMicros;
+}
+
+async function countWorking(ids: readonly string[]) {
+  const lists = await Promise.all(ids.map((id) => daemon.agentTasks(id)));
+  return lists
+    .flatMap((list) => list.tasks)
+    .filter((task) => task.status === 'in_progress').length;
+}
+
+async function readServices(agentId: string) {
+  const [mail, calendar] = await Promise.all([
+    Promise.all(
+      MAIL.map((provider) => connectorClient.mailStatus(agentId, provider)),
+    ),
+    connectorClient.calendarStatus(agentId),
+  ]);
+  const [gmail, outlook, email] = mail.map(({ connector }) => connector);
+  const services = [[gmail, calendar.connector], [outlook], [email]];
+  const has = (status: string) =>
+    services.filter((items) => items.some((item) => item?.status === status))
+      .length;
+  return {
+    connected: has('active'),
+    trouble: has('reauthRequired'),
+    mail: mail.map(({ connector }) => connector?.id),
+  };
+}
+
+async function countDrafts(
+  agentId: string,
+  mail: readonly (string | undefined)[],
+) {
+  const lists = await Promise.all(
+    MAIL.map((provider, index) => {
+      const id = mail[index];
+      return id ? connectorClient.mailDrafts(agentId, provider, id) : [];
+    }),
+  );
+  return lists.flat().filter(waits).length;
 }
 
 const waits = (draft: MailDraft) =>
@@ -55,79 +95,47 @@ export function useSettingsNow({
   const { permission } = useNotificationPermission();
   const members = JSON.stringify(agents.map((item) => item.id).sort());
   const key = `${agentId}:${epoch}`;
-  const [reads, setReads] = useState<Reads>({ key: '' });
-  useEffect(() => {
-    if (!active) return;
-    let current = true;
-    const add = (found: Omit<Reads, 'key'>) => {
-      if (current)
-        setReads((all) => ({ ...(all.key === key ? all : { key }), ...found }));
+  const loads = useMemo(() => {
+    void key;
+    if (!active) return null;
+    return {
+      core: () => daemon.coreMemory(agentId),
+      cost: () => readCost(),
+      services: () => readServices(agentId),
     };
-    const skip = () => undefined;
-    const now = new Date();
-    daemon.coreMemory(agentId).then((core) => add({ core }), skip);
-    daemon
-      .usageSummary({
-        from: new Date(now.getFullYear(), now.getMonth(), 1).getTime(),
-        to: now.getTime() + 1,
-        tzOffsetMinutes: -now.getTimezoneOffset(),
-      })
-      .then(({ totals }) => add({ costMicros: totals.costMicros }), skip);
-    void Promise.all(
-      (JSON.parse(members) as string[]).map((id) => daemon.agentTasks(id)),
-    ).then(
-      (lists) =>
-        add({
-          working: lists
-            .flatMap((list) => list.tasks)
-            .filter((task) => task.status === 'in_progress').length,
-        }),
-      skip,
-    );
-    void Promise.all([
-      ...MAIL.map((provider) => connectorClient.mailStatus(agentId, provider)),
-      connectorClient.calendarStatus(agentId),
-    ]).then(async (statuses) => {
-      const [gmail, outlook, email, calendar] = statuses.map(
-        ({ connector }) => connector?.status,
-      );
-      const services = [[gmail, calendar], [outlook], [email]];
-      const has = (status: string) =>
-        services.filter((states) => states.some((state) => state === status))
-          .length;
-      add({ connected: has('active'), trouble: has('reauthRequired') });
-      const lists = await Promise.all(
-        MAIL.map((provider, index) => {
-          const id = statuses[index].connector?.id;
-          return id ? connectorClient.mailDrafts(agentId, provider, id) : [];
-        }),
-      );
-      add({ drafts: lists.flat().filter(waits).length });
-    }, skip);
-    return () => {
-      current = false;
-    };
-  }, [active, agentId, key, members]);
+  }, [active, agentId, key]);
+  const core = useResource(loads?.core ?? null).data;
+  const costMicros = useResource(loads?.cost ?? null).data;
+  const services = useResource(loads?.services ?? null).data;
+  const readDrafts = useMemo(
+    () => services && (() => countDrafts(agentId, services.mail)),
+    [agentId, services],
+  );
+  const drafts = useResource(readDrafts ?? null).data;
+  const readWorking = useMemo(() => {
+    void key;
+    return active ? () => countWorking(JSON.parse(members)) : null;
+  }, [active, key, members]);
+  const working = useResource(readWorking).data;
 
   if (!active || !agent) return {};
-  const read: Reads = reads.key === key ? reads : { key };
   const remembered =
     memory.memories.filter((item) => coreBlockLabel(item.tags) === null)
       .length +
     memory.facts.length +
     memory.entities.length +
-    (read.core?.user.entries.length ?? 0) +
-    (read.core?.notes.entries.length ?? 0);
-  const trouble = (read.trouble ?? 0) + channels.trouble;
-  const connected = (read.connected ?? 0) + channels.connected;
+    (core?.user.entries.length ?? 0) +
+    (core?.notes.entries.length ?? 0);
+  const trouble = (services?.trouble ?? 0) + channels.trouble;
+  const connected = (services?.connected ?? 0) + channels.connected;
   const work = [
-    read.working ? `${many(read.working, 'task')} in progress` : null,
-    read.drafts ? `${many(read.drafts, 'draft')} to send` : null,
+    working ? `${many(working, 'task')} in progress` : null,
+    drafts ? `${many(drafts, 'draft')} to send` : null,
   ].filter(Boolean);
   return {
     you: `${THEMES[readAppearancePreferences().theme]}, notifications ${permission === 'granted' ? 'on' : 'off'}`,
     memory:
-      memory.loaded && read.core
+      memory.loaded && core
         ? remembered > 0
           ? `Remembers ${many(remembered, 'thing')}`
           : 'Nothing remembered yet'
@@ -142,7 +150,7 @@ export function useSettingsNow({
         <span className="settings-late">
           {trouble === 1 ? 'One needs you' : `${trouble} need you`}
         </span>
-      ) : read.connected === undefined ? undefined : connected > 0 ? (
+      ) : services === undefined ? undefined : connected > 0 ? (
         `${connected} connected`
       ) : (
         'Nothing connected yet'
@@ -156,13 +164,13 @@ export function useSettingsNow({
     work:
       work.length > 0
         ? work.join(', ')
-        : read.working === undefined
+        : working === undefined
           ? undefined
           : 'Nothing in progress',
     models: agent.model,
     system:
-      read.costMicros === undefined
+      costMicros === undefined
         ? undefined
-        : `${formatCost(read.costMicros)} this month`,
+        : `${formatCost(costMicros)} this month`,
   };
 }

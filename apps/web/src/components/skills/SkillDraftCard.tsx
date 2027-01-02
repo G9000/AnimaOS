@@ -1,5 +1,5 @@
-import { useResetOnChange } from '../../hooks/useResetOnChange';
-import { useEffect, useMemo, useState } from 'react';
+import { useResource } from '../../hooks/useResource';
+import { useCallback, useMemo, useState } from 'react';
 import type {
   SkillDraft,
   SkillDraftApproval,
@@ -76,22 +76,19 @@ export function SkillDraftCard({
   onReject: (draft: SkillDraft) => Promise<boolean>;
   onOpenSession?: (proposer: SkillDraftProposer) => void;
 }) {
-  const [current, setCurrent] = useState<string | null>(null);
+  const hasCurrent = draft.currentHash !== null;
+  const load = useCallback(
+    async (signal: AbortSignal) =>
+      (await daemon.skill(draft.slug, { signal })).file?.body ?? null,
+    [draft.slug],
+  );
+  const saved = useResource(hasCurrent ? load : null, {
+    version: draft.currentHash,
+  });
+  const current =
+    saved.loading || saved.error !== undefined ? null : (saved.data ?? null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  useResetOnChange([draft.slug, draft.currentHash], () => setCurrent(null));
-  useEffect(() => {
-    if (draft.currentHash === null) return;
-    const controller = new AbortController();
-    daemon.skill(draft.slug, { signal: controller.signal }).then(
-      (detail) => {
-        if (!controller.signal.aborted) setCurrent(detail.file?.body ?? null);
-      },
-      () => undefined,
-    );
-    return () => controller.abort();
-  }, [draft.slug, draft.currentHash]);
 
   const approve = async (approval: SkillDraftApproval) => {
     setBusy(true);

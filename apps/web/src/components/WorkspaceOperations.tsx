@@ -1,7 +1,9 @@
+import { useResource } from '../hooks/useResource';
 import { useResetOnChange } from '../hooks/useResetOnChange';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { AgentJob } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
+import type { ResourceState } from '../lib/resource';
 import { AgentRunsView } from './AgentRuns';
 import { BackButton } from './ui-bits';
 import { currentJobReview } from '../lib/job-output';
@@ -68,6 +70,39 @@ function status(job: AgentJob) {
   }[job.status];
 }
 
+interface Queue {
+  byAgent: Record<string, AgentJob[]>;
+  errors: Record<string, string>;
+}
+
+const EMPTY: Queue = { byAgent: {}, errors: {} };
+const MAX_READS = 30;
+
+const nextRead = ({ reads }: ResourceState<Queue>) =>
+  reads < MAX_READS ? 10_000 : null;
+
+async function readQueue(
+  signal: AbortSignal,
+  current: () => Queue | undefined,
+  agentKey: string,
+): Promise<Queue> {
+  const ids: string[] = JSON.parse(agentKey);
+  const results = await Promise.allSettled(
+    ids.map((id) => daemon.agentJobs(id, { signal })),
+  );
+  const updates: Record<string, AgentJob[]> = {};
+  const errors: Record<string, string> = {};
+  results.forEach((result, index) => {
+    if (result.status === 'fulfilled') updates[ids[index]] = result.value;
+    else
+      errors[ids[index]] =
+        result.reason instanceof Error
+          ? result.reason.message
+          : 'Could not load assignments';
+  });
+  return { byAgent: { ...current()?.byAgent, ...updates }, errors };
+}
+
 export function WorkspaceOperations({
   agents,
   online,
@@ -77,11 +112,6 @@ export function WorkspaceOperations({
   online: boolean;
   onChat: (agentId: string) => void;
 }) {
-  const [byAgent, setByAgent] = useState<Record<string, AgentJob[]>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(online);
-  const [paused, setPaused] = useState(false);
-  const [refresh, setRefresh] = useState(0);
   const [filter, setFilter] = useState<Filter>('All');
   const [query, setQuery] = useState('');
   const [owner, setOwner] = useState('');
@@ -91,43 +121,19 @@ export function WorkspaceOperations({
     const ids: string[] = JSON.parse(agentKey);
     setOwner((current) => (ids.includes(current) ? current : ''));
   });
-  useResetOnChange([agentKey, online, refresh], () => {
-    setLoading(online);
-    if (online) setPaused(false);
+  const queue = useResource<Queue, string>(readQueue, {
+    enabled: online,
+    nextRead,
+    version: agentKey,
   });
-  useEffect(() => {
-    if (!online) return;
-    const ids: string[] = JSON.parse(agentKey);
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let remaining = 30;
-    async function load() {
-      const results = await Promise.allSettled(
-        ids.map((id) => daemon.agentJobs(id, { signal: controller.signal })),
-      );
-      if (controller.signal.aborted) return;
-      const updates: Record<string, AgentJob[]> = {};
-      const failures: Record<string, string> = {};
-      results.forEach((result, index) => {
-        if (result.status === 'fulfilled') updates[ids[index]] = result.value;
-        else
-          failures[ids[index]] =
-            result.reason instanceof Error
-              ? result.reason.message
-              : 'Could not load assignments';
-      });
-      setByAgent((current) => ({ ...current, ...updates }));
-      setErrors(failures);
-      setLoading(false);
-      if (--remaining > 0) timer = setTimeout(() => void load(), 10000);
-      else setPaused(true);
-    }
-    void load();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [agentKey, online, refresh]);
+  const { loading, setData } = queue;
+  const [refreshes, setRefreshes] = useState(0);
+  const refresh = () => {
+    queue.refresh();
+    setRefreshes((value) => value + 1);
+  };
+  const { byAgent, errors } = queue.data ?? EMPTY;
+  const paused = online && !loading && queue.reads >= MAX_READS;
 
   const jobs = agents
     .flatMap((agent) => byAgent[agent.id] ?? [])
@@ -147,16 +153,21 @@ export function WorkspaceOperations({
   const incomplete = Object.keys(errors).length > 0;
   const update = (job?: AgentJob) => {
     if (job) {
-      setByAgent((current) => ({
-        ...current,
-        [job.agentId]: [
-          job,
-          ...(current[job.agentId] ?? []).filter((item) => item.id !== job.id),
-        ],
+      setData((current) => ({
+        errors: current?.errors ?? {},
+        byAgent: {
+          ...current?.byAgent,
+          [job.agentId]: [
+            job,
+            ...(current?.byAgent[job.agentId] ?? []).filter(
+              (item) => item.id !== job.id,
+            ),
+          ],
+        },
       }));
       setSelection({ agentId: job.agentId, jobId: job.id });
     }
-    setRefresh((value) => value + 1);
+    refresh();
   };
 
   return (
@@ -171,7 +182,7 @@ export function WorkspaceOperations({
           <button
             className="operator-button"
             disabled={!online || loading}
-            onClick={() => setRefresh((value) => value + 1)}
+            onClick={refresh}
           >
             Refresh queue
           </button>
@@ -375,7 +386,7 @@ export function WorkspaceOperations({
                     agentId={selection.agentId}
                     jobId={selection.jobId}
                     snapshot={selectedJob}
-                    refreshKey={refresh}
+                    refreshKey={refreshes}
                     composeOnly={!selection.jobId}
                     online={online}
                     onChanged={update}

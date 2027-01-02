@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   DaemonHttpError,
   type Approval,
@@ -8,10 +8,11 @@ import {
   type ApprovalTool,
 } from '@animaos/sdk';
 
+import { useRenderScope } from './useRenderScope';
+import { useResource } from './useResource';
 import { COMPANION_UNREACHABLE } from '../lib/approvals';
 import { daemon } from '../lib/daemon-api';
 import { pendingApprovals, type LiveState } from '../lib/session-events';
-import { useResetOnChange } from './useResetOnChange';
 export interface ApprovalsOptions {
   agentId: string;
   streamApprovals: LiveState['approvals'];
@@ -34,7 +35,9 @@ export interface ApprovalsView {
   refresh: () => void;
 }
 
-type ErrorSource = 'pending' | 'decided' | 'settings' | 'action';
+const NONE: Approval[] = [];
+const NO_RULES: ApprovalRule[] = [];
+const NO_TOOLS: ApprovalTool[] = [];
 
 function message(error: unknown): string {
   return error instanceof DaemonHttpError
@@ -49,166 +52,144 @@ export function useApprovals({
   epoch,
   policyRevision = 0,
 }: ApprovalsOptions): ApprovalsView {
-  const [readPending, setReadPending] = useState<Approval[]>([]);
-  const [decided, setDecided] = useState<Approval[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [policy, setPolicy] = useState<ApprovalPolicy | null>(null);
-  const [rules, setRules] = useState<ApprovalRule[]>([]);
-  const [tools, setTools] = useState<ApprovalTool[]>([]);
+  const readDecided = useCallback(
+    (signal: AbortSignal) =>
+      daemon.listApprovals({ status: 'decided', agentId, signal }),
+    [agentId],
+  );
+  const readPending = useCallback(
+    (signal: AbortSignal) =>
+      daemon.listApprovals({ status: 'pending', agentId, signal }),
+    [agentId],
+  );
+  const readSettings = useCallback(
+    async (signal: AbortSignal) => {
+      void policyRevision;
+      const [policy, { rules, tools }] = await Promise.all([
+        daemon.approvalPolicy(agentId, { signal }),
+        daemon.approvalRules(agentId, { signal }),
+      ]);
+      return { policy, rules, tools };
+    },
+    [agentId, policyRevision],
+  );
+  const pendingKey = Object.keys(streamApprovals).sort().join('\u0000');
+  const decidedRead = useResource(readDecided, {
+    version: useRenderScope(pendingKey, epoch),
+  });
+  const pendingRead = useResource(readPending, {
+    enabled: !streamOpen,
+    version: epoch,
+  });
+  const settingsRead = useResource(readSettings);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const cursor = decidedRead.data?.nextCursor ?? null;
   // Why: one failed read must not hide the
   // others or be cleared by their success.
-  const [errors, setErrors] = useState<Record<ErrorSource, string | null>>({
-    pending: null,
-    decided: null,
-    settings: null,
-    action: null,
-  });
-  const setError = useCallback(
-    (source: ErrorSource, value: string | null) =>
-      setErrors((current) =>
-        current[source] === value ? current : { ...current, [source]: value },
-      ),
-    [],
+  const failure = [pendingRead, decidedRead, settingsRead].find(
+    ({ error }) => error !== undefined,
   );
-  const [reads, setReads] = useState(0);
-  const refresh = useCallback(() => setReads((value) => value + 1), []);
-  const pendingKey = Object.keys(streamApprovals).sort().join('\u0000');
-  useResetOnChange([agentId, policyRevision], () => {
-    setPolicy(null);
-    setRules([]);
-    setTools([]);
-  });
-  const loadMore = useRef<AbortController | null>(null);
 
-  useEffect(() => () => loadMore.current?.abort(), []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    loadMore.current?.abort();
-    void daemon.listApprovals({ status: 'decided', agentId, signal }).then(
-      (page) => {
-        if (signal.aborted) return;
-        setDecided(page.approvals);
-        setCursor(page.nextCursor);
-        setError('decided', null);
-      },
-      (caught: unknown) => {
-        if (!signal.aborted) setError('decided', message(caught));
-      },
-    );
-    return () => controller.abort();
-  }, [agentId, reads, pendingKey, epoch, setError]);
-
-  useEffect(() => {
-    if (streamOpen) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void daemon.listApprovals({ status: 'pending', agentId, signal }).then(
-      (page) => {
-        if (signal.aborted) return;
-        setReadPending(page.approvals);
-        setError('pending', null);
-      },
-      (caught: unknown) => {
-        if (!signal.aborted) setError('pending', message(caught));
-      },
-    );
-    return () => controller.abort();
-  }, [agentId, streamOpen, reads, epoch, setError]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    void Promise.all([
-      daemon.approvalPolicy(agentId, { signal }),
-      daemon.approvalRules(agentId, { signal }),
-    ]).then(
-      ([nextPolicy, nextRules]) => {
-        if (signal.aborted) return;
-        setPolicy(nextPolicy);
-        setRules(nextRules.rules);
-        setTools(nextRules.tools);
-        setError('settings', null);
-      },
-      (caught: unknown) => {
-        if (!signal.aborted) setError('settings', message(caught));
-      },
-    );
-    return () => controller.abort();
-  }, [agentId, reads, policyRevision, setError]);
+  const refreshDecided = decidedRead.refresh;
+  const refreshPending = pendingRead.refresh;
+  const refreshSettings = settingsRead.refresh;
+  const refresh = useCallback(() => {
+    void refreshDecided();
+    void refreshPending();
+    void refreshSettings();
+  }, [refreshDecided, refreshPending, refreshSettings]);
 
   const pending = useMemo(
-    () => (streamOpen ? pendingApprovals(streamApprovals) : readPending),
-    [streamOpen, streamApprovals, readPending],
+    () =>
+      streamOpen
+        ? pendingApprovals(streamApprovals)
+        : (pendingRead.data?.approvals ?? NONE),
+    [streamOpen, streamApprovals, pendingRead.data],
   );
 
+  const loadingMore = useRef<AbortSignal | null>(null);
+  const { setData: setDecided, signal: decidedSignal } = decidedRead;
   const loadMoreDecided = useCallback(() => {
-    if (!cursor) return;
-    loadMore.current?.abort();
-    const controller = new AbortController();
-    loadMore.current = controller;
-    const { signal } = controller;
+    const signal = decidedSignal();
+    if (!cursor || !signal || loadingMore.current === signal) return;
+    loadingMore.current = signal;
     void daemon
       .listApprovals({ status: 'decided', agentId, cursor, signal })
       .then(
         (page) => {
           if (signal.aborted) return;
-          setDecided((current) => [
-            ...current,
-            ...page.approvals.filter(
-              (approval) => !current.some((known) => known.id === approval.id),
-            ),
-          ]);
-          setCursor(page.nextCursor);
+          setDecided((current) => ({
+            nextCursor: page.nextCursor,
+            approvals: [
+              ...(current?.approvals ?? []),
+              ...page.approvals.filter(
+                (approval) =>
+                  !current?.approvals.some((known) => known.id === approval.id),
+              ),
+            ],
+          }));
         },
         (caught: unknown) => {
-          if (!signal.aborted) setError('action', message(caught));
+          if (!signal.aborted) setActionError(message(caught));
         },
-      );
-  }, [agentId, cursor, setError]);
+      )
+      .finally(() => {
+        if (loadingMore.current === signal) loadingMore.current = null;
+      });
+  }, [agentId, cursor, decidedSignal, setDecided]);
+  const setSettings = settingsRead.setData;
 
   const addRule = useCallback(
     async (tool: string, matcher: ApprovalMatcher) => {
       try {
         const rule = await daemon.addApprovalRule(agentId, { tool, matcher });
-        setRules((current) =>
-          current.some((known) => known.id === rule.id)
-            ? current
-            : [...current, rule],
+        setSettings(
+          (current) =>
+            current && {
+              ...current,
+              rules: current.rules.some((known) => known.id === rule.id)
+                ? current.rules
+                : [...current.rules, rule],
+            },
         );
-        setError('action', null);
+        setActionError(null);
         return true;
       } catch (caught) {
-        setError('action', message(caught));
+        setActionError(message(caught));
         return false;
       }
     },
-    [agentId, setError],
+    [agentId, setSettings],
   );
 
   const removeRule = useCallback(
     async (rule: ApprovalRule) => {
       try {
         await daemon.removeApprovalRule(agentId, rule.id);
-        setRules((current) => current.filter((known) => known.id !== rule.id));
-        setError('action', null);
+        setSettings(
+          (current) =>
+            current && {
+              ...current,
+              rules: current.rules.filter((known) => known.id !== rule.id),
+            },
+        );
+        setActionError(null);
       } catch (caught) {
-        setError('action', message(caught));
+        setActionError(message(caught));
       }
     },
-    [agentId, setError],
+    [agentId, setSettings],
   );
 
   return {
     pending,
-    decided,
+    decided: decidedRead.data?.approvals ?? NONE,
     hasMoreDecided: cursor !== null,
     loadMoreDecided,
-    policy,
-    rules,
-    tools,
-    error: Object.values(errors).find((value) => value !== null) ?? null,
+    policy: settingsRead.data?.policy ?? null,
+    rules: settingsRead.data?.rules ?? NO_RULES,
+    tools: settingsRead.data?.tools ?? NO_TOOLS,
+    error: failure ? message(failure.error) : actionError,
     addRule,
     removeRule,
     refresh,

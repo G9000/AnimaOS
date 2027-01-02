@@ -1,5 +1,5 @@
 import { isLocalProvider } from '../../lib/model-catalog';
-import { useCallback, useEffect, useState } from 'react';
+import { useResource } from '../../hooks/useResource';
 
 import {
   daemon,
@@ -27,6 +27,8 @@ const STRATEGIES: readonly { value: KeyStrategy; label: string }[] = [
 function errorText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
+
+const loadPools = async () => (await daemon.providerKeys()).providers;
 
 export function restTime(ms: number, now: number = Date.now()): string {
   const at = new Date(ms);
@@ -63,23 +65,25 @@ export function ProviderKeys({
   onChanged?: () => void | Promise<void>;
   disabled?: boolean;
 }) {
-  const [pools, setPools] = useState<ProviderKeysView[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: pools = null,
+    error: failure,
+    isCurrent,
+    setData,
+    setError,
+  } = useResource<ProviderKeysView[]>(loadPools);
+  const error = failure === undefined ? null : errorText(failure);
 
-  const load = useCallback(async () => {
+  const load = async () => {
     try {
-      const { providers: loaded } = await daemon.providerKeys();
-      setPools(loaded);
-      setError(null);
+      const loaded = await loadPools();
+      if (!isCurrent()) return;
+      setData(loaded);
+      setError(undefined);
     } catch (caught) {
-      setError(errorText(caught));
+      setError(caught);
     }
-  }, []);
-
-  useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect
-    void load();
-  }, [load]);
+  };
 
   const changed = async () => {
     await load();
@@ -88,31 +92,30 @@ export function ProviderKeys({
   const remove = async (provider: string, key: ProviderKey) => {
     try {
       await daemon.removeProviderKey(provider, key.id);
-      setError(null);
+      setError(undefined);
       await changed();
     } catch (caught) {
-      setError(errorText(caught));
+      setError(caught);
     }
   };
   const wake = async (provider: string, key: ProviderKey) => {
     try {
       await daemon.wakeProviderKey(provider, key.id);
-      setError(null);
+      setError(undefined);
       await changed();
     } catch (caught) {
-      setError(errorText(caught));
+      setError(caught);
     }
   };
   const pick = async (provider: string, strategy: KeyStrategy) => {
     try {
       const saved = await daemon.setKeyStrategy(provider, strategy);
-      setPools(
-        (current) =>
-          current?.map((pool) => (pool.id === saved.id ? saved : pool)) ?? null,
+      setData((current) =>
+        current?.map((pool) => (pool.id === saved.id ? saved : pool)),
       );
-      setError(null);
+      setError(undefined);
     } catch (caught) {
-      setError(errorText(caught));
+      setError(caught);
     }
   };
 

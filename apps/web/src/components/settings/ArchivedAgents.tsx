@@ -1,8 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { ArchivedAgent } from '@animaos/sdk';
 import { Button } from '@ui-sdk/react/button';
+import { useResource } from '../../hooks/useResource';
 import { daemon } from '../../lib/daemon-api';
 import './agent-management.css';
+
+const NONE: ArchivedAgent[] = [];
+
+const loadArchived = () =>
+  daemon.archivedAgents().catch(() => {
+    throw new Error('Could not check for archived agents.');
+  });
 
 export function ArchivedAgents({
   onRestored,
@@ -11,30 +19,19 @@ export function ArchivedAgents({
   onRestored: (id: string) => void | Promise<void>;
   disabled?: boolean;
 }) {
-  const [agents, setAgents] = useState<ArchivedAgent[]>([]);
+  const {
+    data: agents = NONE,
+    error,
+    refresh,
+    setData,
+    setError,
+  } = useResource(loadArchived);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    void daemon.archivedAgents().then(
-      (list) => {
-        if (active) setAgents(list);
-      },
-      () => {
-        if (active) setError('Could not check for archived agents.');
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
 
   const recover = async ({ id, pendingErasure }: ArchivedAgent) => {
     if (busy || disabled) return;
     setBusy(id);
-    setError(null);
+    setError(undefined);
     try {
       if (pendingErasure) {
         await daemon.deleteAgent(id);
@@ -42,15 +39,15 @@ export function ArchivedAgents({
         await daemon.setAgentArchived(id, false);
         await onRestored(id);
       }
-      setAgents((list) => list.filter((item) => item.id !== id));
+      setData((list) => list?.filter((item) => item.id !== id));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(caught);
     } finally {
       setBusy(null);
     }
   };
 
-  if (!agents.length && !error) return null;
+  if (!agents.length && error === undefined) return null;
   return (
     <section
       className="agent-archive"
@@ -82,16 +79,18 @@ export function ArchivedAgents({
           </Button>
         </div>
       ))}
-      {error && (
+      {error !== undefined && (
         <div>
-          <span role="alert">{error}</span>
+          <span role="alert">
+            {error instanceof Error ? error.message : String(error)}
+          </span>
           <Button
             type="button"
             className="ui-button"
             disabled={disabled || !!busy}
             onClick={() => {
-              setError(null);
-              setAttempt((n) => n + 1);
+              setError(undefined);
+              refresh();
             }}
           >
             Refresh

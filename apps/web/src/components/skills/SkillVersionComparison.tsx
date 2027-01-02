@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useCallback, useId, useState, type FormEvent } from 'react';
 import type {
   AgentSummary,
   SkillDraft,
@@ -7,7 +7,9 @@ import type {
   SkillEvaluationTrial,
 } from '@animaos/sdk';
 
+import { useResource } from '../../hooks/useResource';
 import { daemon } from '../../lib/daemon-api';
+import type { ResourceState } from '../../lib/resource';
 import { revealInvisible } from '../../lib/skills';
 
 const STATUS: Record<SkillEvaluationReport['status'], string> = {
@@ -19,6 +21,16 @@ const STATUS: Record<SkillEvaluationReport['status'], string> = {
   stale: 'The saved result is out of date.',
 };
 
+interface Comparison {
+  suite: SkillEvaluationSuiteRecord | null;
+  report: SkillEvaluationReport | null;
+}
+
+const readAgents = () => daemon.listAgentSummaries();
+
+const whileRunning = ({ data, error }: ResourceState<Comparison>) =>
+  error === undefined && data?.report?.status === 'running' ? 1000 : null;
+
 function SaveExample({
   draft,
   onSaved,
@@ -27,26 +39,16 @@ function SaveExample({
   onSaved: (suite: SkillEvaluationSuiteRecord) => void;
 }) {
   const proposer = draft.proposedBy?.agentId;
-  const [agents, setAgents] = useState<AgentSummary[] | null>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (proposer) return;
-    let cancelled = false;
-    daemon.listAgentSummaries().then(
-      (items) => {
-        if (!cancelled) setAgents(items);
-      },
-      () => {
-        if (!cancelled)
-          setError('Could not load companions for the comparison.');
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [proposer]);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const { data: agents = null, error: unread } = useResource<AgentSummary[]>(
+    proposer ? null : readAgents,
+  );
+  const error =
+    saveError ??
+    (unread === undefined
+      ? null
+      : 'Could not load companions for the comparison.');
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -55,7 +57,7 @@ function SaveExample({
     const expected = String(data.get('expected') ?? '');
     const agentId = proposer ?? String(data.get('agent') ?? '');
     if (!agentId || !prompt.trim()) return;
-    setError(null);
+    setSaveError(null);
     setSaving(true);
     try {
       onSaved(
@@ -78,7 +80,7 @@ function SaveExample({
         }),
       );
     } catch (cause) {
-      setError(
+      setSaveError(
         cause instanceof Error ? cause.message : 'Could not save the example.',
       );
     } finally {
@@ -161,63 +163,52 @@ function TrialResponse({
 
 export function SkillVersionComparison({ draft }: { draft: SkillDraft }) {
   const exampleId = useId();
-  const [suite, setSuite] = useState<SkillEvaluationSuiteRecord | null>(null);
-  const [report, setReport] = useState<SkillEvaluationReport | null>(null);
-  const [example, setExample] = useState('');
+  const [chosen, setChosen] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [loadedAttempt, setLoadedAttempt] = useState(-1);
-  const loaded = loadedAttempt === attempt;
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    Promise.all([
-      daemon.skillEvaluationSuite(draft.slug),
-      daemon.skillDraftComparison(draft.id),
-    ])
-      .then(([savedSuite, savedReport]) => {
-        if (cancelled) return;
-        setSuite(savedSuite);
-        setReport(savedReport);
-        setExample(savedSuite?.suite.fixtures[0]?.id ?? '');
-        setLoadedAttempt(attempt);
-      })
-      .catch(() => {
-        if (!cancelled)
-          setError('Could not load the saved examples and comparison.');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, draft.slug, draft.id, attempt]);
-
-  const reportStatus = report?.status;
-  useEffect(() => {
-    if (!open || !loaded || reportStatus !== 'running' || error) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const result = await daemon.skillDraftComparison(draft.id, {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        setReport(result);
-        if (result?.status === 'running') timer = setTimeout(poll, 1000);
-      } catch {
-        if (!controller.signal.aborted)
-          setError('Could not refresh the comparison.');
+  const load = useCallback(
+    async (
+      signal: AbortSignal,
+      current: () => Comparison | undefined,
+    ): Promise<Comparison> => {
+      const known = current();
+      if (known?.report?.status === 'running') {
+        const report = await daemon
+          .skillDraftComparison(draft.id, { signal })
+          .catch(() => {
+            throw new Error('Could not refresh the comparison.');
+          });
+        return { suite: current()?.suite ?? null, report };
       }
-    };
-    timer = setTimeout(poll, 1000);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [open, loaded, draft.id, reportStatus, error]);
+      const [suite, report] = await Promise.all([
+        daemon.skillEvaluationSuite(draft.slug),
+        daemon.skillDraftComparison(draft.id),
+      ]).catch(() => {
+        throw new Error('Could not load the saved examples and comparison.');
+      });
+      return { suite, report };
+    },
+    [draft.slug, draft.id],
+  );
+  const {
+    data,
+    error: failure,
+    refresh,
+    restart,
+    setData,
+    setError,
+  } = useResource(load, { enabled: open, nextRead: whileRunning });
+  const loaded = data !== undefined;
+  const suite = data?.suite ?? null;
+  const report = data?.report ?? null;
+  const reportStatus = report?.status;
+  const example = chosen ?? suite?.suite.fixtures[0]?.id ?? '';
+  const error =
+    failure === undefined
+      ? null
+      : failure instanceof Error
+        ? failure.message
+        : 'Could not start the comparison.';
 
   if (!draft.currentHash && !draft.baseHash) return null;
   const versionsAvailable = Boolean(
@@ -242,15 +233,13 @@ export function SkillVersionComparison({ draft }: { draft: SkillDraft }) {
 
   const compare = async () => {
     setPending(true);
-    setError(null);
+    setError(undefined);
     try {
-      setReport(await daemon.compareSkillDraft(draft.id));
+      const next = await daemon.compareSkillDraft(draft.id);
+      setData((known) => known && { ...known, report: next });
+      if (next.status === 'running') void refresh();
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not start the comparison.',
-      );
+      setError(cause ?? null);
     } finally {
       setPending(false);
     }
@@ -270,8 +259,8 @@ export function SkillVersionComparison({ draft }: { draft: SkillDraft }) {
               type="button"
               className="studio-tool-button"
               onClick={() => {
-                setError(null);
-                setAttempt((previous) => previous + 1);
+                setChosen(null);
+                void restart();
               }}
             >
               Refresh comparison
@@ -288,8 +277,8 @@ export function SkillVersionComparison({ draft }: { draft: SkillDraft }) {
             <SaveExample
               draft={draft}
               onSaved={(saved) => {
-                setSuite(saved);
-                setExample(saved.suite.fixtures[0].id);
+                setData((known) => known && { ...known, suite: saved });
+                setChosen(null);
               }}
             />
           )}
@@ -299,7 +288,7 @@ export function SkillVersionComparison({ draft }: { draft: SkillDraft }) {
               <select
                 id={exampleId}
                 value={example}
-                onChange={(event) => setExample(event.target.value)}
+                onChange={(event) => setChosen(event.target.value)}
               >
                 {suite.suite.fixtures.map((item) => (
                   <option key={item.id} value={item.id}>

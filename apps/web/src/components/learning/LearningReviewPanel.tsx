@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   LearningDecision,
   LearningPolicy,
@@ -9,6 +9,7 @@ import type {
   SkillDetail,
   SkillDraft,
 } from '@animaos/sdk';
+import { useResource } from '../../hooks/useResource';
 import { formatWhen } from '../../lib/approvals';
 import {
   learningReviewsChanged,
@@ -62,6 +63,14 @@ export interface LearningReviewApi {
   ): Promise<SkillDraft>;
 }
 
+interface LearningRead {
+  policy: LearningPolicy | null;
+  reviews: LearningReview[];
+}
+
+const NO_REVIEWS: LearningReview[] = [];
+const notActing = () => false;
+
 export function LearningReviewPanel({
   agentId,
   api,
@@ -73,67 +82,50 @@ export function LearningReviewPanel({
   disabled?: boolean;
   onOpenSkills?: () => void;
 }) {
-  const [policy, setPolicy] = useState<LearningPolicy | null>(null);
-  const [reviews, setReviews] = useState<LearningReview[]>([]);
+  const load = useMemo(
+    () =>
+      api &&
+      (async (signal: AbortSignal): Promise<LearningRead> => {
+        const [policy, reviews] = await Promise.all([
+          api.policy(agentId, { signal }),
+          api.listReviews(agentId, { signal }),
+        ]);
+        return { policy, reviews };
+      }),
+    [agentId, api],
+  );
+  const {
+    data,
+    error: failure,
+    loading,
+    isCurrent,
+    setData,
+    setError,
+  } = useResource(load ?? null);
+  const policy = data?.policy ?? null;
+  const reviews = data?.reviews ?? NO_REVIEWS;
+  const error = failure === undefined ? null : errorMessage(failure);
   const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(api !== undefined);
-  const generation = useRef(0);
-  const busyRef = useRef(false);
-  const currentAgent = useLatest(agentId);
+  const acting = useRef<() => boolean>(notActing);
   useResetOnChange([agentId, api], () => {
-    setPolicy(null);
-    setReviews([]);
     setShowAll(false);
     setBusy(false);
-    setError(null);
-    setLoading(api !== undefined);
   });
-  useEffect(() => {
-    const requestGeneration = ++generation.current;
-    let active = true;
-    const controller = new AbortController();
-    busyRef.current = false;
-    if (!api) {
-      return () => {
-        active = false;
-      };
-    }
-    void Promise.all([
-      api.policy(agentId, { signal: controller.signal }),
-      api.listReviews(agentId, { signal: controller.signal }),
-    ])
-      .then(([nextPolicy, nextReviews]) => {
-        if (!active || generation.current !== requestGeneration) return;
-        setPolicy(nextPolicy);
-        setReviews(nextReviews);
-        setLoading(false);
-      })
-      .catch((cause: unknown) => {
-        if (!active || generation.current !== requestGeneration) return;
-        setError(errorMessage(cause));
-        setLoading(false);
-      });
-    return () => {
-      active = false;
-      controller.abort();
-      if (generation.current === requestGeneration) generation.current += 1;
-    };
-  }, [agentId, api]);
 
-  const refreshReviews = async (expectedGeneration = generation.current) => {
+  const setReviews = (change: (reviews: LearningReview[]) => LearningReview[]) =>
+    setData((known) => ({
+      policy: known?.policy ?? null,
+      reviews: change(known?.reviews ?? NO_REVIEWS),
+    }));
+
+  const refreshReviews = async () => {
     if (!api) return;
     try {
       const next = await api.listReviews(agentId);
-      if (
-        generation.current === expectedGeneration &&
-        currentAgent.current === agentId
-      )
-        setReviews(next);
+      setReviews(() => next);
     } catch (cause) {
-      if (generation.current === expectedGeneration)
-        setError(errorMessage(cause));
+      setError(cause);
     }
   };
   const refreshRef = useLatest(refreshReviews);
@@ -145,53 +137,41 @@ export function LearningReviewPanel({
     [refreshRef],
   );
 
-  const changePolicy = async (autoEnabled: boolean) => {
-    if (!api || !policy || busyRef.current || disabled) return;
-    const requestGeneration = generation.current;
-    busyRef.current = true;
+  const act = async (
+    work: () => Promise<void>,
+    recover?: () => Promise<void>,
+  ) => {
+    acting.current = isCurrent;
     setBusy(true);
-    setError(null);
     try {
-      const next = await api.setPolicy(agentId, { autoEnabled });
-      if (
-        generation.current === requestGeneration &&
-        currentAgent.current === agentId
-      )
-        setPolicy(next);
+      await work();
     } catch (cause) {
-      if (generation.current === requestGeneration)
-        setError(errorMessage(cause));
+      setError(cause);
+      await recover?.();
     } finally {
-      if (generation.current === requestGeneration) {
-        busyRef.current = false;
+      if (isCurrent()) {
+        acting.current = notActing;
         setBusy(false);
       }
     }
   };
 
+  const changePolicy = async (autoEnabled: boolean) => {
+    if (!api || !policy || acting.current() || disabled) return;
+    setError(undefined);
+    await act(async () => {
+      const next = await api.setPolicy(agentId, { autoEnabled });
+      setData((known) => known && { ...known, policy: next });
+    });
+  };
+
   const cancel = async (review: LearningReview) => {
-    if (!api || busyRef.current || disabled) return;
-    const requestGeneration = generation.current;
-    busyRef.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await api.cancelReview(agentId, review.id);
-      if (
-        generation.current === requestGeneration &&
-        currentAgent.current === agentId
-      )
-        replaceReview(next);
-    } catch (cause) {
-      if (generation.current === requestGeneration)
-        setError(errorMessage(cause));
-      await refreshReviews(requestGeneration);
-    } finally {
-      if (generation.current === requestGeneration) {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    }
+    if (!api || acting.current() || disabled) return;
+    setError(undefined);
+    await act(
+      async () => replaceReview(await api.cancelReview(agentId, review.id)),
+      refreshReviews,
+    );
   };
 
   const decide = async (
@@ -199,57 +179,24 @@ export function LearningReviewPanel({
     proposalId: string,
     decision: LearningDecision,
   ) => {
-    if (!api || busyRef.current || disabled) return;
+    if (!api || acting.current() || disabled) return;
     const proposal = review.proposals.find((item) => item.id === proposalId);
     if (!proposal) return;
-    const requestGeneration = generation.current;
-    busyRef.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await api.decideProposal(agentId, review.id, proposalId, {
-        decision,
-        expectedVersion: proposal.decisionVersion,
-      });
-      if (
-        generation.current === requestGeneration &&
-        currentAgent.current === agentId
-      )
-        replaceReview(next);
+    setError(undefined);
+    await act(async () => {
+      replaceReview(
+        await api.decideProposal(agentId, review.id, proposalId, {
+          decision,
+          expectedVersion: proposal.decisionVersion,
+        }),
+      );
       learningReviewsChanged(refreshRef);
-    } catch (cause) {
-      if (generation.current === requestGeneration)
-        setError(errorMessage(cause));
-      await refreshReviews(requestGeneration);
-    } finally {
-      if (generation.current === requestGeneration) {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    }
+    }, refreshReviews);
   };
 
   const readReview = async (reviewId: string) => {
-    if (!api || busyRef.current) return;
-    const requestGeneration = generation.current;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      const latest = await api.getReview(agentId, reviewId);
-      if (
-        generation.current === requestGeneration &&
-        currentAgent.current === agentId
-      )
-        replaceReview(latest);
-    } catch (cause) {
-      if (generation.current === requestGeneration)
-        setError(errorMessage(cause));
-    } finally {
-      if (generation.current === requestGeneration) {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    }
+    if (!api || acting.current()) return;
+    await act(async () => replaceReview(await api.getReview(agentId, reviewId)));
   };
 
   function replaceReview(next: LearningReview) {
@@ -279,7 +226,6 @@ export function LearningReviewPanel({
     );
   }
 
-  const panelGeneration = generation.current;
   const listed = reviews
     .filter((review) => showAll || worthListing(review))
     .sort(
@@ -384,17 +330,16 @@ export function LearningReviewPanel({
                       disabled={disabled || busy}
                       onCreated={(draft) => {
                         if (
-                          generation.current !== panelGeneration ||
-                          currentAgent.current !== agentId
+                          !isCurrent()
                         )
                           return;
                         linkDraft(review.id, proposal.id, draft.id);
                       }}
                       onSavingChange={(saving) => {
-                        if (generation.current !== panelGeneration)
+                        if (!isCurrent())
                           return false;
-                        if (saving && busyRef.current) return false;
-                        busyRef.current = saving;
+                        if (saving && acting.current()) return false;
+                        acting.current = saving ? isCurrent : notActing;
                         setBusy(saving);
                         return true;
                       }}

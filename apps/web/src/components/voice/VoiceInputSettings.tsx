@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { DICTATION_LANGUAGES } from '@animaos/sdk';
 import { Button } from '@ui-sdk/react/button';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
+import { useResource } from '../../hooks/useResource';
 import {
   DEFAULT_DICTATION_ENGINE,
   DICTIONARY_LIMIT,
@@ -27,38 +28,38 @@ const transcription = {
   browser: 'In the browser',
 };
 
+const NO_INPUTS: MediaDeviceInfo[] = [];
+
 // Why: browsers name microphones only after access is given.
+async function readMicrophones() {
+  const devices =
+    (await navigator.mediaDevices?.enumerateDevices?.().catch(() => [])) ?? [];
+  return devices.filter(
+    (item) =>
+      item.kind === 'audioinput' &&
+      item.deviceId &&
+      item.deviceId !== 'default',
+  );
+}
+
+let deviceChanges = 0;
+
+function watchDevices(notify: () => void) {
+  const update = () => {
+    deviceChanges += 1;
+    notify();
+  };
+  const media = navigator.mediaDevices;
+  media?.addEventListener?.('devicechange', update);
+  return () => media?.removeEventListener?.('devicechange', update);
+}
+
 function useMicrophones() {
-  const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const media = navigator.mediaDevices;
-    if (!media?.enumerateDevices) return;
-    let current = true;
-    const update = () => setRevision((value) => value + 1);
-    media.addEventListener?.('devicechange', update);
-    void media.enumerateDevices().then(
-      (devices) => {
-        if (current)
-          setInputs(
-            devices.filter(
-              (item) =>
-                item.kind === 'audioinput' &&
-                item.deviceId &&
-                item.deviceId !== 'default',
-            ),
-          );
-      },
-      () => {
-        if (current) setInputs([]);
-      },
-    );
-    return () => {
-      current = false;
-      media.removeEventListener?.('devicechange', update);
-    };
-  }, [revision]);
-  return { inputs, refresh: () => setRevision((value) => value + 1) };
+  const version = useSyncExternalStore(watchDevices, () => deviceChanges);
+  const { data: inputs = NO_INPUTS, refresh } = useResource(readMicrophones, {
+    version,
+  });
+  return { inputs, refresh };
 }
 
 export function VoiceInputSettings({ settings }: { settings: VoiceSettings }) {

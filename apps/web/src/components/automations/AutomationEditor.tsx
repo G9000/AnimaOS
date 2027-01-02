@@ -1,5 +1,5 @@
-import { useResetOnChange } from '../../hooks/useResetOnChange';
-import { useEffect, useMemo, useState } from 'react';
+import { useResource } from '../../hooks/useResource';
+import { useMemo, useState } from 'react';
 import {
   DaemonHttpError,
   MAX_AUTOMATION_NAME_CHARS,
@@ -46,8 +46,20 @@ export interface AutomationEditorProps {
   onCancel: () => void;
 }
 
-type Preview =
-  { key: string; runs: number[] } | { key: string; error: string } | null;
+async function readPreview(
+  signal: AbortSignal,
+  _current: unknown,
+  key: string,
+) {
+  const [trigger, activeHours] = JSON.parse(key) as [
+    AutomationTrigger,
+    ActiveHours | null,
+  ];
+  return daemon.previewAutomation(
+    { trigger, ...(activeHours ? { activeHours } : {}) },
+    { signal },
+  );
+}
 
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
@@ -99,7 +111,6 @@ export function AutomationEditor({
   const missing = target !== 'workspace' && !selected;
   const sharing =
     selected?.target.recipient.allowGroup && target !== initialTarget;
-  const [preview, setPreview] = useState<Preview>(null);
   const [saving, setSaving] = useState(false);
 
   const [phraseTime, setPhraseTime] = useState(() => Date.now());
@@ -135,40 +146,16 @@ export function AutomationEditor({
     activeHours,
   ]);
 
-  useResetOnChange([previewKey], () => {
-    const [previewed] = JSON.parse(previewKey) as [
-      AutomationTrigger | null,
-      ActiveHours | null,
-    ];
-    if (!previewed) setPreview(null);
+  const preview = useResource(shown && !phraseProblem ? readPreview : null, {
+    version: previewKey,
   });
-  useEffect(() => {
-    const [previewed, hours] = JSON.parse(previewKey) as [
-      AutomationTrigger | null,
-      ActiveHours | null,
-    ];
-    if (!previewed) return;
-    const controller = new AbortController();
-    daemon
-      .previewAutomation(
-        { trigger: previewed, ...(hours ? { activeHours: hours } : {}) },
-        { signal: controller.signal },
-      )
-      .then((runs) => {
-        if (!controller.signal.aborted) setPreview({ key: previewKey, runs });
-      })
-      .catch((caught: unknown) => {
-        if (controller.signal.aborted) return;
-        setPreview({
-          key: previewKey,
-          error:
-            caught instanceof DaemonHttpError
-              ? caught.message
-              : COMPANION_UNREACHABLE,
-        });
-      });
-    return () => controller.abort();
-  }, [previewKey]);
+  const previewError =
+    preview.error === undefined
+      ? null
+      : preview.error instanceof DaemonHttpError
+        ? preview.error.message
+        : COMPANION_UNREACHABLE;
+  const nextRuns = previewError === null ? preview.data : undefined;
 
   // Why: the daemon refuses the worst invisible
   // characters; the owner is warned about the rest.
@@ -177,8 +164,7 @@ export function AutomationEditor({
   );
   const keepsSchedule =
     automation !== null && !eventMode && !cronMode && trigger === null;
-  const previewed =
-    preview !== null && preview.key === previewKey && 'runs' in preview;
+  const previewed = !preview.loading && nextRuns !== undefined;
   const canSave =
     prompt.trim() !== '' &&
     !phraseProblem &&
@@ -348,7 +334,7 @@ export function AutomationEditor({
             {PHRASE_NOT_UNDERSTOOD}
           </p>
         )}
-        {!eventMode && preview && 'runs' in preview && (
+        {!eventMode && nextRuns && (
           <section className="automation-preview" aria-label="Next runs">
             <p>
               {missing
@@ -356,15 +342,15 @@ export function AutomationEditor({
                 : (selected?.label ?? 'Main chat only')}
             </p>
             <ul>
-              {preview.runs.map((run) => (
+              {nextRuns.map((run) => (
                 <li key={run}>{formatWhen(run)}</li>
               ))}
             </ul>
           </section>
         )}
-        {preview && 'error' in preview && (
+        {previewError !== null && (
           <p className="automation-problem" role="status">
-            {preview.error}
+            {previewError}
           </p>
         )}
       </fieldset>
