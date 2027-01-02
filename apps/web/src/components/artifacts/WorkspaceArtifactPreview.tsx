@@ -137,6 +137,7 @@ function ArtifactSession({
   const focusDraft = useRef(false);
   const {
     layoutRef,
+    attachLayout,
     chatShare,
     minimum,
     resizing,
@@ -295,7 +296,7 @@ function ArtifactSession({
     <ArtifactScope.Provider value={open}>
       <ImageArtifactScope.Provider value={openImage}>
         <div
-          ref={layoutRef}
+          ref={attachLayout}
           className="workspace-artifact-layout chat-results-layout relative flex h-full min-h-0 min-w-0 flex-1"
           data-open={hasPreview && !closing}
           data-resizing={resizing || undefined}

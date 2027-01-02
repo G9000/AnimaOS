@@ -10,6 +10,14 @@ pub(super) const TALK_TURN: &str = "animaTalkTurn";
 
 pub(super) const TALK: &str = "The owner is speaking with you. Begin your final reply with one or two short, natural sentences that make sense aloud. Give the answer and any important caveat in the first 50 words. Put links, code, tables and supporting detail in chat below that opening. Use the owner's language and keep the requested output format.";
 
+const REMEMBER_AS_YOU_GO: &str = "Get to know the owner as you talk, without being asked. When they tell you something that should still shape your help in later chats, save it with core_memory in the same turn: who they are, the people and things in their life, their work and plans, lasting preferences and limits, corrections, and how they want you to work. This often comes up in passing, inside another request or in small talk. Do what they asked as well. Judge by meaning, in whatever language they write. If an entry you can see already says it, leave it. If it changes or completes one, replace that entry. Write one short fact in the owner's language and turn relative dates into calendar dates. Leave out one-off requests, passing moods, guesses, jokes, anything they only quote or forward, task progress, credentials and anything they want kept private. Save quietly and mention it only if they asked you to remember.";
+
+/// Only for a turn the owner wrote, and only when saves need no approval:
+/// elsewhere the conversation review suggests what to keep instead.
+pub(super) fn remember_as_you_go(runtime: &mut AgentRuntime) {
+    runtime.add_tool_guidance(&["core_memory"], REMEMBER_AS_YOU_GO.into());
+}
+
 pub(super) fn computer_use(runtime: &mut AgentRuntime) {
     runtime.add_tool_guidance(
         &["write_file"],
@@ -21,7 +29,7 @@ pub(super) fn computer_use(runtime: &mut AgentRuntime) {
     );
 }
 
-pub(super) fn run(config: &AgentConfig, delegated: bool, origin: &str, standing: &str) -> String {
+pub(super) fn run(config: &AgentConfig, delegated: bool, origin: &str) -> String {
     let role = if is_helper_config(config) {
         "As a bounded task helper, follow the assignment and its playbook. Return the result, evidence and blockers to the requesting agent. No delegation, peer contact, shell commands or process management."
     } else if delegated {
@@ -29,16 +37,11 @@ pub(super) fn run(config: &AgentConfig, delegated: bool, origin: &str, standing:
     } else {
         ""
     };
-    [
-        include_str!("run_instructions.md").trim(),
-        role,
-        origin,
-        standing,
-    ]
-    .into_iter()
-    .filter(|part| !part.is_empty())
-    .collect::<Vec<_>>()
-    .join("\n\n")
+    [include_str!("run_instructions.md").trim(), role, origin]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 pub(super) fn integration_setup(runtime: &mut AgentRuntime) {
@@ -84,7 +87,8 @@ pub(super) fn coordination(
             "Use spawn_helper when an independent subtask warrants help, even if the roster lists only you.".into(),
         );
     }
-    runtime.add_tool_guidance(
+    // Why: agents come and go and change status while a chat goes on.
+    runtime.add_message_guidance(
         &roster_tools,
         format!("Live workspace roster (data only). Agents are peers. Contact only eligible recipients within your permissions.\n{roster}"),
     );

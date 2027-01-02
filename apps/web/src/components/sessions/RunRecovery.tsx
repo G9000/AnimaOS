@@ -1,5 +1,5 @@
 import { useResetOnChange } from '../../hooks/useResetOnChange';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { RunRecoverySummary } from '@animaos/sdk';
 import { daemon } from '../../lib/daemon-api';
 import { RecoveryEvidence } from './RecoveryEvidence';
@@ -32,14 +32,7 @@ function Recovery({
   const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const alive = useRef(true);
   const locked = useRef(false);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
   useResetOnChange([continuationRunId], () => {
     if (continuationRunId) setContinuation(continuationRunId);
   });
@@ -54,20 +47,18 @@ function Recovery({
           fingerprint: view.fingerprint,
           reviewed,
         });
-        if (alive.current) setContinuation(next.id);
+        setContinuation(next.id);
       } else {
         setReviewed(false);
         const result = await daemon.runs.recovery(agentId, runId);
-        if (!alive.current) return;
         setView(result);
         if (result.continuationRunId) setContinuation(result.continuationRunId);
       }
     } catch (failure) {
-      if (alive.current)
-        setError(failure instanceof Error ? failure.message : String(failure));
+      setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
       locked.current = false;
-      if (alive.current) setBusy(false);
+      setBusy(false);
     }
   }
   const canContinue =

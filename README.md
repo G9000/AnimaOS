@@ -8,7 +8,7 @@ AnimaOS brings persistent AI agents, memory, tools, and automations into one per
 
 Talk to anima in the web console or through a connected chat app. Give it work to do, let it bring in helpers, and follow its plans, actions, and results in the same place. Its context carries across conversations through saved memory and reusable skills.
 
-This repository contains the system: a reusable Rust agent runtime, the daemon that hosts it, a TypeScript SDK, CLI and terminal UI, and the web console.
+This repository contains the system: a reusable Rust agent runtime, the daemon that hosts it, a TypeScript SDK and CLI, and the web console.
 
 ## What you can do
 

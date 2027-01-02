@@ -18,7 +18,7 @@ Each agent has two always-on blocks, shown at the top of every run's context:
 
 An entry is at most 500 characters, and budgets count characters. Entries are stored as private facts tagged `core:user` or `core:notes`, so history, export and scanning apply. Text the threat scanner flags is hidden from the agent and shown as `[entry hidden: flagged <ids>]`. The daemon also keeps read-only `USER.md` and `MEMORY.md` copies under `<workspace>/.animaos-swarm/agent-profiles/`; edits to them are overwritten.
 
-The agent edits core memory with the `core_memory` tool (`add`, `replace` or `remove`). You edit it through the SDK:
+The agent edits core memory with the `core_memory` tool (`add`, `replace` or `remove`). In Free mode it saves lasting facts you mention as you talk, without being asked. You edit it through the SDK:
 
 ```typescript
 const core = await client.memories.coreMemory('AGENT_ID');

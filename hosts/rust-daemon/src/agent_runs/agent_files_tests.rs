@@ -49,6 +49,10 @@ async fn talk_guidance_survives_the_tool_free_reply_without_leaking_into_history
     }
     assert!(model.configs()[1].tools.as_ref().unwrap().is_empty());
     assert!(!requests[2].system.contains(guidance::TALK));
+    assert_eq!(
+        requests[0].cacheable_system().unwrap().0,
+        requests[2].cacheable_system().unwrap().0
+    );
     let state = coordinator.state.read().await;
     for message in state.agents[&id].messages() {
         assert!(!message.content.text.contains(guidance::TALK));
@@ -243,6 +247,32 @@ async fn files_replace_persona_keep_host_guidance_and_survive_tools_without_pers
         .contains("Identity sentinel alpha"));
     gate.release();
     worker.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_new_teammate_changes_only_the_end_of_the_instructions() {
+    use super::test_support::{coordinator_with, grant_talk, talking};
+    let model = ScriptedModel::new(vec![Step::Text(vec!["Hi."]), Step::Text(vec!["Hello."])]);
+    let (coordinator, id) = coordinator_with(model.clone()).await;
+    grant_talk(&coordinator, &id).await;
+    for input in ["First", "Second"] {
+        coordinator
+            .run(chat_request(&id, "chat:roster", input))
+            .await
+            .unwrap();
+        let mut state = coordinator.state.write().await;
+        state
+            .create_agent(talking(companion_config("Newcomer")))
+            .unwrap();
+    }
+    let requests = model.requests();
+    let parts = [0, 1].map(|index: usize| requests[index].cacheable_system().unwrap());
+    assert_eq!(parts[0].0, parts[1].0);
+    for (index, (fixed, changing)) in parts.into_iter().enumerate() {
+        assert!(!fixed.contains("Live workspace roster"));
+        assert!(changing.contains("Live workspace roster"));
+        assert_eq!(changing.contains("Newcomer"), index == 1);
+    }
 }
 
 #[test]

@@ -95,7 +95,9 @@ Built in this order, joined with blank lines. Text that stays the same comes fir
 7. Output from providers that stay the same between messages, under `## Context`.
 8. Reply format guidance. `ModelGenerateRequest.stable_system_len` marks the end of this step.
 9. Output from all other providers and any reference text from the prompt context, under `## Current context`.
-10. Applicable follow-through, failure or final-answer instructions for the current round.
+10. Under `## Instructions for this request`, guidance added with `add_message_guidance`, then applicable follow-through, failure or final-answer instructions for the current round.
+
+Use `set_host_guidance` and `add_tool_guidance` for text that normally stays the same in a conversation. Use `add_message_guidance` for text that can change with the next message, such as how to answer a spoken one or which agents are around. Putting changing text in the fixed part is safe, but the provider then rereads the whole conversation.
 
 The tool-free wrap-up has no mark. Its tool list differs from every other request, so there is nothing to reuse.
 

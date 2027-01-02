@@ -2,7 +2,7 @@ import { Button } from '@ui-sdk/react/button';
 import { Input } from '@ui-sdk/react/input';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import {
-  useLayoutEffect,
+  useCallback,
   useRef,
   useState,
   type KeyboardEvent,
@@ -69,7 +69,6 @@ function PageList({
 }: ListProps & { page?: SettingsPageId }) {
   const pages = settingsPages(agentName);
   const [query, setQuery] = useState('');
-  const list = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const filtering = !!query.trim();
   const matches = filtering
@@ -77,22 +76,24 @@ function PageList({
     : [];
   useResetOnChange([page, agentName], () => setQuery(''));
 
-  useLayoutEffect(() => {
-    const menu = list.current;
-    if (!page || !menu) return;
-    if (filtering) {
-      menu.scrollTop = 0;
-      return;
-    }
-    const current = menu.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!current) return;
-    const reveal = () => current.scrollIntoView?.({ block: 'nearest' });
-    reveal();
-    if (typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(reveal);
-    observer.observe(menu);
-    return () => observer.disconnect();
-  }, [page, filtering]);
+  const revealCurrent = useCallback(
+    (menu: HTMLDivElement | null) => {
+      if (!page || !menu) return;
+      if (filtering) {
+        menu.scrollTop = 0;
+        return;
+      }
+      const current = menu.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!current) return;
+      const reveal = () => current.scrollIntoView?.({ block: 'nearest' });
+      reveal();
+      if (typeof ResizeObserver !== 'function') return;
+      const observer = new ResizeObserver(reveal);
+      observer.observe(menu);
+      return () => observer.disconnect();
+    },
+    [page, filtering],
+  );
 
   const go = (target: SettingsPageId, section?: string) => {
     if (locked) return;
@@ -172,7 +173,7 @@ function PageList({
 
   return (
     <div
-      ref={list}
+      ref={revealCurrent}
       className={page ? 'settings-nav-list' : 'settings-index'}
       onKeyDown={searchKeys}
     >

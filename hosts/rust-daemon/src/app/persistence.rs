@@ -16,7 +16,9 @@ use crate::history::{
     HistoryService, HistoryStore, MemoryHistoryStore, PostgresHistoryStore, SqliteHistoryStore,
 };
 use crate::memory_embeddings::{spawn_model_load, MemoryEmbeddingRuntime};
-use crate::memory_store::{load_memory_snapshot, MemoryMutation, MemoryStoreConfig};
+use crate::memory_store::{
+    back_up_memory_snapshot, load_memory_snapshot, MemoryMutation, MemoryStoreConfig,
+};
 use crate::postgres::SqlxPostgresAdapter;
 use crate::profile_owner::{ProfileOwner, ProfileResource};
 use crate::state::{memory_query_expander_from_env, memory_text_analyzer_from_env};
@@ -626,6 +628,9 @@ async fn configure_memory_store(
             "detached saved-from-chat memories from their chat sessions"
         );
     }
+    if let Err(error) = remove_reply_copies(&mut manager, &config).await {
+        warn!(%error, "could not take old reply copies out of memory; retrying on the next boot");
+    }
     let loaded_count = manager.size();
     {
         let mut guard = state.write().await;
@@ -682,6 +687,42 @@ async fn repair_saved_from_chat_sessions(
     Ok(stuck.len())
 }
 
+/// Every reply used to be copied into memory after its run. The chat keeps the
+/// reply itself, so take the copies out once, after backing the store up. The
+/// vectors go when the embeddings are rebuilt. Nothing is sent to a memory
+/// provider, and a clean store is a no-op.
+async fn remove_reply_copies(
+    manager: &mut MemoryManager,
+    config: &MemoryStoreConfig,
+) -> io::Result<usize> {
+    let copies: Vec<String> = manager
+        .get_recent_with_history_filtered(
+            RecentMemoryOptions {
+                limit: Some(usize::MAX),
+                ..RecentMemoryOptions::default()
+            },
+            crate::tools::is_reply_copy,
+        )
+        .into_iter()
+        .map(|memory| memory.id)
+        .collect();
+    if copies.is_empty() {
+        return Ok(0);
+    }
+    let backup = back_up_memory_snapshot(config, manager, "reply-copy-cleanup").await?;
+    let mut mutation = MemoryMutation::new(manager);
+    for id in &copies {
+        mutation.forget(id);
+    }
+    mutation.persist_local_erasure(Some(config)).await?;
+    info!(
+        removed = copies.len(),
+        %backup,
+        "took old copies of the agent's own replies out of memory; the chats keep them"
+    );
+    Ok(copies.len())
+}
+
 /// Builds the embeddings runtime on hashed vectors. A configured model loads
 /// later, in the background, through [`start_memory_model_load`].
 async fn configure_memory_embeddings(
@@ -724,7 +765,7 @@ async fn configure_memory_embeddings(
     Ok(())
 }
 
-/// The search model is cached in `models/` beside the memory store file
+/// The search model is cached in `embeddings-cache/` beside the memory store file
 /// (spec "Embeddings"); without a store file, fastembed picks its own cache.
 fn default_model_cache_dir(memory_store: &MemoryStoreConfig) -> Option<PathBuf> {
     memory_store
@@ -732,7 +773,7 @@ fn default_model_cache_dir(memory_store: &MemoryStoreConfig) -> Option<PathBuf> 
         .map(|path| path.with_file_name(MODEL_CACHE_DIR_NAME))
 }
 
-const MODEL_CACHE_DIR_NAME: &str = "models";
+const MODEL_CACHE_DIR_NAME: &str = "embeddings-cache";
 
 /// Starts loading the configured search model in the background. Boot never
 /// waits for it: recall runs on hashed vectors and BM25 meanwhile.
@@ -1313,6 +1354,115 @@ mod tests {
             "a clean store is not rewritten"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn boot_takes_reply_copies_out_once_after_backing_the_store_up() {
+        let dir = temp_dir("reply-copies");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (config, backup) in [
+            (
+                MemoryStoreConfig::Json(dir.join("memory.json")),
+                "memory.json.pre-reply-copy-cleanup.json",
+            ),
+            (
+                MemoryStoreConfig::Sqlite(dir.join("memory.sqlite")),
+                "memory.sqlite.pre-reply-copy-cleanup.json",
+            ),
+        ] {
+            let mut manager = MemoryManager::new();
+            let result = |manager: &mut MemoryManager, content: &str, tags: &[&str]| {
+                manager
+                    .add(anima_memory::NewMemory {
+                        agent_id: "agent".into(),
+                        agent_name: "operator".into(),
+                        memory_type: MemoryType::TaskResult,
+                        content: content.into(),
+                        importance: 0.8,
+                        tags: Some(tags.iter().map(|tag| (*tag).to_string()).collect()),
+                        scope: None,
+                        room_id: None,
+                        world_id: None,
+                        session_id: None,
+                    })
+                    .unwrap()
+            };
+            let copies = ["Good morning.", "Done, the file is saved."]
+                .map(|text| result(&mut manager, text, &["runtime", "task-result"]));
+            let explicit = result(
+                &mut manager,
+                "Shipped version 2 on Friday",
+                &["runtime", "tool-memory-add"],
+            );
+            let fact = chat_fact(&mut manager, "agent", "prefers tea", &["core:user"], None);
+            crate::memory_store::save_memory_manager(Some(&config), &manager)
+                .await
+                .unwrap();
+            let full = manager.snapshot();
+
+            let boot = || async {
+                let state: SharedDaemonState =
+                    Arc::new(tokio::sync::RwLock::new(crate::state::DaemonState::new()));
+                configure_memory_store(&state, Some(config.clone()))
+                    .await
+                    .unwrap();
+                let memory = state.read().await.memory_handle();
+                let snapshot = memory.read().await.snapshot();
+                snapshot
+            };
+            let kept = |snapshot: &anima_memory::MemoryManagerSnapshot| {
+                let mut ids: Vec<_> = snapshot.memories.iter().map(|m| m.id.clone()).collect();
+                ids.sort();
+                ids
+            };
+            let mut expected = vec![explicit.id.clone(), fact.id.clone()];
+            expected.sort();
+
+            assert_eq!(kept(&boot().await), expected);
+            let saved = load_memory_snapshot(&config).await.unwrap().unwrap();
+            assert_eq!(kept(&saved), expected, "the clean store is saved");
+            let backup = dir.join(backup);
+            let backed_up = load_memory_snapshot(&MemoryStoreConfig::Json(backup.clone()))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(kept(&backed_up), kept(&full), "nothing is lost");
+            assert!(backed_up
+                .memories
+                .iter()
+                .any(|memory| memory.content == copies[1].content));
+
+            let bytes = std::fs::read(&backup).unwrap();
+            assert_eq!(kept(&boot().await), expected);
+            assert_eq!(std::fs::read(&backup).unwrap(), bytes, "it runs once");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn reply_copies_stay_when_the_backup_cannot_be_written() {
+        let dir = temp_dir("reply-copies-blocked");
+        let config = MemoryStoreConfig::Json(dir.join("memory.json"));
+        // Why: a file where the folder belongs makes every write fail.
+        std::fs::write(&dir, b"").unwrap();
+        let mut manager = MemoryManager::new();
+        manager
+            .add(anima_memory::NewMemory {
+                agent_id: "agent".into(),
+                agent_name: "operator".into(),
+                memory_type: MemoryType::TaskResult,
+                content: "Good morning.".into(),
+                importance: 0.25,
+                tags: Some(vec!["runtime".into(), "task-result".into()]),
+                scope: None,
+                room_id: None,
+                world_id: None,
+                session_id: None,
+            })
+            .unwrap();
+        assert!(remove_reply_copies(&mut manager, &config).await.is_err());
+        assert_eq!(manager.size(), 1);
+        std::fs::remove_file(dir).unwrap();
     }
 
     #[tokio::test]
@@ -2313,16 +2463,16 @@ mod tests {
     }
 
     #[test]
-    fn the_model_cache_sits_in_models_beside_the_memory_store_file() {
+    fn the_model_cache_sits_beside_the_memory_store_file() {
         let sqlite = MemoryStoreConfig::Sqlite(PathBuf::from("/data/anima/memory.sqlite"));
         assert_eq!(
             default_model_cache_dir(&sqlite),
-            Some(PathBuf::from("/data/anima/models"))
+            Some(PathBuf::from("/data/anima/embeddings-cache"))
         );
         let json = MemoryStoreConfig::Json(PathBuf::from("memory.json"));
         assert_eq!(
             default_model_cache_dir(&json),
-            Some(PathBuf::from("models"))
+            Some(PathBuf::from("embeddings-cache"))
         );
     }
 

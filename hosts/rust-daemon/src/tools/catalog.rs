@@ -23,14 +23,28 @@ const MAX_SCHEMA_BYTES: usize = 64 * 1024;
 const MAX_RESULT_BYTES: usize = 4096;
 /// An exact MCP remote name outranks any relevance score.
 const EXACT_REMOTE_NAME_SCORE: f64 = 1e8;
-/// Web tools are here so a question about today never depends on finding them.
+/// Why: `core_memory` and web tools need no search. Nobody announces a fact worth
+/// keeping, and a question about today must not depend on finding a tool.
 pub(super) const ESSENTIALS: &[&str] = &[
     "clarify",
     "get_current_time",
     "todo_list",
     "memory_search",
+    "core_memory",
     "web_search",
     "web_fetch",
+];
+/// Owner chat controls, on every request that may use them without discovery.
+const CHAT_CONTROLS: &[&str] = &[
+    "rename_chat",
+    "manage_chat_goal",
+    "compact_chat",
+    "export_chat",
+    "change_look",
+    crate::second_opinion::OFFER_TOOL,
+    "set_agent_talk",
+    "manage_mcp",
+    super::account_action::NAME,
 ];
 const REFUSED: &str = "Run tool catalog authority changed or is unavailable";
 
@@ -566,7 +580,10 @@ impl RunToolCatalog {
             .hydrated
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        for name in names {
+        // Why: tools offered on every request need no place here.
+        for name in names.iter().filter(|name| {
+            !ESSENTIALS.contains(&name.as_str()) && !CHAT_CONTROLS.contains(&name.as_str())
+        }) {
             hydrated.retain(|current| current != name);
             hydrated.push_back(name.clone());
             while hydrated.len() > MAX_HYDRATED
@@ -836,19 +853,9 @@ impl RunToolCatalog {
         if self.entry_current(guard, "clear_main_chat").is_ok() {
             names.insert("clear_main_chat".into());
         }
-        for name in [
-            "rename_chat",
-            "manage_chat_goal",
-            "compact_chat",
-            "export_chat",
-            "change_look",
-            crate::second_opinion::OFFER_TOOL,
-            "set_agent_talk",
-            "manage_mcp",
-            super::account_action::NAME,
-        ] {
+        for name in CHAT_CONTROLS {
             if self.entry_current(guard, name).is_ok() {
-                names.insert(name.into());
+                names.insert((*name).into());
             }
         }
         if self.plan.waiting() {

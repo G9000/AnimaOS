@@ -46,16 +46,12 @@ pub(super) fn keep_greeting(delta: &mut RuntimeRunDelta, succeeded: bool) {
         .retain(|message| succeeded && is_opening_message(message));
 }
 
-/// The instruction for an owner turn while the introduction is still open.
+/// Adds the instruction for an owner turn while the introduction is still open.
 /// It is run guidance only, so it ends by itself and is never saved.
-pub(super) fn introduce(
-    state: &DaemonState,
-    runtime: &mut AgentRuntime,
-    room_id: &str,
-) -> Option<&'static str> {
+pub(super) fn introduce(state: &DaemonState, runtime: &mut AgentRuntime, room_id: &str) {
     let mut room = room_messages(state, runtime.id(), room_id);
     if !room.next().is_some_and(is_opening_message) {
-        return None;
+        return;
     }
     let turns = room
         .filter(|message| {
@@ -63,11 +59,13 @@ pub(super) fn introduce(
         })
         .count();
     if turns >= INTRODUCTION_TURNS {
-        return None;
+        return;
     }
-    // Shown only when the model really has the tool in that request.
-    runtime.add_tool_guidance(&["core_memory"], REMEMBER.into());
-    Some(INTRODUCTION)
+    runtime.add_message_guidance(&[], INTRODUCTION.into());
+    // Why: in Free mode every owner turn already carries the fuller instruction.
+    if state.learning_mode(runtime.id()) != crate::learning::LearningMode::Free {
+        runtime.add_message_guidance(&["core_memory"], REMEMBER.into());
+    }
 }
 
 fn room_messages<'a>(

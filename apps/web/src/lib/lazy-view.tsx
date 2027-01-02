@@ -1,4 +1,8 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import {
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 
 function UnavailableView() {
   return (
@@ -12,20 +16,20 @@ export function lazyView<Props extends object>(
 ) {
   let pending: Promise<ComponentType<Props>> | undefined;
   let loaded: ComponentType<Props> | undefined;
+  const subscribe = (notify: () => void) => {
+    let mounted = true;
+    pending ??= load().catch(() => UnavailableView);
+    void pending.then((component) => {
+      loaded = component;
+      if (mounted) notify();
+    });
+    return () => {
+      mounted = false;
+    };
+  };
+  const readView = () => loaded;
   return function LazyView(props: Props) {
-    const [View, setView] = useState(() => loaded);
-    useEffect(() => {
-      if (View) return;
-      let mounted = true;
-      pending ??= load().catch(() => UnavailableView);
-      void pending.then((component) => {
-        loaded = component;
-        if (mounted) setView(() => component);
-      });
-      return () => {
-        mounted = false;
-      };
-    }, [View]);
+    const View = useSyncExternalStore(subscribe, readView);
     return View ? <View {...props} /> : fallback;
   };
 }

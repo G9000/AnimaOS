@@ -53,9 +53,12 @@ fn attachment_anthropic_request_retains_order_and_coalesces_system_content() {
         ..Content::default()
     };
     request.messages.push(system);
-    let body =
-        crate::anthropic::build_anthropic_body(&config("anthropic", "claude-sonnet-4-5"), &request)
-            .unwrap();
+    let body = crate::anthropic::build_anthropic_body(
+        &config("anthropic", "claude-sonnet-4-5"),
+        &request,
+        true,
+    )
+    .unwrap();
     assert_eq!(body["messages"].as_array().unwrap().len(), 1);
     assert_eq!(
         body["messages"][0]["content"],
@@ -145,7 +148,8 @@ fn attachment_unknown_and_nonvision_models_keep_safe_path_references() {
         }
     }
     let bodies = [
-        crate::anthropic::build_anthropic_body(&config("anthropic", "unknown"), &request).unwrap(),
+        crate::anthropic::build_anthropic_body(&config("anthropic", "unknown"), &request, true)
+            .unwrap(),
         crate::google::build_google_body(&config("google", "unknown"), &request).unwrap(),
     ];
     for body in bodies {
@@ -301,9 +305,12 @@ fn attachment_tool_calls_and_results_survive_adjacent_image_turns() {
         json!({"role":"tool", "tool_call_id":"call-1", "content":"result"})
     );
     assert_eq!(body["messages"][4]["content"][1]["type"], "image_url");
-    let body =
-        crate::anthropic::build_anthropic_body(&config("anthropic", "claude-sonnet-4-5"), &request)
-            .unwrap();
+    let body = crate::anthropic::build_anthropic_body(
+        &config("anthropic", "claude-sonnet-4-5"),
+        &request,
+        true,
+    )
+    .unwrap();
     assert_eq!(body["messages"][1]["content"][0]["id"], "call-1");
     assert_eq!(body["messages"][2]["content"][0]["tool_use_id"], "call-1");
     assert_eq!(body["messages"][3]["content"][1]["type"], "image");
@@ -333,9 +340,12 @@ fn attachment_text_only_request_shape_is_unchanged() {
         body["messages"][1],
         json!({"role":"user", "content":"Compare these"})
     );
-    let body =
-        crate::anthropic::build_anthropic_body(&config("anthropic", "claude-sonnet-4-5"), &request)
-            .unwrap();
+    let body = crate::anthropic::build_anthropic_body(
+        &config("anthropic", "claude-sonnet-4-5"),
+        &request,
+        true,
+    )
+    .unwrap();
     assert_eq!(
         body["messages"][0],
         json!({"role":"user", "content":"Compare these"})

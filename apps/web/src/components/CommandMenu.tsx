@@ -1,5 +1,6 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
 import { useListEdges } from '../hooks/useListEdges';
+import { borrowFocus, revealNearest } from '../lib/element-refs';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import type {
@@ -28,6 +29,11 @@ export interface StudioCommand {
   words?: string;
 }
 
+function revealListTop(option: HTMLElement | null) {
+  const list = option?.closest('.studio-command-results');
+  if (list) list.scrollTop = 0;
+}
+
 export function CommandMenu({
   commands,
   close,
@@ -54,8 +60,7 @@ export function CommandMenu({
   const [query, setQuery] = useState('');
   const [active, setActive] = useState<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const resultsRef = useListEdges(
+  const [resultsRef, attachResults] = useListEdges(
     '.studio-command-option, .studio-command-heading, .studio-command-subheading, .studio-command-message-heading',
   );
   const id = useId();
@@ -171,26 +176,10 @@ export function CommandMenu({
     };
   }, [trimmedQuery, searchMessages, searchMemories, retry]);
 
-  useEffect(() => {
-    const trigger =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    input.current?.focus();
-    return () => {
-      if (trigger?.isConnected) trigger.focus();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (selected === 0 && resultsRef.current) {
-      resultsRef.current.scrollTop = 0;
-      return;
-    }
-    document
-      .getElementById(`${id}-${selected}`)
-      ?.scrollIntoView?.({ block: 'nearest' });
-  }, [id, selected, resultsRef]);
+  const revealSelected = (position: number) => {
+    if (position !== selected) return undefined;
+    return position === 0 ? revealListTop : revealNearest;
+  };
 
   function changeQuery(value: string) {
     if (resultsRef.current) resultsRef.current.scrollTop = 0;
@@ -292,7 +281,7 @@ export function CommandMenu({
         <div className="studio-command-search">
           <span aria-hidden><SearchIcon size={16} /></span>
           <input
-            ref={input}
+            ref={borrowFocus}
             role="combobox"
             aria-label="Search commands"
             aria-expanded="true"
@@ -330,7 +319,7 @@ export function CommandMenu({
               aria-label="Clear search"
               onClick={() => {
                 changeQuery('');
-                input.current?.focus();
+                dialog.current?.querySelector('input')?.focus();
               }}
             >
               Clear
@@ -346,7 +335,7 @@ export function CommandMenu({
           </Button>
         </div>
         <div
-          ref={resultsRef}
+          ref={attachResults}
           className="studio-command-results"
           role="listbox"
           id={`${id}-results`}
@@ -363,6 +352,7 @@ export function CommandMenu({
                 type="button"
                 role="option"
                 tabIndex={-1}
+                ref={revealSelected(index)}
                 aria-selected={selected === index}
                 id={`${id}-${index}`}
                 className="studio-command-option"
@@ -419,6 +409,7 @@ export function CommandMenu({
                       type="button"
                       role="option"
                       tabIndex={-1}
+                      ref={revealSelected(position)}
                       aria-selected={selected === position}
                       id={`${id}-${position}`}
                       className="studio-command-option"
@@ -464,6 +455,7 @@ export function CommandMenu({
                     type="button"
                     role="option"
                     tabIndex={-1}
+                    ref={revealSelected(position)}
                     aria-selected={selected === position}
                     id={`${id}-${position}`}
                     className="studio-command-option"
@@ -490,7 +482,7 @@ export function CommandMenu({
                 className="studio-tool-button"
                 onClick={() => {
                   setRetry((value) => value + 1);
-                  input.current?.focus();
+                  dialog.current?.querySelector('input')?.focus();
                 }}
               >
                 Search again

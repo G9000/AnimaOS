@@ -25,14 +25,13 @@ export function useStatus({ enabled, epoch }: StatusOptions): StatusView {
     status: number | null;
   } | null>(null);
   const sequence = useRef(0);
-  const unmounted = useRef(false);
   const stopped = useRef(false);
 
   const load = useCallback(async () => {
     const mine = ++sequence.current;
     try {
       const next = await daemon.status();
-      if (unmounted.current || mine !== sequence.current) return;
+      if (mine !== sequence.current) return;
       stopped.current = false;
       setStatus((previous) =>
         previous && JSON.stringify(previous) === JSON.stringify(next)
@@ -41,20 +40,13 @@ export function useStatus({ enabled, epoch }: StatusOptions): StatusView {
       );
       setFailure(null);
     } catch (error) {
-      if (unmounted.current || mine !== sequence.current) return;
+      if (mine !== sequence.current) return;
       const failed = statusErrorMessage(error);
       // Why: an older daemon will not gain this route while the page is open.
       stopped.current = failed.status === 404;
       setFailure(failed);
     }
     setLoaded(true);
-  }, []);
-
-  useEffect(() => {
-    unmounted.current = false;
-    return () => {
-      unmounted.current = true;
-    };
   }, []);
 
   useEffect(() => {

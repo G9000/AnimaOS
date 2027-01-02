@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 import { SETTINGS_PAGE_IDS } from './settings-pages';
 
@@ -128,26 +128,19 @@ export type Navigate = (
 /** AppEntry owns this namespace, including malformed viewer links. */
 export const isViewerHash = (hash: string) => hash.startsWith('#/shared');
 
-/** The current hash route; a reload restores it and Back/Forward follow it. */
-export function useHashRoute(): [HashRoute, Navigate] {
-  const [route, setRoute] = useState<HashRoute>(() =>
-    parseHashRoute(window.location.hash),
-  );
-  useEffect(() => {
-    const update = () => {
-      if (!isViewerHash(window.location.hash))
-        setRoute(parseHashRoute(window.location.hash));
-    };
-    window.addEventListener('hashchange', update);
-    window.addEventListener('popstate', update);
-    return () => {
-      window.removeEventListener('hashchange', update);
-      window.removeEventListener('popstate', update);
-    };
-  }, []);
-  const navigate = useCallback<Navigate>((next, options = {}) => {
-    // Owner effects can settle during the viewer transition or after unmount.
-    // They must not replace the viewer URL before AppEntry can switch surfaces.
+function createHashRoute() {
+  let route = parseHashRoute(window.location.hash);
+  const watchers = new Set<() => void>();
+  const show = (hash: string) => {
+    route = parseHashRoute(hash);
+    for (const notify of watchers) notify();
+  };
+  const follow = () => {
+    if (!isViewerHash(window.location.hash)) show(window.location.hash);
+  };
+  const navigate: Navigate = (next, options = {}) => {
+    // Why: work that settles late must not replace
+    // a viewer link before AppEntry can switch to it.
     if (isViewerHash(window.location.hash)) return;
     const hash = formatHashRoute(next);
     if (options.replace) {
@@ -155,7 +148,23 @@ export function useHashRoute(): [HashRoute, Navigate] {
     } else if (window.location.hash !== hash) {
       window.history.pushState(window.history.state, '', hash);
     }
-    setRoute(parseHashRoute(hash));
-  }, []);
-  return [route, navigate];
+    show(hash);
+  };
+  const subscribe = (notify: () => void) => {
+    watchers.add(notify);
+    window.addEventListener('hashchange', follow);
+    window.addEventListener('popstate', follow);
+    return () => {
+      watchers.delete(notify);
+      window.removeEventListener('hashchange', follow);
+      window.removeEventListener('popstate', follow);
+    };
+  };
+  return { read: () => route, subscribe, navigate };
+}
+
+/** The current hash route; a reload restores it and Back/Forward follow it. */
+export function useHashRoute(): [HashRoute, Navigate] {
+  const [store] = useState(createHashRoute);
+  return [useSyncExternalStore(store.subscribe, store.read), store.navigate];
 }

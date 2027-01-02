@@ -126,17 +126,10 @@ function TaskRegressionForm({
   const [advancedJson, setAdvancedJson] = useState<string | null>(null);
   const [report, setReport] = useState<TaskRegressionReport | null>(null);
   const [reportId, setReportId] = useState('');
-  const mounted = useRef(true);
   const actionLock = useRef(false);
   const startAttempt = useRef<{ signature: string; requestKey: string } | null>(
     null,
   );
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   useEffect(() => {
     let ignore = false;
     Promise.all([
@@ -172,14 +165,13 @@ function TaskRegressionForm({
     try {
       await operation();
     } catch (caught) {
-      if (mounted.current) setError(errorMessage(caught));
+      setError(errorMessage(caught));
     } finally {
       actionLock.current = false;
-      if (mounted.current) setBusy(false);
+      setBusy(false);
     }
   }
   function receiveReport(next: TaskRegressionReport) {
-    if (!mounted.current) return;
     setReport(next);
     setReportId(next.id);
   }
@@ -239,7 +231,6 @@ function TaskRegressionForm({
     )
       throw new Error('Keep the task suite within 64 KB.');
     const saved = await daemon.taskRegressions.define(suite);
-    if (!mounted.current) return;
     setSuites((existing) => [
       ...existing.filter((item) => item.id !== saved.id),
       saved,

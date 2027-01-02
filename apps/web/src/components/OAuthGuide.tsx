@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import type { OAuthProvider } from './OAuthSetupLink';
 
 function Link({ href, children }: { href: string; children: ReactNode }) {
@@ -99,16 +99,17 @@ export function OAuthGuide({
   provider: OAuthProvider;
   configured: boolean | null;
 }) {
-  const element = useRef<HTMLDetailsElement>(null);
-  const decided = useRef(false);
-  useEffect(() => {
-    if (decided.current || configured === null) return;
-    decided.current = true;
-    if (!configured && element.current) element.current.open = true;
-  }, [configured]);
+  const [firstKnown, setFirstKnown] = useState(configured);
+  if (firstKnown === null && configured !== null) setFirstKnown(configured);
+  const openIfNeeded = useCallback(
+    (details: HTMLDetailsElement | null) => {
+      if (details && firstKnown === false) details.open = true;
+    },
+    [firstKnown],
+  );
   const guide = GUIDES[provider];
   return (
-    <details className="oauth-guide" ref={element}>
+    <details className="oauth-guide" ref={openIfNeeded}>
       <summary>{guide.title}</summary>
       <ol className="oauth-steps">
         {guide.steps.map((step, index) => (
