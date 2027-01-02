@@ -312,6 +312,34 @@ async fn a_busy_moment_delays_a_tool_call_and_keeps_later_refusals() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn tools_asked_for_together_finish_while_the_app_is_busy() {
+    let f = Fixture::new().await;
+    f.quote("RM500");
+    let state = f.coordinator.state.clone();
+    let transactions = f.coordinator.control_plane_transactions();
+    let busy = tokio::spawn(async move {
+        loop {
+            {
+                let _transaction = transactions.lock().await;
+                let _state = state.write().await;
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(3)).await;
+        }
+    });
+    let saves = (0..6).map(|index| {
+        let id = index.to_string();
+        save(&id, &format!("{id}.txt"), "RM500")
+    });
+    let calls = saves.chain([read("read", "quote.txt")]);
+    let results = futures::future::join_all(calls.map(|call| f.execute(call))).await;
+    busy.abort();
+    for result in results {
+        assert_eq!(result.status, TaskStatus::Success, "{:?}", result.error);
+    }
+}
+
 #[tokio::test]
 async fn selecting_a_note_cannot_drop_it_from_a_write_that_only_cites_another_note() {
     let f = Fixture::new().await;

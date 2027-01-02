@@ -150,12 +150,13 @@ async fn native_publication_fence_blocks_mutations_and_releases_on_errors() {
                 "target.txt",
                 |_| Ok(b"reviewed".to_vec()),
                 || {
-                    let guard = journal.checkpoint_mutation_authority(
-                        &fixture.workspace,
-                        &fixture.store,
-                        &call,
-                        false,
-                    )?;
+                    let guard =
+                        futures::executor::block_on(journal.checkpoint_mutation_authority(
+                            &fixture.workspace,
+                            &fixture.store,
+                            &call,
+                            false,
+                        ))?;
                     let (blocked_tx, blocked_rx) = std::sync::mpsc::sync_channel(0);
                     let (release, released) = std::sync::mpsc::sync_channel(0);
                     let writer_state = state.clone();
@@ -569,4 +570,39 @@ async fn a6_ordinary_followup_parent_is_provenance_not_a_live_delegation_grant()
         std::fs::read(fixture.workspace.join("target.txt")).unwrap(),
         b"reviewed followup"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn file_saves_asked_for_together_finish_while_the_app_is_busy() {
+    let fixture = Fixture::new(false).await;
+    let state = fixture.coordinator.state.clone();
+    let busy = tokio::spawn(async move {
+        loop {
+            {
+                let _state = state.write().await;
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(3)).await;
+        }
+    });
+    let saves = (0..6).map(|index| {
+        let (id, file) = (format!("save-{index}"), format!("{index}.txt"));
+        fixture.execute(call(
+            &id,
+            "write_file",
+            &[("file_path", &file), ("content", &id)],
+        ))
+    });
+    let results = futures::future::join_all(saves).await;
+    busy.abort();
+    for (index, result) in results.iter().enumerate() {
+        assert_eq!(
+            result.status,
+            TaskStatus::Success,
+            "{index}: {:?}",
+            result.error
+        );
+        let saved = std::fs::read_to_string(fixture.workspace.join(format!("{index}.txt")));
+        assert_eq!(saved.unwrap(), format!("save-{index}"));
+    }
 }

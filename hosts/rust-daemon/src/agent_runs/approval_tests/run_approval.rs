@@ -159,6 +159,34 @@ async fn run_approval_revoked_at_spawn_refuses_both_original_and_repeated_checks
 }
 
 #[tokio::test]
+async fn an_approved_check_waits_for_a_busy_app_instead_of_losing_its_approval() {
+    if !anima_process::Custody::supports_strong() {
+        return;
+    }
+    let (coordinator, agent) =
+        inspecting_agent(vec![check("first"), Step::Text(vec!["Done"])]).await;
+    let (entered, resume) = coordinator.approval_waiters.gate_spawn("first");
+    let running = spawn_run(&coordinator, chat_request(&agent, "chat:s", "check"));
+    let first = pending_approvals(&coordinator, 1).await.remove(0);
+    coordinator
+        .decide_approval(&first.id, decision(ApprovalDecisionKind::AllowRun, 1))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), entered)
+        .await
+        .expect("the shell reached its final approval check")
+        .unwrap();
+    let busy = coordinator.state.write().await;
+    resume.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(busy);
+    running.await.unwrap().unwrap();
+    let state = coordinator.state.read().await;
+    let receipt = &state.runs.get(&first.run_id).unwrap().action_receipts[0];
+    assert_eq!(receipt.status, ActionStatus::Succeeded, "{receipt:?}");
+}
+
+#[tokio::test]
 async fn a_failed_allow_run_save_never_authorizes_later_calls() {
     if !anima_process::Custody::supports_strong() {
         return;
