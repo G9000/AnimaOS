@@ -115,6 +115,11 @@ impl BoundShellLaunch {
         &self,
         launching: bool,
     ) -> Result<Option<crate::approvals::InspectionLaunch>, String> {
+        // Why: authorize may wait, so the program is checked after it.
+        let authority = match &self.binding.inspection {
+            Some(witness) => witness.authorize(launching)?,
+            None => None,
+        };
         revalidate_shell_launch(
             Some(&self.binding),
             &self.executable,
@@ -122,10 +127,7 @@ impl BoundShellLaunch {
             &self.command,
             &self.cwd,
         )?;
-        match &self.binding.inspection {
-            Some(witness) => witness.authorize(launching),
-            None => Ok(None),
-        }
+        Ok(authority)
     }
 }
 

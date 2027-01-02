@@ -94,11 +94,7 @@ impl AgentRunCoordinator {
     ) -> Result<tokio::sync::OwnedRwLockReadGuard<crate::state::DaemonState>, String> {
         use crate::approvals::{autonomy::Floor, RunScope, APPROVAL_LOST};
         let run = journal.bound_run();
-        let guard = self
-            .state
-            .clone()
-            .try_read_owned()
-            .map_err(|_| APPROVAL_LOST)?;
+        let guard = futures::executor::block_on(self.state.clone().read_owned());
         journal.check_owner(&guard, true)?;
         if self.is_being_deleted(&run.agent_id)
             || guard.is_agent_paused(&run.agent_id)

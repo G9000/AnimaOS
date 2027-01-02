@@ -87,8 +87,6 @@ pub(crate) enum OutcomeAdmission {
     Busy,
 }
 
-const FILE_AUTHORITY_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
-
 impl RunActionJournal {
     pub(crate) fn outcome_write_witness(
         &self,
@@ -123,34 +121,6 @@ impl RunActionJournal {
         };
         self.check_owner(&guard, true)?;
         crate::outcomes::write_witness(&guard, &self.run, call).map(OutcomeAdmission::Ready)
-    }
-
-    fn wait_for_file_authority<T>(
-        &self,
-        busy: &str,
-        attempt: impl Fn() -> Option<T>,
-    ) -> Result<T, String> {
-        if let Some(ready) = attempt() {
-            return Ok(ready);
-        }
-        // Why: a single-threaded runtime cannot release the lock while this thread waits.
-        if !tokio::runtime::Handle::try_current().is_ok_and(|runtime| {
-            runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
-        }) {
-            return Err(busy.into());
-        }
-        // Why: parallel calls share a task, so the lock's next owner may be unable to run.
-        let give_up = std::time::Instant::now() + FILE_AUTHORITY_WAIT;
-        tokio::task::block_in_place(|| loop {
-            self.check_liveness()?;
-            std::thread::sleep(std::time::Duration::from_millis(2));
-            if let Some(ready) = attempt() {
-                return Ok(ready);
-            }
-            if std::time::Instant::now() >= give_up {
-                return Err(busy.into());
-            }
-        })
     }
 
     pub(crate) fn rpc_deadline(&self) -> Option<tokio::time::Instant> {
@@ -289,16 +259,13 @@ impl RunActionJournal {
         inspect(&guard)
     }
 
-    pub(crate) fn source_transaction(&self) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
-        self.wait_for_file_authority(
-            "Source access is changing. Re-read the source before writing.",
-            || self.transactions.clone().try_lock_owned().ok(),
-        )
+    pub(crate) async fn source_transaction(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        Arc::clone(&self.transactions).lock_owned().await
     }
 
-    /// Final, non-waiting authority snapshot after checkpoint publication.
+    /// Final authority snapshot after checkpoint publication.
     /// The short guard is released before the caller performs any file effect.
-    pub(crate) fn checkpoint_revalidate_now(
+    pub(crate) async fn checkpoint_revalidate_now(
         &self,
         workspace: &std::path::Path,
         store: &std::path::Path,
@@ -307,11 +274,12 @@ impl RunActionJournal {
         recovery: bool,
     ) -> Result<(), String> {
         self.native_file_authority(workspace, Some(store), call, approved, recovery)
+            .await
             .map(drop)
     }
 
     /// Retain native authority through synchronous mutation and readback.
-    pub(crate) fn checkpoint_mutation_authority(
+    pub(crate) async fn checkpoint_mutation_authority(
         &self,
         workspace: &std::path::Path,
         store: &std::path::Path,
@@ -319,20 +287,22 @@ impl RunActionJournal {
         approved: bool,
     ) -> Result<tokio::sync::OwnedRwLockReadGuard<DaemonState>, String> {
         self.native_file_authority(workspace, Some(store), call, approved, false)
+            .await
     }
 
     /// Hold current native authority across the atomic publication of a document
     /// when host checkpoint storage is disabled.
-    pub(crate) fn document_revalidate_now(
+    pub(crate) async fn document_revalidate_now(
         &self,
         workspace: &std::path::Path,
         call: &ToolCall,
         approved: bool,
     ) -> Result<tokio::sync::OwnedRwLockReadGuard<DaemonState>, String> {
         self.native_file_authority(workspace, None, call, approved, false)
+            .await
     }
 
-    fn native_file_authority(
+    async fn native_file_authority(
         &self,
         workspace: &std::path::Path,
         store: Option<&std::path::Path>,
@@ -345,10 +315,7 @@ impl RunActionJournal {
             .state
             .upgrade()
             .ok_or("Native action owner is unavailable")?;
-        let guard = self.wait_for_file_authority(
-            "Checkpoint authority is busy; no file effect was admitted",
-            || state.clone().try_read_owned().ok(),
-        )?;
+        let guard = state.read_owned().await;
         self.check_owner(&guard, true)?;
         if let Some(witness) = crate::outcomes::write_witness(&guard, &self.run, call)? {
             crate::outcomes::validate_write_witness(&guard, &self.run, call, &witness)?;

@@ -4,6 +4,26 @@ use super::*;
 use crate::filesystem_checkpoints::{
     NativeCheckpointService, NativeMutationReceipt, NATIVE_RECOVERY_REQUIRED,
 };
+use futures::executor::block_on;
+
+static FILE_STORE_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Runs one file store job at a time, off the async workers, so it can wait
+/// for current authority while other tools finish saving their receipts.
+pub(super) async fn in_file_store<T: Send + 'static>(
+    job: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let turn = FILE_STORE_TURN.lock().await;
+    match tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        job()
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    }
+}
 
 impl ToolExecutionContext {
     #[cfg(test)]
@@ -47,20 +67,41 @@ impl ToolExecutionContext {
         Ok((workspace, store, run, journal))
     }
 
-    pub(super) fn checkpoint_mutate<F>(
+    pub(super) async fn checkpoint_mutate<F>(
         &self,
         call: &ToolCall,
         path: &str,
         transform: F,
     ) -> Result<Option<NativeMutationReceipt>, String>
     where
-        F: FnOnce(Option<&[u8]>) -> Result<Vec<u8>, String>,
+        F: FnOnce(Option<&[u8]>) -> Result<Vec<u8>, String> + Send + 'static,
     {
         if self.checkpoint_root.is_none() {
             return Ok(None);
         }
+        let (context, call, path) = (self.clone(), call.clone(), path.to_owned());
+        in_file_store(move || context.checkpoint_mutate_in_store(&call, &path, transform))
+            .await
+            .map(Some)
+    }
+
+    fn checkpoint_mutate_in_store<F>(
+        &self,
+        call: &ToolCall,
+        path: &str,
+        transform: F,
+    ) -> Result<NativeMutationReceipt, String>
+    where
+        F: FnOnce(Option<&[u8]>) -> Result<Vec<u8>, String>,
+    {
         let (workspace, store, run, journal) = self.checkpoint_parts()?;
-        journal.checkpoint_revalidate_now(workspace, store, call, self.action_approved, false)?;
+        block_on(journal.checkpoint_revalidate_now(
+            workspace,
+            store,
+            call,
+            self.action_approved,
+            false,
+        ))?;
         #[cfg(test)]
         if let Some(hook) = self
             .checkpoint_preimage_hook
@@ -81,14 +122,13 @@ impl ToolExecutionContext {
             let transaction = self
                 .handoff
                 .as_ref()
-                .map(|_| journal.source_transaction())
-                .transpose()?;
-            let authority = journal.checkpoint_mutation_authority(
+                .map(|_| block_on(journal.source_transaction()));
+            let authority = block_on(journal.checkpoint_mutation_authority(
                 workspace,
                 store,
                 call,
                 self.action_approved,
-            )?;
+            ))?;
             if let Some(witness) = &self.outcome_write {
                 crate::outcomes::validate_write_witness(&authority, run, call, witness)?;
             }
@@ -127,7 +167,7 @@ impl ToolExecutionContext {
         {
             journal.stop_for_unproven_effects(NATIVE_RECOVERY_REQUIRED);
         }
-        result.map(Some)
+        result
     }
 }
 
@@ -137,19 +177,19 @@ pub(super) fn list(
     _message: Message,
     call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
-    Box::pin(async move {
+    Box::pin(in_file_store(move || {
         let result = (|| {
             if !call.args.is_empty() {
                 return Err("checkpoint_list accepts no arguments".to_string());
             }
             let (workspace, store, run, journal) = context.checkpoint_parts()?;
-            journal.checkpoint_revalidate_now(
+            block_on(journal.checkpoint_revalidate_now(
                 workspace,
                 store,
                 &call,
                 context.action_approved,
                 true,
-            )?;
+            ))?;
             let rows = NativeCheckpointService::new(store.to_path_buf())
                 .with_profile_owner(context.profile_owner.clone())
                 .list(workspace, run)?;
@@ -157,7 +197,7 @@ pub(super) fn list(
                 .map_err(|_| "Checkpoint listing could not be encoded".into())
         })();
         text_result(result)
-    })
+    }))
 }
 
 pub(super) fn restore(
@@ -166,7 +206,7 @@ pub(super) fn restore(
     _message: Message,
     call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
-    Box::pin(async move {
+    Box::pin(in_file_store(move || {
         let result = (|| {
             if call.args.len() != 1 {
                 return Err("checkpoint_restore requires only checkpoint_id".to_string());
@@ -177,13 +217,13 @@ pub(super) fn restore(
             };
             let (workspace, store, run, journal) = context.checkpoint_parts()?;
             let validate = || {
-                journal.checkpoint_revalidate_now(
+                block_on(journal.checkpoint_revalidate_now(
                     workspace,
                     store,
                     &call,
                     context.action_approved,
                     true,
-                )
+                ))
             };
             validate()?;
             let result = NativeCheckpointService::new(store.to_path_buf())
@@ -205,7 +245,7 @@ pub(super) fn restore(
             ))
         })();
         text_result(result)
-    })
+    }))
 }
 
 pub(super) fn mutation_success(

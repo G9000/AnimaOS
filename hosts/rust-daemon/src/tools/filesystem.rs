@@ -232,7 +232,10 @@ pub(super) fn execute_write_file(
         } else {
             None
         };
-        match context.checkpoint_mutate(&tool_call, &file_path, |_| Ok(content.as_bytes().to_vec()))
+        let bytes = content.as_bytes().to_vec();
+        match context
+            .checkpoint_mutate(&tool_call, &file_path, |_| Ok(bytes))
+            .await
         {
             Ok(Some(receipt)) => {
                 let artifact = checkpoint_scope.and_then(|workspace_key| {
@@ -257,14 +260,15 @@ pub(super) fn execute_write_file(
             let (Some(journal), Some(root)) = (context.action_journal.as_ref(), workspace) else {
                 return TaskResult::error("Re-read the source in its original workspace.", 0);
             };
-            let authorize = || {
-                let tx = journal.source_transaction()?;
-                let guard =
-                    journal.document_revalidate_now(root, &tool_call, context.action_approved)?;
+            let authorize = async {
+                let tx = journal.source_transaction().await;
+                let guard = journal
+                    .document_revalidate_now(root, &tool_call, context.action_approved)
+                    .await?;
                 selection.claim(&context, &guard, &tool_call)?;
                 Ok::<_, String>((tx, guard))
             };
-            match authorize() {
+            match authorize.await {
                 Ok(guard) => Some(guard),
                 Err(reason) => return TaskResult::error(reason, 0),
             }
@@ -352,13 +356,21 @@ pub(super) fn execute_edit_file(
             _ => return TaskResult::error("edit_file new_string must be a string", 0),
         };
 
-        match context.checkpoint_mutate(&tool_call, &file_path, |bytes| {
-            let edited = edit::prepare_edit_bytes(bytes, &old_string, &new_string, &file_path)?;
-            if let Some(probe) = &context.observed_file {
-                probe.record(&edited);
+        let prepare = {
+            let (path, old, new) = (file_path.clone(), old_string.clone(), new_string.clone());
+            let observed = context.observed_file.clone();
+            move |bytes: Option<&[u8]>| {
+                let edited = edit::prepare_edit_bytes(bytes, &old, &new, &path)?;
+                if let Some(probe) = &observed {
+                    probe.record(&edited);
+                }
+                Ok(edited)
             }
-            Ok(edited)
-        }) {
+        };
+        match context
+            .checkpoint_mutate(&tool_call, &file_path, prepare)
+            .await
+        {
             Ok(Some(receipt)) => {
                 return super::checkpoints::mutation_success(
                     format!("Edited {}", file_path),
@@ -443,13 +455,21 @@ pub(super) fn execute_multi_edit(
             _ => return TaskResult::error("multi_edit edits must be a non-empty array", 0),
         };
 
-        match context.checkpoint_mutate(&tool_call, &file_path, |bytes| {
-            let edited = edit::prepare_multi_edit_bytes(bytes, &edits, &file_path)?;
-            if let Some(probe) = &context.observed_file {
-                probe.record(&edited);
+        let prepare = {
+            let (path, edits) = (file_path.clone(), edits.clone());
+            let observed = context.observed_file.clone();
+            move |bytes: Option<&[u8]>| {
+                let edited = edit::prepare_multi_edit_bytes(bytes, &edits, &path)?;
+                if let Some(probe) = &observed {
+                    probe.record(&edited);
+                }
+                Ok(edited)
             }
-            Ok(edited)
-        }) {
+        };
+        match context
+            .checkpoint_mutate(&tool_call, &file_path, prepare)
+            .await
+        {
             Ok(Some(receipt)) => {
                 return super::checkpoints::mutation_success(
                     format!("Applied {} edit(s) to {}", edits.len(), file_path),
