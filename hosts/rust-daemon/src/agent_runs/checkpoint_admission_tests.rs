@@ -523,3 +523,69 @@ async fn a6_ordinary_followup_parent_is_provenance_not_a_live_delegation_grant()
         b"reviewed followup"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_write_waits_for_a_state_update_at_checkpoint_publication() {
+    for revoked in [false, true] {
+        let mut fixture = Fixture::new(false).await;
+        let state = fixture.coordinator.state.clone();
+        let run = fixture.run.clone();
+        fixture.context = fixture
+            .context
+            .clone()
+            .with_checkpoint_validation_hook(move || {
+                let mut busy = state.try_write_owned().unwrap();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    if revoked {
+                        busy.sessions.remove(&run.agent_id, &run.session_id);
+                    }
+                });
+            });
+        let result = fixture
+            .execute(call(
+                "busy-state",
+                "write_file",
+                &[("file_path", "target.txt"), ("content", "reviewed")],
+            ))
+            .await;
+        assert_eq!(result.error.is_some(), revoked, "{:?}", result.error);
+        assert_eq!(fixture.workspace.join("target.txt").exists(), !revoked);
+    }
+}
+
+#[tokio::test]
+async fn a_write_queues_behind_another_save_and_checks_its_grant_again() {
+    for revoked in [false, true] {
+        let fixture = Fixture::new(false).await;
+        let state = &fixture.coordinator.state;
+        let agent = state
+            .read()
+            .await
+            .get_agent(&fixture.run.agent_id)
+            .unwrap()
+            .state;
+        let write = call(
+            "busy-save",
+            "write_file",
+            &[("file_path", "target.txt"), ("content", "reviewed")],
+        );
+        let journal = fixture.context.rpc_journal().unwrap();
+        let other_save = fixture
+            .coordinator
+            .control_plane_transactions()
+            .lock_owned()
+            .await;
+        let mut turn = Box::pin(fixture.context.write_turn(journal, &agent, &write));
+        assert!(futures::poll!(turn.as_mut()).is_pending());
+        if revoked {
+            state
+                .write()
+                .await
+                .sessions
+                .remove(&fixture.run.agent_id, &fixture.run.session_id);
+        }
+        drop(other_save);
+        assert_eq!(turn.await.is_err(), revoked);
+    }
+}

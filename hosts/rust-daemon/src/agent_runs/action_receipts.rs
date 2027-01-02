@@ -17,6 +17,7 @@ use std::sync::atomic::AtomicBool;
 
 pub(crate) const RECEIPT_NOT_SAVED: &str = "Native action evidence could not be saved; effects may have occurred. Further actions were stopped.";
 const ACTION_ADMISSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const FINAL_AUTHORITY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 const MAX_ACTION_SNAPSHOT_ATTEMPTS: usize = 8;
 
 struct SettledAction {
@@ -77,8 +78,30 @@ impl Drop for SaveWork {
     }
 }
 
+/// Waits for a current state writer without yielding the calling task, so a
+/// file effect can still follow the checks made under this guard. Writers queue
+/// first. A single-threaded runtime cannot wait here and reports busy.
+fn current_authority(
+    state: Arc<RwLock<DaemonState>>,
+) -> Option<tokio::sync::OwnedRwLockReadGuard<DaemonState>> {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    if let Ok(guard) = Arc::clone(&state).try_read_owned() {
+        return Some(guard);
+    }
+    let runtime = Handle::try_current()
+        .ok()
+        .filter(|runtime| runtime.runtime_flavor() == RuntimeFlavor::MultiThread)?;
+    tokio::task::block_in_place(|| {
+        runtime.block_on(async {
+            tokio::time::timeout(FINAL_AUTHORITY_TIMEOUT, state.read_owned())
+                .await
+                .ok()
+        })
+    })
+}
+
 impl RunActionJournal {
-    pub(crate) fn outcome_write_witness(
+    pub(crate) async fn outcome_write_witness(
         &self,
         call: &ToolCall,
     ) -> Result<Option<crate::outcomes::OutcomeWriteWitness>, String> {
@@ -99,9 +122,7 @@ impl RunActionJournal {
             self.check_liveness()?;
             return Ok(None);
         }
-        let guard = state
-            .try_read()
-            .map_err(|_| "Outcome repair authority busy")?;
+        let guard = state.read().await;
         self.check_owner(&guard, true)?;
         crate::outcomes::write_witness(&guard, &self.run, call)
     }
@@ -234,14 +255,22 @@ impl RunActionJournal {
         inspect(&guard)
     }
 
-    pub(crate) fn source_transaction(&self) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
-        self.transactions
-            .clone()
-            .try_lock_owned()
-            .map_err(|_| "Source access is changing. Re-read the source before writing.".into())
+    pub(crate) fn try_save_turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        Arc::clone(&self.transactions).try_lock_owned().ok()
     }
 
-    /// Final, non-waiting authority snapshot after checkpoint publication.
+    /// Queue behind other saves. Access may change during this wait, so the
+    /// caller must check its grants again before any effect.
+    pub(crate) async fn save_turn(&self) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
+        tokio::time::timeout(
+            ACTION_ADMISSION_TIMEOUT,
+            Arc::clone(&self.transactions).lock_owned(),
+        )
+        .await
+        .map_err(|_| "Other saves did not finish in time; the file was not changed".into())
+    }
+
+    /// Final authority snapshot after checkpoint publication.
     /// The short guard is released before the caller performs any file effect.
     pub(crate) fn checkpoint_revalidate_now(
         &self,
@@ -290,9 +319,8 @@ impl RunActionJournal {
             .state
             .upgrade()
             .ok_or("Native action owner is unavailable")?;
-        let guard = state
-            .try_read_owned()
-            .map_err(|_| "Checkpoint authority is busy; no file effect was admitted")?;
+        let guard = current_authority(state)
+            .ok_or("Checkpoint authority is busy; no file effect was admitted")?;
         self.check_owner(&guard, true)?;
         if let Some(witness) = crate::outcomes::write_witness(&guard, &self.run, call)? {
             crate::outcomes::validate_write_witness(&guard, &self.run, call, &witness)?;
@@ -582,7 +610,7 @@ impl RunActionJournal {
         RECEIPT_NOT_SAVED.into()
     }
 
-    fn check_liveness(&self) -> Result<(), String> {
+    pub(crate) fn check_liveness(&self) -> Result<(), String> {
         if let Some(error) = self.failure() {
             return Err(error);
         }

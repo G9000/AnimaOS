@@ -211,7 +211,7 @@ pub(super) fn execute_grep(
 
 pub(super) fn execute_write_file(
     context: ToolExecutionContext,
-    _agent: AgentState,
+    agent: AgentState,
     _user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
@@ -232,7 +232,11 @@ pub(super) fn execute_write_file(
         } else {
             None
         };
-        match context.checkpoint_mutate(&tool_call, &file_path, |_| Ok(content.as_bytes().to_vec()))
+        match context
+            .checkpoint_mutate(&agent, &tool_call, &file_path, |_| {
+                Ok(content.as_bytes().to_vec())
+            })
+            .await
         {
             Ok(Some(receipt)) => {
                 let artifact = checkpoint_scope.and_then(|workspace_key| {
@@ -257,14 +261,14 @@ pub(super) fn execute_write_file(
             let (Some(journal), Some(root)) = (context.action_journal.as_ref(), workspace) else {
                 return TaskResult::error("Re-read the source in its original workspace.", 0);
             };
-            let authorize = || {
-                let tx = journal.source_transaction()?;
+            let authorize = async {
+                let turn = context.write_turn(journal, &agent, &tool_call).await?;
                 let guard =
                     journal.document_revalidate_now(root, &tool_call, context.action_approved)?;
                 selection.claim(&context, &guard, &tool_call)?;
-                Ok::<_, String>((tx, guard))
+                Ok::<_, String>((turn, guard))
             };
-            match authorize() {
+            match authorize.await {
                 Ok(guard) => Some(guard),
                 Err(reason) => return TaskResult::error(reason, 0),
             }
@@ -332,7 +336,7 @@ fn attach_write_artifact(
 
 pub(super) fn execute_edit_file(
     context: ToolExecutionContext,
-    _agent: AgentState,
+    agent: AgentState,
     _user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
@@ -352,13 +356,16 @@ pub(super) fn execute_edit_file(
             _ => return TaskResult::error("edit_file new_string must be a string", 0),
         };
 
-        match context.checkpoint_mutate(&tool_call, &file_path, |bytes| {
-            let edited = edit::prepare_edit_bytes(bytes, &old_string, &new_string, &file_path)?;
-            if let Some(probe) = &context.observed_file {
-                probe.record(&edited);
-            }
-            Ok(edited)
-        }) {
+        match context
+            .checkpoint_mutate(&agent, &tool_call, &file_path, |bytes| {
+                let edited = edit::prepare_edit_bytes(bytes, &old_string, &new_string, &file_path)?;
+                if let Some(probe) = &context.observed_file {
+                    probe.record(&edited);
+                }
+                Ok(edited)
+            })
+            .await
+        {
             Ok(Some(receipt)) => {
                 return super::checkpoints::mutation_success(
                     format!("Edited {}", file_path),
@@ -390,7 +397,7 @@ pub(super) fn execute_edit_file(
 
 pub(super) fn execute_multi_edit(
     context: ToolExecutionContext,
-    _agent: AgentState,
+    agent: AgentState,
     _user_message: Message,
     tool_call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
@@ -443,13 +450,16 @@ pub(super) fn execute_multi_edit(
             _ => return TaskResult::error("multi_edit edits must be a non-empty array", 0),
         };
 
-        match context.checkpoint_mutate(&tool_call, &file_path, |bytes| {
-            let edited = edit::prepare_multi_edit_bytes(bytes, &edits, &file_path)?;
-            if let Some(probe) = &context.observed_file {
-                probe.record(&edited);
-            }
-            Ok(edited)
-        }) {
+        match context
+            .checkpoint_mutate(&agent, &tool_call, &file_path, |bytes| {
+                let edited = edit::prepare_multi_edit_bytes(bytes, &edits, &file_path)?;
+                if let Some(probe) = &context.observed_file {
+                    probe.record(&edited);
+                }
+                Ok(edited)
+            })
+            .await
+        {
             Ok(Some(receipt)) => {
                 return super::checkpoints::mutation_success(
                     format!("Applied {} edit(s) to {}", edits.len(), file_path),

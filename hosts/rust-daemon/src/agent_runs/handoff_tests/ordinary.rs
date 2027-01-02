@@ -1,5 +1,6 @@
 use super::{call, write, Fixture};
 use anima_core::{DataValue, TaskStatus, ToolCall};
+use futures::FutureExt;
 
 fn read(id: &str, file: &str) -> ToolCall {
     call(id, "read_file", &[("file_path", file)])
@@ -207,7 +208,7 @@ async fn file_reads_calculations_and_discovery_do_not_contend_for_file_repair() 
         None,
     );
     journal.revalidate().await.unwrap();
-    let _busy = f.coordinator.state.write().await;
+    let busy = f.coordinator.state.write().await;
     let inputs = [
         read("read", "quote.txt"),
         call("sum", "calculate", &[("expression", "500+24")]),
@@ -216,15 +217,23 @@ async fn file_reads_calculations_and_discovery_do_not_contend_for_file_repair() 
         call("offer", crate::second_opinion::OFFER_TOOL, &[]),
     ];
     for input in &inputs {
-        assert!(journal.outcome_write_witness(input).unwrap().is_none());
+        let witness = journal.outcome_write_witness(input).now_or_never();
+        assert!(witness.expect("no wait").unwrap().is_none());
     }
-    for name in ["write_file", "edit_file", "multi_edit", "mail_send", "bash"] {
-        let effect = call("mutation", name, &[("file_path", "reply.txt")]);
-        assert!(journal.outcome_write_witness(&effect).is_err());
+    let effects = ["write_file", "edit_file", "multi_edit", "mail_send", "bash"]
+        .map(|name| call("mutation", name, &[("file_path", "reply.txt")]));
+    let mut waiting = effects.each_ref().map(|effect| {
+        let mut witness = Box::pin(journal.outcome_write_witness(effect));
+        assert!(witness.as_mut().now_or_never().is_none());
+        witness
+    });
+    drop(busy);
+    for witness in &mut waiting {
+        assert!(witness.await.unwrap().is_none());
     }
     cancel.cancel();
-    for input in &inputs {
-        assert!(journal.outcome_write_witness(input).is_err());
+    for input in inputs.iter().chain(&effects) {
+        assert!(journal.outcome_write_witness(input).await.is_err());
     }
 }
 

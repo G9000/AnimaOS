@@ -47,8 +47,29 @@ impl ToolExecutionContext {
         Ok((workspace, store, run, journal))
     }
 
-    pub(super) fn checkpoint_mutate<F>(
+    /// Hold the save queue across one file effect. Grants are checked again
+    /// after a wait, and nothing may yield between this and the effect.
+    pub(crate) async fn write_turn(
         &self,
+        journal: &crate::agent_runs::action_receipts::RunActionJournal,
+        agent: &AgentState,
+        call: &ToolCall,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
+        if let Some(turn) = journal.try_save_turn() {
+            return Ok(turn);
+        }
+        let turn = journal.save_turn().await?;
+        self.live_checks(agent, call).await.map_err(|refused| {
+            refused
+                .error
+                .unwrap_or_else(|| "Access changed before the file was written".into())
+        })?;
+        Ok(turn)
+    }
+
+    pub(super) async fn checkpoint_mutate<F>(
+        &self,
+        agent: &AgentState,
         call: &ToolCall,
         path: &str,
         transform: F,
@@ -60,6 +81,7 @@ impl ToolExecutionContext {
             return Ok(None);
         }
         let (workspace, store, run, journal) = self.checkpoint_parts()?;
+        let _turn = self.write_turn(journal, agent, call).await?;
         journal.checkpoint_revalidate_now(workspace, store, call, self.action_approved, false)?;
         #[cfg(test)]
         if let Some(hook) = self
@@ -78,11 +100,6 @@ impl ToolExecutionContext {
             {
                 hook();
             }
-            let transaction = self
-                .handoff
-                .as_ref()
-                .map(|_| journal.source_transaction())
-                .transpose()?;
             let authority = journal.checkpoint_mutation_authority(
                 workspace,
                 store,
@@ -96,7 +113,7 @@ impl ToolExecutionContext {
             if let Some(selection) = &self.handoff {
                 selection.claim(self, &authority, call)?;
             }
-            Ok((authority, transaction))
+            Ok(authority)
         };
         let bound_transform = |source: Option<&[u8]>| {
             if self
@@ -133,16 +150,17 @@ impl ToolExecutionContext {
 
 pub(super) fn list(
     context: ToolExecutionContext,
-    _agent: AgentState,
+    agent: AgentState,
     _message: Message,
     call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
-        let result = (|| {
+        let result = async {
             if !call.args.is_empty() {
                 return Err("checkpoint_list accepts no arguments".to_string());
             }
             let (workspace, store, run, journal) = context.checkpoint_parts()?;
+            let _turn = context.write_turn(journal, &agent, &call).await?;
             journal.checkpoint_revalidate_now(
                 workspace,
                 store,
@@ -155,19 +173,20 @@ pub(super) fn list(
                 .list(workspace, run)?;
             serde_json::to_string(&rows)
                 .map_err(|_| "Checkpoint listing could not be encoded".into())
-        })();
+        }
+        .await;
         text_result(result)
     })
 }
 
 pub(super) fn restore(
     context: ToolExecutionContext,
-    _agent: AgentState,
+    agent: AgentState,
     _message: Message,
     call: ToolCall,
 ) -> BoxFuture<'static, TaskResult<Content>> {
     Box::pin(async move {
-        let result = (|| {
+        let result = async {
             if call.args.len() != 1 {
                 return Err("checkpoint_restore requires only checkpoint_id".to_string());
             }
@@ -176,6 +195,7 @@ pub(super) fn restore(
                 _ => return Err("checkpoint_restore needs a checkpoint_id string".into()),
             };
             let (workspace, store, run, journal) = context.checkpoint_parts()?;
+            let _turn = context.write_turn(journal, &agent, &call).await?;
             let validate = || {
                 journal.checkpoint_revalidate_now(
                     workspace,
@@ -203,7 +223,8 @@ pub(super) fn restore(
                 restored.restored_paths.join(", "),
                 restored.safety_checkpoint_id
             ))
-        })();
+        }
+        .await;
         text_result(result)
     })
 }

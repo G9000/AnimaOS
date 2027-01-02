@@ -1051,6 +1051,10 @@ impl ToolExecutionContext {
                     )
                     .await?;
                 }
+                let outcome_write = journal
+                    .outcome_write_witness(&tool_call)
+                    .await
+                    .map_err(|error| TaskResult::error(error, 0))?;
                 if protected.as_ref().is_some_and(|target| {
                     !target.revalidate(self.workspace_root.as_deref(), &tool_call)
                 }) {
@@ -1073,15 +1077,18 @@ impl ToolExecutionContext {
                 // Catalog source grants are captured at run construction, so
                 // recheck them after the final awaited ownership/receipt fence.
                 self.revalidate_catalog(&agent, &tool_call).await?;
-                Ok::<(), TaskResult<Content>>(())
+                Ok::<_, TaskResult<Content>>(outcome_write)
             }
             .await;
-            if let Err(refused) = revalidated {
-                if let Err(error) = journal.finish(&tool_call, &refused, 0).await {
-                    return TaskResult::error(error, 0);
+            self.outcome_write = match revalidated {
+                Ok(witness) => witness,
+                Err(refused) => {
+                    if let Err(error) = journal.finish(&tool_call, &refused, 0).await {
+                        return TaskResult::error(error, 0);
+                    }
+                    return refused;
                 }
-                return refused;
-            }
+            };
         }
         // No awaited custody proof may follow the final grant/RPC checks.
         if let Some(owner) = &self.profile_owner {
@@ -1132,16 +1139,13 @@ impl ToolExecutionContext {
         self.action_approved = approved;
         self.protected_write = protected;
         if let Some(journal) = &journal {
-            self.outcome_write = match journal.outcome_write_witness(&tool_call) {
-                Ok(witness) => witness,
-                Err(error) => {
-                    let refused = TaskResult::error(error, 0);
-                    if let Err(error) = journal.finish(&tool_call, &refused, 0).await {
-                        return TaskResult::error(error, 0);
-                    }
-                    return refused;
+            if let Err(error) = journal.check_liveness() {
+                let refused = TaskResult::error(error, 0);
+                if let Err(error) = journal.finish(&tool_call, &refused, 0).await {
+                    return TaskResult::error(error, 0);
                 }
-            };
+                return refused;
+            }
             if self.outcome_write.is_some() && self.checkpoint_root.is_none() {
                 let refused = TaskResult::error("Outcome repair requires native atomic checkpoint custody; owner review is needed",0);
                 if let Err(error) = journal.finish(&tool_call, &refused, 0).await {
