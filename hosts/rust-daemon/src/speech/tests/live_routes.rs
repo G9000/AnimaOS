@@ -41,9 +41,33 @@ async fn frame(stream: &mut BodyDataStream) -> Value {
 }
 
 #[tokio::test]
+async fn live_offers_and_opens_nothing_while_it_is_off() {
+    let (state, agent) = fixture().await;
+    let mut service = SpeechService::disabled();
+    service.live_host_port = model_host(StatusCode::OK).await.0;
+    let app =
+        crate::app::app_with_state_and_speech(state, crate::app::DaemonConfig::default(), service);
+    let listed = send(&app, "GET", "/api/voice/live/models", Value::Null).await;
+    let listed = axum::body::to_bytes(listed.into_body(), 4096)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&listed).unwrap(),
+        json!({"enabled":false,"active":null,"models":[]})
+    );
+    let uri = path(&agent, Uuid::new_v4());
+    assert_eq!(
+        send(&app, "POST", &uri, json!({"consent":true}))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
 async fn owner_consent_closed_inputs_and_pre_cancel_are_required() {
     let (state, agent) = fixture().await;
-    let service = SpeechService::disabled();
+    let service = SpeechService::disabled().with_live_voice(true);
     let app = crate::app::app_with_state_and_speech(
         state,
         crate::app::DaemonConfig::default(),
@@ -202,6 +226,7 @@ async fn live_keeps_streaming_during_a_run_and_only_returns_the_verified_reply()
         let mut service = service(cloud.clone());
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         service.live_port = listener.local_addr().unwrap().port();
+        service.live_voice = true;
         let engine = tokio::spawn(peer(listener));
         let app = crate::app::app_with_state_and_speech(
             state.clone(),
@@ -310,6 +335,7 @@ async fn the_owner_can_swap_to_a_voice_model_that_only_talks() {
     let mut service = service(FakePort::new(0));
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     service.live_port = listener.local_addr().unwrap().port();
+    service.live_voice = true;
     let (port, picked) = model_host(StatusCode::OK).await;
     service.live_host_port = port;
     let app = crate::app::app_with_state_and_speech(
@@ -333,6 +359,7 @@ async fn the_owner_can_swap_to_a_voice_model_that_only_talks() {
         .await
         .unwrap();
     let listed: Value = serde_json::from_slice(&listed).unwrap();
+    assert_eq!(listed["enabled"], true);
     assert_eq!(listed["active"], "full");
     assert_eq!(
         listed["models"][1],
@@ -401,6 +428,7 @@ async fn a_voice_model_that_cannot_load_never_starts_another_one() {
         let mut service = service(FakePort::new(0));
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         service.live_port = listener.local_addr().unwrap().port();
+        service.live_voice = true;
         let (port, picked) = model_host(status).await;
         service.live_host_port = port;
         let app = crate::app::app_with_state_and_speech(
@@ -431,6 +459,7 @@ async fn local_call_actions_never_read_or_schedule_chat_tasks() {
     let mut service = service(cloud.clone());
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     service.live_port = listener.local_addr().unwrap().port();
+    service.live_voice = true;
     let engine = tokio::spawn(async move {
         let mut ws = connect_peer(listener, false).await;
         let clock = json!({"type":"response.tool_call.done","tool_call_id":"clock","unit_index":0,"call":{"name":"get_current_time","arguments":{}}});
@@ -497,6 +526,7 @@ async fn live_screen_requires_explicit_consent_and_one_bounded_jpeg_per_second()
     let mut service = SpeechService::disabled();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     service.live_port = listener.local_addr().unwrap().port();
+    service.live_voice = true;
     let engine = tokio::spawn(async move {
         let mut ws = connect_peer(listener, true).await;
         let message = ws.next().await.unwrap().unwrap();
@@ -566,6 +596,7 @@ async fn end_disconnect_and_chat_removal_close_the_engine_and_release_capacity()
         let mut service = SpeechService::disabled();
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         service.live_port = listener.local_addr().unwrap().port();
+        service.live_voice = true;
         let peer = tokio::spawn(async move {
             let mut socket = connect_peer(listener, false).await;
             let close = socket.next().await.unwrap().unwrap();

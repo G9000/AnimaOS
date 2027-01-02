@@ -875,8 +875,10 @@ opening, optional PCM frames and a terminal result as server-sent events.
 The shared speech cancellation route stops playback generation independently
 of the agent run. See [Talk and local worker isolation](../../docs/companion/speech-output.md#streaming-talk).
 
-`GET /api/voice/live/models` lists the voice models offered by a launcher on
-`127.0.0.1:19354`. Without a launcher the list is empty and Live uses the model
+Live is off unless the daemon starts with `ANIMA_LIVE_VOICE=1`. While it is off,
+`GET /api/voice/live/models` answers `enabled: false` with an empty list and
+opening a Live stream returns `404`. When it is on, that route lists the voice
+models offered by a launcher on `127.0.0.1:19354`. Without a launcher the list is empty and Live uses the model
 its server has loaded. An optional `model` in the Live request switches to a
 listed, installed model first. The daemon refuses the call if that model is
 missing, busy or cannot load. It never starts a different one. Models with

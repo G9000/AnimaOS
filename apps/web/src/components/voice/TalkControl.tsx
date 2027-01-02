@@ -215,7 +215,7 @@ function TalkSetup({
         interrupt.
         {talk.browser &&
           ' Your browser may use an online service to read replies.'}
-        {!talk.startLive && (
+        {talk.liveAllowed && !talk.startLive && (
           <>
             {' '}
             <a href="#/you/live-voice" onClick={talk.close}>

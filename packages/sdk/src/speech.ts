@@ -42,6 +42,8 @@ export interface LiveModel {
   installed: boolean;
 }
 export interface LiveModels {
+  /** Whether this computer turned Live on. */
+  enabled: boolean;
   active: string | null;
   models: LiveModel[];
 }
@@ -209,7 +211,8 @@ export class SpeechClient {
       32 * 1024,
     );
     if (
-      !closedRecord(value, ['active', 'models']) ||
+      !closedRecord(value, ['enabled', 'active', 'models']) ||
+      typeof value.enabled !== 'boolean' ||
       !Array.isArray(value.models) ||
       !value.models.every(isLiveModel) ||
       (value.active !== null &&

@@ -45,7 +45,7 @@ Until `anima setup` has chosen a workspace, `anima`, `anima start` and `anima su
 | `anima logs [-f]`                              | Recent output of the server log (`logs/anima.log`, last 200 lines)           |
 | `anima check-update`                           | Ask the running supervisor to check for an update                            |
 | `anima update`                                 | Install the ready Windows package or fetch the latest portable release       |
-| `anima config get [key]` / `set <key> <value>` | Read or change `workspace`, `port`, `control-port`, `updates.check`          |
+| `anima config get [key]` / `set <key> <value>` | Read or change `workspace`, `port`, `control-port`, `updates.check`, `experiments.live` |
 | `anima run`                                    | Run the server in the foreground, with no tray and no supervision            |
 | `anima supervise [--background] [--no-tray]`   | Run the supervisor (what autostart launches)                                 |
 

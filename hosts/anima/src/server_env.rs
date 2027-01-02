@@ -68,6 +68,9 @@ pub fn server_env(
         format!("http://127.0.0.1:{}", port),
     );
     put("ANIMAOS_RS_KEYCHAIN_NAMESPACE", "installed".to_string());
+    if cfg.experiments.live {
+        put("ANIMA_LIVE_VOICE", "1".to_string());
+    }
     // The path, not the token: other processes of the same user can read a
     // process's environment.
     let has_admin_token =
@@ -124,6 +127,18 @@ mod tests {
         assert_eq!(
             env.contains_key("ANIMAOS_RS_CHECKPOINT_ROOT"),
             cfg!(windows)
+        );
+    }
+
+    #[test]
+    fn live_reaches_the_server_only_when_turned_on() {
+        let (_home, paths) = setup();
+        let mut cfg = Config::default();
+        assert!(!server_env(&cfg, &paths, &BTreeMap::new()).contains_key("ANIMA_LIVE_VOICE"));
+        cfg.experiments.live = true;
+        assert_eq!(
+            server_env(&cfg, &paths, &BTreeMap::new())["ANIMA_LIVE_VOICE"],
+            "1"
         );
     }
 

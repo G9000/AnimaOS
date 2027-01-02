@@ -19,6 +19,13 @@ impl Default for UpdatesConfig {
     }
 }
 
+/// Features this owner tries before they are ready for everyone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExperimentsConfig {
+    pub live: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -28,6 +35,7 @@ pub struct Config {
     pub control_port: u16,
     pub autostart: bool,
     pub updates: UpdatesConfig,
+    pub experiments: ExperimentsConfig,
 }
 
 impl Default for Config {
@@ -39,6 +47,7 @@ impl Default for Config {
             // Nothing is installed until setup (or `anima autostart on`) does it.
             autostart: false,
             updates: UpdatesConfig::default(),
+            experiments: ExperimentsConfig::default(),
         }
     }
 }
@@ -184,6 +193,7 @@ mod tests {
             control_port: 9002,
             autostart: false,
             updates: UpdatesConfig { check: false },
+            experiments: ExperimentsConfig { live: true },
         };
         cfg.save(&path).unwrap();
         assert_eq!(Config::load(&path).unwrap(), cfg);

@@ -333,7 +333,11 @@ const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
 export function findSettings(
   query: string,
   pages: readonly SettingsPageInfo[],
-  { workspace, helper }: { workspace: boolean; helper: boolean },
+  {
+    workspace,
+    helper,
+    live,
+  }: { workspace: boolean; helper: boolean; live: boolean },
 ) {
   const words = query.toLowerCase().trim().split(/\s+/);
   const matches = pages.flatMap(({ id: page, label, parts = [] }) => {
@@ -352,6 +356,7 @@ export function findSettings(
     return rows.flatMap(([section, name, keywords = '']) => {
       if (
         (!workspace && section === 'workspace') ||
+        (!live && section === 'live-voice') ||
         (helper && section === 'owner') ||
         (!helper && section === 'purpose')
       )

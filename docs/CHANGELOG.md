@@ -1,5 +1,9 @@
 # Documentation changelog
 
+## 2027-01-02
+
+- [Live](companion/voice.md#keep-talking-while-a-task-runs) is now an experiment that stays hidden until the owner runs `anima config set experiments.live true` or starts the daemon with `ANIMA_LIVE_VOICE=1`. `GET /api/voice/live/models` adds `enabled`.
+
 ## 2027-01-01
 
 - The agent can now [use everything its Discord bot is allowed to do](companion/discord.md#what-the-agent-can-do-in-discord) and [everything its Telegram bot is allowed to do](companion/telegram.md). Telegram photos, documents and button taps reach the agent. Bots already in a server need the **Add to Discord** link opened again for the new permissions.

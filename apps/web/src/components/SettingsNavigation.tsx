@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useResetOnChange } from '../hooks/useResetOnChange';
 import type { Navigate } from '../lib/hash-route';
+import { useLiveAllowed } from '../lib/live-allowed';
 import {
   findSettings,
   PERSONAL_TABS,
@@ -68,11 +69,12 @@ function PageList({
   helper = false,
 }: ListProps & { page?: SettingsPageId }) {
   const pages = settingsPages(agentName);
+  const live = useLiveAllowed();
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
   const filtering = !!query.trim();
   const matches = filtering
-    ? findSettings(query, pages, { workspace, helper })
+    ? findSettings(query, pages, { workspace, helper, live })
     : [];
   useResetOnChange([page, agentName], () => setQuery(''));
 

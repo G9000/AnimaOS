@@ -171,8 +171,11 @@ streams. On interruption, clear queued audio, abort the request and call
 ### MiniCPM Live
 
 Live pairs a local MiniCPM-o server on the daemon host with an owner
-Web Chat. The web console adds **Live** after the owner enables it in
-**Settings → Voice**. Ask for microphone consent before opening a stream.
+Web Chat. It is an experiment that stays off until the owner runs
+`anima config set experiments.live true` or starts the daemon with
+`ANIMA_LIVE_VOICE=1`. The web console then adds **Live** after the owner
+enables it in **Settings → Voice**. Ask for microphone consent before opening
+a stream.
 
 ```ts
 const operationId = crypto.randomUUID()
@@ -182,7 +185,7 @@ const frames = client.speech.openLive(
 ```
 
 If the host runs a model launcher, `client.speech.liveModels({ signal })`
-returns the `active` model and the `models` it offers. Pass an installed model's
+returns whether Live is `enabled`, the `active` model and the `models` it offers. Pass an installed model's
 `id` as `model` in the `openLive` options to use it. The call fails rather than
 falling back to another model. A model with `tasks: false` can talk and see, but
 it never sends an `offer`, `stopSharing` or `endCall`. The list is empty when the

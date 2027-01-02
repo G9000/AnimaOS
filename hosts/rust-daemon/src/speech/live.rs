@@ -141,7 +141,13 @@ impl Session {
 
 impl SpeechService {
     pub(crate) async fn live_models(&self) -> models::LiveModels {
-        models::list(self.live_host_port).await.unwrap_or_default()
+        if !self.live_voice {
+            return models::LiveModels::default();
+        }
+        models::LiveModels {
+            enabled: true,
+            ..models::list(self.live_host_port).await.unwrap_or_default()
+        }
     }
 
     pub(crate) async fn open_live(
@@ -152,6 +158,9 @@ impl SpeechService {
         operation: Uuid,
         LiveStart { screen, model, .. }: LiveStart,
     ) -> Result<impl Stream<Item = Frame> + Send + 'static, ServiceError> {
+        if !self.live_voice {
+            return Err(ServiceError::NotFound);
+        }
         let key = Self::key(&agent, &session, operation);
         let scope = scope(&state, &key).await?;
         let active = self.admit(key)?;

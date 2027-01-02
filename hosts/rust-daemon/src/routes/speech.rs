@@ -416,7 +416,7 @@ pub(super) async fn talk(
 }
 
 #[utoipa::path(get, path="/api/voice/live/models", tag="voice",
-    responses((status=200,description="Voice models the local engine host can run. Empty without a host. Loads nothing",body=LiveModels),
+    responses((status=200,description="Voice models the local engine host can run. Empty without a host or while Live is off. Loads nothing",body=LiveModels),
     (status=403,description="Owner required")))]
 pub(super) async fn live_models(State(state): State<AppState>, request: Request) -> Response {
     if let Err(response) = authorize(&state, &request, true) {
@@ -432,7 +432,7 @@ pub(super) async fn live_models(State(state): State<AppState>, request: Request)
     params(("agent_id"=String,Path),("session_id"=String,Path),("operation_id"=String,Path)), request_body=LiveStart,
     responses((status=200,description="Local duplex voice, captions and proposed tasks",content_type="text/event-stream"),
     (status=400,description="Invalid request"), (status=403,description="Owner required"),
-    (status=404,description="Scope unavailable"),(status=409,description="Duplicate or cancelled"),
+    (status=404,description="Scope unavailable or Live is off"),(status=409,description="Duplicate or cancelled"),
     (status=429,description="Busy")))]
 pub(super) async fn open_live(
     State(state): State<AppState>,

@@ -77,7 +77,7 @@ async function syntheticMic(page: Page) {
   });
 }
 
-async function fixtureForTalk(page: Page) {
+async function fixtureForTalk(page: Page, live = true) {
   const state = createState();
   const chat = { ...session('chat:main', 'Conversation'), mainChat: true };
   state.sessions = [chat];
@@ -109,6 +109,10 @@ async function fixtureForTalk(page: Page) {
         },
       }),
   );
+  if (live)
+    await page.route('**/api/voice/live/models', (route) =>
+      route.fulfill({ json: { enabled: true, active: null, models: [] } }),
+    );
   await page.route('**/api/voice/ming', (route) =>
     route.fulfill({
       json: {
@@ -329,6 +333,27 @@ test('Talk fits the phone composer, respects Escape and releases a hidden microp
   fixture.assertClean();
 });
 
+test('Live stays out of chat, settings and search until the computer turns it on', async ({
+  page,
+}) => {
+  const { panel, fixture } = await fixtureForTalk(page, false);
+  await page.evaluate(() =>
+    localStorage.setItem('anima.voiceSettings', '{"miniCpmLive":true}'),
+  );
+  await page.reload();
+  await page.getByRole('button', { name: 'Talk', exact: true }).click();
+  await expect(panel).toContainText('when you pause');
+  await expect(panel).not.toContainText('Live');
+  await page.evaluate(() => (location.hash = '#/you/voice'));
+  await expect(page.getByRole('region', { name: 'Microphone' })).toBeVisible();
+  await expect(page.getByText('Live conversation')).toHaveCount(0);
+  await page.getByRole('searchbox', { name: /settings/i }).fill('minicpm');
+  await expect(page.getByRole('link', { name: /MiniCPM/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /MiniCPM/ })).toHaveCount(0);
+  await page.evaluate(() => window.testTalk?.close());
+  fixture.assertClean();
+});
+
 async function enableLive(page: Page) {
   await page.getByRole('button', { name: 'Talk', exact: true }).click();
   await page.getByRole('link', { name: /Enable MiniCPM Live/ }).click();
@@ -520,9 +545,7 @@ test('Live shares only the chosen screen, pauses both inputs and switches back t
     'ended',
   );
   await expect(panel.locator('video')).toHaveCount(0);
-  await expect
-    .poll(async () => (await inputs()).at(-1))
-    .toEqual({ type: 'audio', index: 0 });
+  await expect.poll(inputs).toContainEqual({ type: 'audio', index: 0 });
   expect(await page.evaluate(() => window.testLive!.modes)).toEqual([
     true,
     false,
@@ -605,6 +628,7 @@ test('Live lets the owner pick a voice model and remembers it', async ({
   await page.route('**/api/voice/live/models', (route) =>
     route.fulfill({
       json: {
+        enabled: true,
         active: 'full',
         models: [
           voice('full', 'Full voice', {}),

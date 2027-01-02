@@ -53,6 +53,7 @@ pub(crate) struct SpeechService {
     operations: Operations,
     outputs: Arc<Semaphore>,
     budget: Duration,
+    live_voice: bool,
     live_port: u16,
     live_host_port: u16,
 }
@@ -164,11 +165,16 @@ impl SpeechService {
             operations: Arc::new(Mutex::new(HashMap::new())),
             outputs: Arc::new(Semaphore::new(MAX_ACTIVE)),
             budget: OPERATION_BUDGET,
+            live_voice: false,
             live_port: 19355,
             // Why: tests must never swap the model of a call on this computer.
             live_host_port: if cfg!(test) { 0 } else { 19354 },
         }
     }
+    pub(crate) fn with_live_voice(self, live_voice: bool) -> Self {
+        Self { live_voice, ..self }
+    }
+
     pub(crate) fn with_local_models(mut self, kokoro: PathBuf, ming: PathBuf) -> Self {
         self.models = Some(Arc::new(LocalModels::new(kokoro, ming)));
         self

@@ -23,6 +23,9 @@ pub(crate) struct LiveModel {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, ToSchema)]
 pub(crate) struct LiveModels {
+    /// Whether this computer turned Live on.
+    #[serde(default)]
+    pub(crate) enabled: bool,
     pub(crate) active: Option<String>,
     pub(crate) models: Vec<LiveModel>,
 }
@@ -141,6 +144,7 @@ mod tests {
     #[test]
     fn only_a_small_plain_list_from_the_engine_host_is_accepted() {
         let list = |active: Option<&str>, models: Vec<LiveModel>| LiveModels {
+            enabled: true,
             active: active.map(Into::into),
             models,
         };
