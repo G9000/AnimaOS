@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   DaemonHttpError,
   type Skill,
@@ -9,6 +9,8 @@ import {
 
 import { COMPANION_UNREACHABLE } from '../lib/approvals';
 import { daemon } from '../lib/daemon-api';
+import { useRenderScope } from './useRenderScope';
+import { useResourceData } from './useResource';
 
 export interface SkillsOptions {
   version: number;
@@ -44,58 +46,60 @@ function message(error: unknown): string {
     : COMPANION_UNREACHABLE;
 }
 
+type SkillsRead = Pick<
+  SkillsView,
+  'skills' | 'pending' | 'decided' | 'loaded' | 'unavailable'
+> & { readError: string | null };
+
+const NOT_READ: SkillsRead = {
+  skills: [],
+  pending: [],
+  decided: [],
+  loaded: false,
+  readError: null,
+  unavailable: null,
+};
+
+async function readSkills(
+  signal: AbortSignal,
+  current: () => SkillsRead | undefined,
+): Promise<SkillsRead> {
+  try {
+    const [skills, pending, decided] = await Promise.all([
+      daemon.listSkills({ signal }),
+      daemon.listSkillDrafts({ status: 'pending', signal }),
+      daemon.listSkillDrafts({ status: 'decided', signal }),
+    ]);
+    return {
+      skills,
+      pending,
+      decided,
+      loaded: true,
+      readError: null,
+      unavailable: null,
+    };
+  } catch (caught) {
+    const shown = { ...(current() ?? NOT_READ), loaded: true };
+    return caught instanceof DaemonHttpError && caught.status === 409
+      ? { ...shown, unavailable: caught.message, readError: null }
+      : { ...shown, readError: message(caught) };
+  }
+}
+
 export function useSkills({
   version,
   epoch,
   enabled,
 }: SkillsOptions): SkillsView {
-  const [skills, setSkills] = useState<Skill[]>([]);
-  const [pending, setPending] = useState<SkillDraft[]>([]);
-  const [decided, setDecided] = useState<SkillDraft[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [readError, setReadError] = useState<string | null>(null);
+  const {
+    data: { skills, pending, decided, loaded, readError, unavailable },
+    refresh: load,
+  } = useResourceData(readSkills, NOT_READ, {
+    enabled,
+    version: useRenderScope(version, epoch),
+  });
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionStatus, setActionStatus] = useState<number | null>(null);
-  const [unavailable, setUnavailable] = useState<string | null>(null);
-  const reading = useRef<AbortController | null>(null);
-
-  const load = useCallback(async () => {
-    reading.current?.abort();
-    const controller = new AbortController();
-    reading.current = controller;
-    const { signal } = controller;
-    try {
-      const [nextSkills, nextPending, nextDecided] = await Promise.all([
-        daemon.listSkills({ signal }),
-        daemon.listSkillDrafts({ status: 'pending', signal }),
-        daemon.listSkillDrafts({ status: 'decided', signal }),
-      ]);
-      if (signal.aborted) return;
-      setSkills(nextSkills);
-      setPending(nextPending);
-      setDecided(nextDecided);
-      setUnavailable(null);
-      setReadError(null);
-      setLoaded(true);
-    } catch (caught) {
-      if (signal.aborted) return;
-      if (caught instanceof DaemonHttpError && caught.status === 409) {
-        setUnavailable(caught.message);
-        setReadError(null);
-      } else {
-        setReadError(message(caught));
-      }
-      setLoaded(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!enabled) return;
-    // eslint-disable-next-line react/set-state-in-effect
-    void load();
-  }, [enabled, version, epoch, load]);
-
-  useEffect(() => () => reading.current?.abort(), []);
 
   const refresh = useCallback(() => void load(), [load]);
 

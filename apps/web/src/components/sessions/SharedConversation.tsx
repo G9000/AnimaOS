@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   SharedConversationClient,
   type SharedConversation as SharedConversationInfo,
@@ -6,7 +6,7 @@ import {
 } from '@animaos/sdk';
 import { ConsoleEntry } from '../ConsoleEntry';
 import './conversation-sharing.css';
-import { useResetOnChange } from '../../hooks/useResetOnChange';
+import { useResource } from '../../hooks/useResource';
 
 // Why: this must mount before any owner sign-in or SDK call.
 export function SharedConversation({
@@ -25,6 +25,11 @@ export function SharedConversation({
   );
 }
 
+interface SharedRead {
+  info: SharedConversationInfo;
+  page: SharedConversationPage;
+}
+
 function ViewerAccess({
   shareId,
   baseUrl,
@@ -35,96 +40,65 @@ function ViewerAccess({
   const [viewerId, setViewerId] = useState('');
   const [secret, setSecret] = useState('');
   const [client, setClient] = useState<SharedConversationClient | null>(null);
-  const [info, setInfo] = useState<SharedConversationInfo | null>(null);
-  const [page, setPage] = useState<SharedConversationPage | null>(null);
-  const [refresh, setRefresh] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const generation = useRef(0);
-  useResetOnChange([client, shareId, refresh], () => {
-    if (!client) return;
-    setBusy(true);
-    setPage(null);
-    setInfo(null);
-    setError(null);
-  });
-
-  useEffect(() => {
-    if (!client) return;
-    const current = ++generation.current;
-    const abort = new AbortController();
-    Promise.all([
-      client.get(shareId, abort.signal),
-      client.messages(shareId, { signal: abort.signal }),
-    ])
-      .then(([selected, messages]) => {
-        if (current !== generation.current) return;
-        setInfo(selected);
-        setPage(messages);
-      })
-      .catch((failure: unknown) => {
-        if (current === generation.current && !abort.signal.aborted)
-          setError(
-            failure instanceof Error
-              ? failure.message
-              : 'The shared conversation could not be loaded.',
-          );
-      })
-      .finally(() => {
-        if (current === generation.current) setBusy(false);
-      });
-    return () => {
-      generation.current += 1;
-      abort.abort();
-    };
-  }, [client, shareId, refresh]);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const load = useMemo(
+    () =>
+      client &&
+      (async (signal: AbortSignal): Promise<SharedRead> => {
+        const [info, page] = await Promise.all([
+          client.get(shareId, signal),
+          client.messages(shareId, { signal }),
+        ]);
+        return { info, page };
+      }),
+    [client, shareId],
+  );
+  const shared = useResource(load);
+  const { info, page } = shared.data ?? {};
+  const busy = shared.loading || loadingEarlier;
+  const error =
+    shared.error === undefined
+      ? null
+      : shared.error instanceof Error
+        ? shared.error.message
+        : 'The shared conversation could not be loaded.';
 
   const signOut = () => {
-    generation.current += 1;
     setClient(null);
-    setPage(null);
-    setInfo(null);
+    setLoadingEarlier(false);
     setSecret('');
     setViewerId('');
-    setError(null);
-    setBusy(false);
   };
 
   const loadEarlier = async () => {
     if (!client || !page?.nextBefore || busy) return;
-    const current = generation.current;
-    setBusy(true);
-    setError(null);
+    setLoadingEarlier(true);
+    shared.setError(undefined);
     try {
       const earlier = await client.messages(shareId, {
         before: page.nextBefore,
       });
-      if (current !== generation.current) return;
-      setPage((known) =>
-        known
-          ? {
+      shared.setData(
+        (known) =>
+          known && {
+            ...known,
+            page: {
               ...earlier,
               messages: [
                 ...earlier.messages,
-                ...known.messages.filter(
+                ...known.page.messages.filter(
                   (message) =>
                     !earlier.messages.some((old) => old.id === message.id),
                 ),
               ],
-            }
-          : earlier,
+            },
+          },
       );
     } catch (failure) {
-      if (current !== generation.current) return;
-      setInfo(null);
-      setPage(null);
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : 'The shared conversation could not be loaded.',
-      );
+      shared.setData(undefined);
+      shared.setError(failure);
     } finally {
-      if (current === generation.current) setBusy(false);
+      if (shared.isCurrent()) setLoadingEarlier(false);
     }
   };
 
@@ -193,7 +167,7 @@ function ViewerAccess({
               type="button"
               className="ui-button"
               disabled={busy}
-              onClick={() => setRefresh((value) => value + 1)}
+              onClick={shared.restart}
               aria-label="Refresh conversation"
             >
               Refresh

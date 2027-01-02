@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { DaemonHttpError, type ChatGoal, type ChatGoalLink, type Session } from '@animaos/sdk';
 import { notifyGoalChange, useGoalChanges } from '../../hooks/useGoalActivity';
 import { useRenderScope } from '../../hooks/useRenderScope';
-import { useResetOnChange } from '../../hooks/useResetOnChange';
+import { useResource } from '../../hooks/useResource';
 import { daemon } from '../../lib/daemon-api';
+import type { ResourceState } from '../../lib/resource';
 import { GoalTimeline } from '../GoalTimeline';
 
 type Target = ChatGoalLink & { revision: number };
@@ -21,6 +22,11 @@ function hasActiveWork({ progress }: ChatGoal) {
   );
 }
 
+const whileWorking = ({ data, error }: ResourceState<ChatGoal[]>) =>
+  error === undefined && data?.some(hasActiveWork) ? 5000 : null;
+
+const NONE: ChatGoal[] = [];
+
 function LinkWork({
   agentId,
   goals,
@@ -33,35 +39,26 @@ function LinkWork({
   onChange: (change: Change) => void;
 }) {
   const [kind, setKind] = useState<ChatGoalLink['kind'] | ''>('');
-  const [choices, setChoices] = useState<Choice[] | null>();
   const [selected, setSelected] = useState('');
-  useResetOnChange([kind], () => {
-    setChoices(undefined);
-    setSelected('');
-  });
-  useEffect(() => {
-    if (!kind) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const load = async () => {
-      try {
-        const work =
-          kind === 'job'
-            ? (await daemon.agentJobs(agentId, { signal })).filter((job) => !job.workflow)
-            : await daemon.listWorkflows(agentId, { signal });
-        if (!signal.aborted)
-          setChoices(
-            work
-              .filter((item) => item.agentId === agentId)
-              .map(({ id, title, revision, status }) => ({ kind, id, title, revision, status })),
-          );
-      } catch {
-        if (!signal.aborted) setChoices(null);
-      }
-    };
-    void load();
-    return () => controller.abort();
-  }, [agentId, kind]);
+  const load = useCallback(
+    async (signal: AbortSignal): Promise<Choice[]> => {
+      const work =
+        kind === 'job'
+          ? (await daemon.agentJobs(agentId, { signal })).filter((job) => !job.workflow)
+          : await daemon.listWorkflows(agentId, { signal });
+      return work
+        .filter((item) => item.agentId === agentId)
+        .map(({ id, title, revision, status }) => ({
+          kind: kind === 'job' ? kind : 'workflow',
+          id,
+          title,
+          revision,
+          status,
+        }));
+    },
+    [agentId, kind],
+  );
+  const { data: choices, error, loading } = useResource(kind ? load : null);
   const available = choices?.filter(
     (item) =>
       !goals.some((goal) =>
@@ -75,7 +72,10 @@ function LinkWork({
         className="field max-w-full"
         aria-label="Work to link"
         value={kind}
-        onChange={(event) => setKind(event.target.value as typeof kind)}
+        onChange={(event) => {
+          setKind(event.target.value as typeof kind);
+          setSelected('');
+        }}
       >
         <option value="">Link existing work…</option>
         <option value="job">Job</option>
@@ -110,9 +110,9 @@ function LinkWork({
           </>
         ) : (
           <p role="status">
-            {choices === undefined
+            {loading
               ? 'Loading saved work…'
-              : choices === null
+              : error !== undefined
                 ? 'Could not load work. Select again to retry.'
                 : 'No available work of this kind.'}
           </p>
@@ -124,37 +124,29 @@ function LinkWork({
 export function ChatGoals({ session, refreshKey }: { session: Session; refreshKey?: string | number }) {
   const { agentId, id, clearGeneration = 0 } = session;
   const revision = useGoalChanges(agentId);
-  const [refresh, setRefresh] = useState(0);
-  const [poll, setPoll] = useState(0);
-  const read = useRenderScope(refreshKey, revision, refresh, poll);
-  const [loaded, setLoaded] = useState<{ read: typeof read; goals: ChatGoal[] | null }>();
-  const goals = loaded?.goals ?? [];
-  const loading = loaded?.read !== read;
-  const unavailable = loaded?.goals === null;
   const [selection, setSelection] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    void daemon.chatGoals(agentId, id, { signal }).then(
-      (result) => {
-        if (signal.aborted) return;
-        setLoaded({ read, goals: result.clearGeneration === clearGeneration ? result.goals : [] });
-      },
-      () => {
-        if (signal.aborted) return;
-        setLoaded({ read, goals: null });
-      },
-    );
-    return () => controller.abort();
-  }, [agentId, id, clearGeneration, read]);
-
-  useEffect(() => {
-    if (loading || saving || !loaded?.goals?.some(hasActiveWork)) return;
-    const timer = setTimeout(() => setPoll((n) => n + 1), 5000);
-    return () => clearTimeout(timer);
-  }, [loaded, loading, saving]);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const result = await daemon.chatGoals(agentId, id, { signal });
+      return result.clearGeneration === clearGeneration ? result.goals : NONE;
+    },
+    [agentId, id, clearGeneration],
+  );
+  const read = useResource(load, {
+    enabled: !saving,
+    nextRead: whileWorking,
+    version: useRenderScope(refreshKey, revision),
+  });
+  const { loading } = read;
+  const [refreshes, setRefreshes] = useState(0);
+  const refresh = () => {
+    setRefreshes((n) => n + 1);
+    void read.refresh();
+  };
+  const unavailable = read.error !== undefined;
+  const goals = unavailable ? NONE : (read.data ?? NONE);
 
   const foreground = goals.find((item) => item.status === 'foreground');
   const goal =
@@ -183,7 +175,7 @@ export function ChatGoals({ session, refreshKey }: { session: Session; refreshKe
           ? reason.message
           : 'Could not confirm the change. Check the refreshed goal before trying again.',
       );
-      setRefresh((n) => n + 1);
+      refresh();
     } finally {
       setSaving(false);
     }
@@ -214,7 +206,7 @@ export function ChatGoals({ session, refreshKey }: { session: Session; refreshKe
           type="button"
           className="studio-tool-button"
           disabled={loading || saving}
-          onClick={() => setRefresh((n) => n + 1)}
+          onClick={refresh}
         >
           Refresh goals
         </button>
@@ -247,7 +239,7 @@ export function ChatGoals({ session, refreshKey }: { session: Session; refreshKe
           )}
           {goal.progress && goal.status !== 'completed' && goal.status !== 'cancelled' && (
             <LinkWork
-              key={`${goal.id}:${goal.revision}:${refresh}`}
+              key={`${goal.id}:${goal.revision}:${refreshes}`}
               agentId={agentId}
               goals={goals}
               disabled={loading || saving}

@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import type { AgentTask } from '@animaos/sdk';
+import { useResource } from '../hooks/useResource';
 import { daemon, type DaemonSchedule } from '../lib/daemon-api';
 import type { AgentDetail } from '../lib/types';
 import { AgentAvatar } from './AgentAvatar';
 import { selectDefaultAgent } from '../lib/agent-access';
-import { useResetOnChange } from '../hooks/useResetOnChange';
 
 type Snapshot = {
   tasks: (AgentTask & { agentId: string })[];
@@ -15,6 +15,40 @@ type Snapshot = {
 const panel = 'rounded-2xl border border-line bg-surface p-5 sm:p-6';
 const action =
   'rounded-xl border border-line px-3 py-2 text-sm font-medium hover:bg-accent/5';
+
+const everyHalfMinute = () => 30_000;
+
+async function readSnapshot(ids: readonly string[]): Promise<Snapshot> {
+  const results = await Promise.all(
+    ids.map(async (id) => ({
+      id,
+      results: await Promise.allSettled([
+        daemon.agentTasks(id),
+        daemon.listSchedules(id),
+      ] as const),
+    })),
+  );
+  const next: Snapshot = {
+    tasks: [],
+    schedules: [],
+    errors: [],
+    updatedAt: Date.now(),
+  };
+  for (const {
+    id,
+    results: [tasks, schedules],
+  } of results) {
+    if (tasks.status === 'fulfilled')
+      next.tasks.push(
+        ...tasks.value.tasks.map((task) => ({ ...task, agentId: id })),
+      );
+    else next.errors.push(`${id}:tasks`);
+    if (schedules.status === 'fulfilled')
+      next.schedules.push(...schedules.value.schedules);
+    else next.errors.push(`${id}:schedules`);
+  }
+  return next;
+}
 
 export function WorkspaceDashboard({
   agents,
@@ -41,65 +75,17 @@ export function WorkspaceDashboard({
   onOpenFiles?(): void;
   onOpenCapabilities?(): void;
 }) {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [refresh, setRefresh] = useState(0);
-  const [busy, setBusy] = useState(true);
   const agentIds = JSON.stringify(agents.map((agent) => agent.id).sort());
-  useResetOnChange([agentIds, online, refresh], () => {
-    setSnapshot(null);
-    setBusy(online);
-  });
-  useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
+  const load = useMemo(() => {
+    if (!online) return null;
     const ids = JSON.parse(agentIds) as string[];
-    async function load() {
-      if (!online) {
-        return;
-      }
-      const results = await Promise.all(
-        ids.map(async (id) => ({
-          id,
-          results: await Promise.allSettled([
-            daemon.agentTasks(id),
-            daemon.listSchedules(id),
-          ] as const),
-        })),
-      );
-      if (cancelled) return;
-      const next: Snapshot = {
-        tasks: [],
-        schedules: [],
-        errors: [],
-        updatedAt: Date.now(),
-      };
-      for (const {
-        id,
-        results: [tasks, schedules],
-      } of results) {
-        if (tasks.status === 'fulfilled')
-          next.tasks.push(
-            ...tasks.value.tasks.map((task) => ({ ...task, agentId: id })),
-          );
-        else next.errors.push(`${id}:tasks`);
-        if (schedules.status === 'fulfilled')
-          next.schedules.push(...schedules.value.schedules);
-        else next.errors.push(`${id}:schedules`);
-      }
-      setSnapshot(next);
-      setBusy(false);
-      timer = setTimeout(() => {
-        setBusy(true);
-        void load();
-      }, 30_000);
-    }
-    // eslint-disable-next-line react/set-state-in-effect
-    void load();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [agentIds, online, refresh]);
+    return () => readSnapshot(ids);
+  }, [agentIds, online]);
+  const {
+    data: snapshot,
+    loading: busy,
+    restart,
+  } = useResource(load, { nextRead: everyHalfMinute });
 
   const owner = (id: string) =>
     agents.find((agent) => agent.id === id)?.name ?? 'Agent';
@@ -206,7 +192,7 @@ export function WorkspaceDashboard({
             <button
               className={action}
               disabled={busy || !online}
-              onClick={() => setRefresh((value) => value + 1)}
+              onClick={restart}
             >
               Refresh overview
             </button>

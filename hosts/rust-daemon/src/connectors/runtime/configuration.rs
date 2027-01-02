@@ -121,8 +121,14 @@ impl ConnectorManager {
             .await
             .insert(id.clone(), ConnectorRuntimeStatus::Pairing);
         drop(_mutation);
+        self.sync_agent_tools(&connector.agent_id).await;
         self.start_worker(id, worker_token).await?;
         Ok(connector)
+    }
+
+    pub(super) async fn sync_agent_tools(&self, agent: &str) {
+        use crate::connectors::account_tools::{sync_chat_app, TELEGRAM};
+        sync_chat_app(&self.state, &self.mutation_lock, agent, TELEGRAM).await;
     }
 
     async fn cleanup_failed_create_vault(

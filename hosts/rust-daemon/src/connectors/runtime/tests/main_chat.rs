@@ -77,7 +77,7 @@ fn rooms_of(state: &DaemonState, agent_id: &str, text: &str) -> Vec<(String, Mes
     let user = snapshot
         .messages
         .iter()
-        .position(|message| message.content.text == text)
+        .position(|message| message.content.text.contains(text))
         .expect("the Telegram message was saved");
     snapshot.messages[user..]
         .iter()

@@ -815,6 +815,7 @@ impl AutomationService {
             delivery_hours,
             pending_reports: Vec::new(),
             created_by: input.created_by,
+            asked_by_guest: false,
             preset: input.preset,
             counters: AutomationCounters::default(),
             delivery_events: Vec::new(),
@@ -861,6 +862,8 @@ impl AutomationService {
             let mut state = self.state.write().await;
             if let Some(authority) = &authority {
                 authority.validate(&state, &record.agent_id)?;
+                record.asked_by_guest =
+                    crate::connectors::chat_apps::asked_by_guest(&state, &authority.link);
                 record.goal_check = super::goal_checks::GoalCheck::capture(
                     &state,
                     &authority.link,
@@ -1108,6 +1111,11 @@ impl AutomationService {
                 if let Some(name) = name {
                     updated.name = name;
                 }
+                // Why: new words come from whoever is asking now; other edits only add limits.
+                let guest = authority.as_ref().is_some_and(|authority| {
+                    crate::connectors::chat_apps::asked_by_guest(&state, &authority.link)
+                });
+                updated.asked_by_guest = guest || (previous.asked_by_guest && patch.prompt.is_none());
                 if let Some(prompt) = patch.prompt {
                     updated.prompt = prompt;
                 }
@@ -1562,6 +1570,7 @@ pub(crate) fn test_automation(agent_id: &str, id: &str) -> ScheduledPromptRecord
         delivery_events: Vec::new(),
         verification: None,
         verification_for: None,
+        asked_by_guest: false,
         goal_check: None,
         done_at_ms: None,
     }

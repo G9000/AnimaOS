@@ -14,13 +14,23 @@ The portable contract (descriptors, `ConnectorTransport`, bounds) is in `anima-s
 - **Remote input is never authority.** Sender ids, message ids and channel ids are native strings and never grant tool access. The owner decides which chats and users may talk to an agent.
 - **Owner routes only.** Every connector management route is owner-authorized, `no-store`, and (apart from OAuth callbacks) needs an approved origin or admin token. See [Rust Daemon](/hosts/rust-daemon/#request-boundary).
 
+## Chat app tools
+
+Code: `connectors/chat_apps/`, `tools/chat_apps.rs`, `connectors/discord/client_api.rs`, `connectors/telegram/api.rs`.
+
+- **Shape.** `discord_read` and `discord_change` take a Discord REST path. `telegram_read` and `telegram_change` take a Bot API method. The platform's API is the vocabulary, so do not add a tool per action. Requests go through the native transports, which hold the fixed origin and the bot token.
+- **Grants.** `connectors/account_tools.rs` adds the tools on connect, removes them on disconnect and adds them at startup for agents that use a permission preset. Custom lists change only on connect and disconnect.
+- **Approvals.** Reads are class `read`. Changes are class `exec`, matched by action (`POST channels/:id/messages`, `sendPhoto`) through the `command_prefix` matcher. `is_hard_to_undo` lists the actions that ask in Full access.
+- **Reach.** `reach` follows a run back to the saved receipt that started it. The owner and people named in `approvedUserIds` have full reach. A schedule keeps the reach of whoever wrote its prompt (`askedByGuest`), and workflow steps get none while a role or a group is admitted. People admitted by role and Telegram group members are held to talking in their own conversation: no moderation and no choice of mass mentions. Runs that came from email or from another app's shared conversation get none. Message text never decides this.
+- **Outcomes.** Waits of up to five seconds are handled in the daemon. A change whose answer was lost is reported as unconfirmed and is not repeated.
+
 ## Telegram
 
 Code: `connectors/telegram.rs` (client), `connectors/runtime/` (manager, workers, inbound, delivery, processing, owner turns), `connectors/adapters/telegram.rs` (transport bridge).
 
 - **Setup.** `POST /api/agents/{id}/connectors/telegram` validates a bot token with Telegram, stores the token in the credential store and saves a record (bot identity, room id, state). `PUT .../connectors/{connector_id}/credential` replaces the token; `restart`, `messages` (list), `messages` (send) and `DELETE` complete the lifecycle. There is no shared token environment variable, and the same bot can be connected to only one copy (dev or installed) at a time.
 - **Pairing.** A first message from an unknown chat creates a pending pairing candidate (valid 10 minutes); the owner approves one chat with `POST .../pairings/{chat_id}/approve`. Only the approved chat can reach the agent.
-- **Intake.** A long-poll worker per connector reads updates, with exponential retry (100 ms up to 30 s) and a 60-second wait when Telegram reports another poller. Inbound updates are admitted durably before the agent runs, and the cursor (`nextUpdateId`) advances with them.
+- **Intake.** A long-poll worker per connector reads updates, with exponential retry (100 ms up to 30 s) and a 60-second wait when Telegram reports another poller. It asks for messages and button taps. `connectors/telegram/content.rs` turns captions, media and structured kinds into text, and `runtime/media.rs` saves photos and documents from the approved chat as attachment records first. A file that cannot be saved becomes a note, so it never blocks later messages. Inbound updates are admitted durably before the agent runs, and the cursor (`nextUpdateId`) advances with them.
 - **Runs.** A message in the paired private chat runs the agent's owner turn in a dedicated session (`kind: telegram`, source `telegram`). Groups and shared chats do not count as owner turns for conversation reviews. An approval requested by a Telegram-started run waits 15 minutes, not 30, because the connector handles one message at a time.
 - **Delivery.** Replies are recorded in an outbound journal and delivered at least once. Network success followed by a failed save is uncertain and may be retried; a retry reuses the stored text and does not run the model again. A stopped Telegram run whose reply is not yet delivered suppresses it.
 - **Retention.** Delivered rows are kept 7 days (at most 1,000).

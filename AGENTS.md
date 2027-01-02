@@ -66,7 +66,8 @@ Cover meaningful behavior and regression risks. Run focused checks while iterati
 ### Build and test hygiene
 
 - Use wrapped Rust commands. Validation shares the absolute `target/cargo/validation` even with a running Windows daemon. Avoid per-feature or relative target paths. Existing explicit external targets are outside automatic cleanup.
-- The combined `target/cargo` ceiling is 32 GiB. `ANIMA_RUST_CACHE_BUDGET_GIB` can lower it only. The wrapper checks before, every 15 seconds during and after runs, reclaims inactive outputs and stops over-budget builds. Never bypass the limit or delete individual Cargo bookkeeping files.
+- The combined `target/cargo` ceiling is 64 GiB in the main checkout and 32 GiB in each worktree. `ANIMA_RUST_CACHE_BUDGET_GIB` can lower it only. The wrapper checks before, every 15 seconds during and after runs, reclaims inactive outputs and stops over-budget builds. Never bypass the limit or delete individual Cargo bookkeeping files.
+- On Windows the wrapper starts Rust builds one at a time across checkouts and waits for free memory. Let a waiting build wait; do not bypass it with raw `cargo`.
 - Check `bun run rust:cache:status` and run focused checks sequentially under pressure. Use `bun run rust:cache:clean` for explicit full cleanup only after users of the cache stop.
 - After your pull request merges, preview with `bun run worktrees:status`, then run `bun run worktrees:clean` from the main checkout. It keeps worktrees with unmerged, uncommitted or private files. Do not force-remove what it keeps.
 - `tools/workspace-dev/scripts/run-task.ts` owns and cleans each invocation's OS-temp `anima-task-*` directory. Keep reports under the configured `test-output` paths. After recording results, verify exact paths and active users before removing task-owned scripts, logs, screenshots and snapshots, including leftovers from interrupted runs. Leave download caches alone.

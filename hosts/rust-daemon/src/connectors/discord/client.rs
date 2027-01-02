@@ -4,6 +4,7 @@ use super::{
     model::*,
     text::{stable_nonce, valid_chunk},
 };
+use crate::connectors::chat_apps::{discord::ApiRequest, ApiBody, ApiReply};
 use async_trait::async_trait;
 use futures::StreamExt;
 use reqwest::{
@@ -26,6 +27,8 @@ pub(crate) const MAX_SCAN_MESSAGES: usize = 1000;
 const RESPONSE_LIMIT: usize = 1024 * 1024;
 /// Application input bound; bot reply limits do not constrain user messages.
 pub(crate) const MAX_INBOUND_TEXT_CHARS: usize = 65_536;
+#[path = "client_api.rs"]
+mod api;
 #[path = "client_attachments.rs"]
 mod attachments;
 pub(super) use attachments::valid_attachment_url;
@@ -84,6 +87,18 @@ pub(crate) trait DiscordTransport: Send + Sync {
         _channel: &str,
         _attachment: &DiscordAttachment,
     ) -> Result<Vec<u8>, DiscordTransportError> {
+        Err(DiscordTransportError::Configuration)
+    }
+    /// Any bot endpoint. A refusal comes back with Discord's own explanation.
+    async fn api(
+        &self,
+        _token: &DiscordBotToken,
+        _request: &ApiRequest,
+    ) -> Result<ApiReply, DiscordTransportError> {
+        Err(DiscordTransportError::Configuration)
+    }
+    /// A file someone posted, from Discord's own file hosts only.
+    async fn fetch_media(&self, _url: &str) -> Result<(String, Vec<u8>), DiscordTransportError> {
         Err(DiscordTransportError::Configuration)
     }
     async fn check_application(
@@ -446,9 +461,54 @@ impl WireChannel {
     }
 }
 
+/// Discord permission bits. Administrator (3) is never requested: it would
+/// include whatever Discord adds later and ignore per-channel limits.
+const INVITE_PERMISSIONS: &[(u32, &str)] = &[
+    (0, "create invites"),
+    (1, "kick members"),
+    (2, "ban members"),
+    (4, "manage channels"),
+    (5, "manage the server"),
+    (6, "add reactions"),
+    (7, "view the audit log"),
+    (10, "view channels"),
+    (11, "send messages"),
+    (13, "manage messages"),
+    (14, "embed links"),
+    (15, "attach files"),
+    (16, "read message history"),
+    (17, "mention everyone"),
+    (18, "use outside emoji"),
+    (20, "connect to voice"),
+    (21, "speak in voice"),
+    (22, "mute members"),
+    (23, "deafen members"),
+    (24, "move members"),
+    (26, "change own nickname"),
+    (27, "manage nicknames"),
+    (28, "manage roles"),
+    (29, "manage webhooks"),
+    (30, "manage emoji, stickers and sounds"),
+    (33, "manage events"),
+    (34, "manage threads"),
+    (35, "create public threads"),
+    (36, "create private threads"),
+    (37, "use outside stickers"),
+    (38, "send messages in threads"),
+    (40, "time members out"),
+    (43, "create emoji, stickers and sounds"),
+    (44, "create events"),
+    (46, "send voice messages"),
+    (49, "send polls"),
+    (51, "pin messages"),
+];
+
 pub(crate) fn invite_url(application: &str) -> String {
-    // Only text conversations/history and public thread creation are exercised.
-    let permissions = (1u64 << 10) | (1u64 << 11) | (1u64 << 16) | (1u64 << 35) | (1u64 << 38);
+    // Why: the owner unticks what they do not want on Discord's screen,
+    // instead of meeting refusals later.
+    let permissions = INVITE_PERMISSIONS
+        .iter()
+        .fold(0u64, |all, (bit, _)| all | (1 << bit));
     format!("https://discord.com/oauth2/authorize?client_id={application}&scope=bot&permissions={permissions}&integration_type=0")
 }
 #[derive(Deserialize)]
@@ -512,6 +572,16 @@ impl DiscordTransport for DiscordClient {
         attachment: &DiscordAttachment,
     ) -> Result<Vec<u8>, DiscordTransportError> {
         self.download_file(channel, attachment).await
+    }
+    async fn api(
+        &self,
+        token: &DiscordBotToken,
+        request: &ApiRequest,
+    ) -> Result<ApiReply, DiscordTransportError> {
+        self.call_api(token, request).await
+    }
+    async fn fetch_media(&self, url: &str) -> Result<(String, Vec<u8>), DiscordTransportError> {
+        self.read_media(url).await
     }
     async fn check_application(
         &self,

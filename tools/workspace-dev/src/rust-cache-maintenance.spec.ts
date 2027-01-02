@@ -113,8 +113,8 @@ describe('bounded Rust cache lifecycle', () => {
     ]);
   });
 
-  it('uses a 32 GiB default and rejects invalid caller budgets', () => {
-    expect(DEFAULT_RUST_CACHE_BUDGET_BYTES).toBe(32 * 1024 ** 3);
+  it('uses a 64 GiB default and rejects invalid caller budgets', () => {
+    expect(DEFAULT_RUST_CACHE_BUDGET_BYTES).toBe(64 * 1024 ** 3);
     expect(resolveRustCacheBudgetBytes(undefined)).toBe(
       DEFAULT_RUST_CACHE_BUDGET_BYTES,
     );
@@ -122,7 +122,7 @@ describe('bounded Rust cache lifecycle', () => {
     for (const value of ['', '0', '-1', 'NaN', 'Infinity', '2GB']) {
       expect(() => resolveRustCacheBudgetBytes(value)).toThrow(/budget/i);
     }
-    for (const value of ['32.1', '128', '1025']) {
+    for (const value of ['64.1', '128', '1025']) {
       expect(resolveRustCacheBudgetBytes(value)).toBe(
         DEFAULT_RUST_CACHE_BUDGET_BYTES,
       );
@@ -139,7 +139,7 @@ describe('bounded Rust cache lifecycle', () => {
         dependencies: dependencies(),
       },
       async (lease) => {
-        expect(lease.env[RUST_CACHE_BUDGET_ENV]).toBe('32');
+        expect(lease.env[RUST_CACHE_BUDGET_ENV]).toBe('64');
         const directory = join(
           root,
           'target',
@@ -155,24 +155,76 @@ describe('bounded Rust cache lifecycle', () => {
     );
   });
 
-  it('cannot bypass the 32 GiB ceiling with a larger requested budget', async () => {
-    const root = await fixture();
-    const run = vi.fn(async () => {});
-    await expect(
-      withRustCacheLease(
+  it.each([
+    ['the main checkout', 'directory', 64],
+    ['a worktree', 'file', 32],
+  ])(
+    'cannot bypass the ceiling of %s with a larger requested budget',
+    async (_name, git, ceiling) => {
+      const root = await fixture();
+      if (git === 'file')
+        await writeFile(join(root, '.git'), 'gitdir: elsewhere');
+      else await mkdir(join(root, '.git'));
+      await withRustCacheLease(
         {
           workspaceRoot: root,
           budgetBytes: 128 * 1024 ** 3,
           dependencies: {
             ...dependencies(),
-            measure: async () => 33 * 1024 ** 3,
+            measure: async () => ceiling * 1024 ** 3,
           },
         },
-        run,
-      ),
-    ).rejects.toThrow(/budget exceeded/i);
-    expect(run).not.toHaveBeenCalled();
-  });
+        async (lease) =>
+          expect(lease.env[RUST_CACHE_BUDGET_ENV]).toBe(String(ceiling)),
+      );
+      const run = vi.fn(async () => {});
+      await expect(
+        withRustCacheLease(
+          {
+            workspaceRoot: root,
+            budgetBytes: 128 * 1024 ** 3,
+            dependencies: {
+              ...dependencies(),
+              measure: async () => (ceiling + 1) * 1024 ** 3,
+            },
+          },
+          run,
+        ),
+      ).rejects.toThrow(/budget exceeded/i);
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      'tests in the main checkout',
+      'directory',
+      'validation',
+      undefined,
+      undefined,
+    ],
+    ['tests in a worktree', 'file', 'validation', undefined, '0'],
+    ['the dev build in a worktree', 'file', '', undefined, undefined],
+    ['a caller that chose for itself', 'file', 'validation', '1', undefined],
+  ])(
+    'turns off saved daemon work only where it cannot fit: %s',
+    async (_name, git, target, chosen, expected) => {
+      const root = await fixture();
+      vi.stubEnv('CARGO_INCREMENTAL', chosen);
+      if (git === 'file')
+        await writeFile(join(root, '.git'), 'gitdir: elsewhere');
+      else await mkdir(join(root, '.git'));
+      await withRustCacheLease(
+        {
+          workspaceRoot: root,
+          targetDir: resolve(root, 'target', 'cargo', target),
+          dependencies: dependencies(),
+        },
+        async (lease) =>
+          expect(lease.env.CARGO_INCREMENTAL).toBe(expected),
+      );
+    },
+  );
 
   it('passes an absolute target and holds its lease for the whole callback', async () => {
     const root = await fixture();

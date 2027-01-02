@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback } from 'react';
 import type { ImageOperation } from '@animaos/sdk';
+import { useResource } from '../../hooks/useResource';
 import { daemon } from '../../lib/daemon-api';
+import type { ResourceState } from '../../lib/resource';
 import { revealInvisible } from '../../lib/skills';
 import { ImageArtifactLink } from '../artifacts/WorkspaceArtifactPreview';
 
@@ -18,6 +20,11 @@ type ImageLedgerState = {
   operations: ImageOperation[];
 };
 
+const EMPTY: ImageLedgerState = { kind: 'ready', operations: [] };
+
+const whileCreating = ({ data }: ResourceState<ImageLedgerState>) =>
+  data?.kind === 'ready' && data.operations.some((operation) => operation.status === 'dispatching') ? 2000 : null;
+
 function observationLabel(observation: ImageOperation['observation']): string {
   if (!observation) return 'Saved image bytes have not been checked by this backend.';
   switch (observation.state) {
@@ -32,41 +39,24 @@ export function ImageGallery(props: ImageGalleryProps) {
 }
 
 function ImageGalleryInner({ agentId, sessionId, clearGeneration, refreshKey, enabled, knownImageWork = false }: ImageGalleryProps) {
-  const [ledger, setLedger] = useState<ImageLedgerState>({ kind: 'ready', operations: [] });
-  const [attempt, setAttempt] = useState(0);
-  const request = useMemo(() => ({ agentId, sessionId, clearGeneration, refreshKey, enabled, attempt }), [agentId, sessionId, clearGeneration, refreshKey, enabled, attempt]);
-  useEffect(() => {
-    if (!request.enabled) return;
-    let active = true;
-    const controller = new AbortController();
-    let timer: number | undefined;
-    const load = async () => {
-      try {
-        const inventory = await daemon.capabilities();
-        if (!active) return;
-        if (inventory.runtime?.images.ledgerVersion !== 1) {
-          setLedger((previous) => ({ kind: 'unsupported', operations: previous.operations }));
-          return;
-        }
-        const page = await daemon.images.list(request.agentId, request.sessionId, { signal: controller.signal });
-        if (!active) return;
-        if (page.clearGeneration !== request.clearGeneration) {
-          setLedger((previous) => ({ kind: 'unavailable', operations: previous.operations }));
-          return;
-        }
-        setLedger({ kind: 'ready', operations: page.operations });
-        if (page.operations.some((operation) => operation.status === 'dispatching')) timer = window.setTimeout(() => void load(), 2000);
-      } catch {
-        if (active) setLedger((previous) => ({ kind: 'unavailable', operations: previous.operations }));
-      }
-    };
-    void load();
-    return () => { active = false; controller.abort(); window.clearTimeout(timer); };
-  }, [request]);
+  const load = useCallback(async (signal: AbortSignal, current: () => ImageLedgerState | undefined): Promise<ImageLedgerState> => {
+    const operations = current()?.operations ?? [];
+    try {
+      const inventory = await daemon.capabilities();
+      if (signal.aborted) return { kind: 'ready', operations };
+      if (inventory.runtime?.images.ledgerVersion !== 1) return { kind: 'unsupported', operations };
+      const page = await daemon.images.list(agentId, sessionId, { signal });
+      if (page.clearGeneration !== clearGeneration) return { kind: 'unavailable', operations };
+      return { kind: 'ready', operations: page.operations };
+    } catch {
+      return { kind: 'unavailable', operations };
+    }
+  }, [agentId, sessionId, clearGeneration]);
+  const { data: ledger = EMPTY, refresh: readAgain } = useResource(load, { enabled, version: refreshKey, nextRead: whileCreating });
   const { operations } = ledger;
   const hasKnownWork = knownImageWork || operations.length > 0;
   if (!enabled || (!operations.length && (ledger.kind === 'ready' || !hasKnownWork))) return null;
-  const refresh = <button type="button" className="studio-tool-button" onClick={() => setAttempt((value) => value + 1)}>Refresh images</button>;
+  const refresh = <button type="button" className="studio-tool-button" onClick={readAgain}>Refresh images</button>;
   const notice = ledger.kind === 'unsupported'
     ? 'The running backend does not advertise image history support. Update the backend to inspect this image work.'
     : ledger.kind === 'unavailable'

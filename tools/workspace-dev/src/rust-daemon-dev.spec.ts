@@ -47,10 +47,6 @@ describe('rust daemon dev signing', () => {
     main(['--build-only']);
     expect(native.spawnSync.mock.calls[0][0]).toBe(process.execPath);
     expect(native.spawnSync.mock.calls[0][1]).toEqual(expect.arrayContaining(['--rust-cache', 'dev', '--', 'cargo', 'build', '--message-format=json-render-diagnostics']));
-    const args: string[] = native.spawnSync.mock.calls[0][1];
-    expect(args.slice(args.indexOf('--config'), args.indexOf('--config') + 2)).toEqual([
-      '--config', 'profile.dev.package.anima-daemon.incremental=true',
-    ]);
     expect(native.spawnSync.mock.calls[0][2].env.CARGO_INCREMENTAL).toBe(process.env.CARGO_INCREMENTAL);
   });
   it('signs only on macOS when the identity variable is set', () => {

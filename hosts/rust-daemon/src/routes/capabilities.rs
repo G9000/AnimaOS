@@ -233,6 +233,14 @@ fn metadata(name: &str) -> (&'static str, Vec<&'static str>) {
             "productivity",
             vec!["A connected account and permission to read it."],
         ),
+        "discord_read" | "telegram_read" => (
+            "productivity",
+            vec!["A connected bot. It sees only what that bot is allowed to see."],
+        ),
+        "discord_change" | "telegram_change" => (
+            "productivity",
+            vec!["A connected bot with the platform permission for the action, and current Exec approval. People let in only by a server role or a group can direct it only inside their own conversation. Hard-to-undo actions ask even in Full access."],
+        ),
         crate::tools::PLAN_TOOL => (
             "utility",
             vec!["In Plan mode, changes wait for the owner to choose Start plan, even in Unrestricted."],

@@ -72,10 +72,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
-          components: rustfmt
+      # Lint runs three Rust tasks at once. Without this, each one downloads the
+      # version in rust-toolchain.toml and they break each other's download.
+      - name: Install the pinned Rust version
+        run: rustup toolchain install --no-self-update
       - name: Check formatting of changed files
         shell: bash
         run: git diff --name-only --diff-filter=ACMR -z remotes/origin/main...HEAD | xargs -0 -r bun x prettier --check --ignore-unknown

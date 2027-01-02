@@ -1,7 +1,10 @@
 import { readdir, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-export const RUST_CACHE_WARNING_BYTES = 32 * 1024 ** 3;
+const GIB = 1024 ** 3;
+export const RUST_CACHE_WARNING_BYTES = 64 * GIB;
+// Why: each worktree keeps its own cache, so a lower limit keeps them affordable together.
+export const WORKTREE_RUST_CACHE_BYTES = 32 * GIB;
 const CACHE_SCAN_BATCH_SIZE = 128;
 
 export function resolveRustCacheDir(workspaceRoot: string): string {
@@ -52,6 +55,6 @@ export async function measureRustCacheBytes(cacheDir: string): Promise<number> {
 export function rustCacheSizeWarning(bytes: number): string | null {
   if (bytes < RUST_CACHE_WARNING_BYTES) return null;
 
-  const gib = (bytes / 1024 ** 3).toFixed(1);
-  return `Rust build cache is ${gib} GiB by summed file size (warning threshold: 32 GiB). Run bun run rust:cache:clean to remove compiler outputs; files outside target/cargo are preserved.`;
+  const gib = (bytes / GIB).toFixed(1);
+  return `Rust build cache is ${gib} GiB by summed file size (warning threshold: ${RUST_CACHE_WARNING_BYTES / GIB} GiB). Run bun run rust:cache:clean to remove compiler outputs; files outside target/cargo are preserved.`;
 }

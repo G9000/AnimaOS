@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { useCallback, useMemo, useState, type RefObject } from 'react';
 import type { WorkspaceFileEntry } from '@animaos/sdk';
+import { useResource } from './useResource';
 import { useLatest } from './useLatest';
 import { useRenderScope } from './useRenderScope';
 import { useResetOnChange } from './useResetOnChange';
@@ -43,10 +44,6 @@ export function useWorkspaceMentions(
   chatKey: string,
 ) {
   const [caret, setCaret] = useState(0);
-  const [files, setFiles] = useState<readonly WorkspaceFileEntry[] | null>(
-    null,
-  );
-  const [listError, setListError] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const scope = useRenderScope(chatKey);
@@ -63,27 +60,11 @@ export function useWorkspaceMentions(
   const open = mention !== null;
   const list = source?.list;
 
-  useResetOnChange([open, list, chatKey], () => {
-    setFiles(null);
-    setListError(false);
-  });
-  useEffect(() => {
-    if (!open || !list) return;
-    let current = true;
-    list().then(
-      (found) => {
-        if (!current || latest.current !== scope) return;
-        setFiles(found);
-        setListError(false);
-      },
-      () => {
-        if (current && latest.current === scope) setListError(true);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [open, list, scope, latest]);
+  const load = useMemo(() => {
+    void scope;
+    return open && list ? () => list() : null;
+  }, [open, list, scope]);
+  const { data: files = null, error: listError } = useResource(load);
 
   const syncCaret = useCallback(() => {
     const input = field.current;
@@ -94,7 +75,7 @@ export function useWorkspaceMentions(
   }, [field]);
 
   const matches = mention && files ? matchFiles(files, mention.query) : [];
-  const status = listError
+  const status = listError !== undefined
     ? 'Workspace files could not be loaded. Press Esc to keep typing or use Send to send as text.'
     : files === null
       ? 'Looking for files…'

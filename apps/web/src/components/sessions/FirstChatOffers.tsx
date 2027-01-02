@@ -1,13 +1,8 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type MouseEvent,
-  type ReactNode,
-} from 'react';
+import { useCallback, useState, type MouseEvent, type ReactNode } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import type { SystemStatus } from '@animaos/sdk';
 
+import { useResource } from '../../hooks/useResource';
 import { systemApi } from '../../lib/daemon-api';
 import type { FirstChatOffer } from '../../lib/first-chat';
 import { PhosphorIcon } from '../PhosphorIcon';
@@ -77,48 +72,30 @@ export function FirstChatOffers({
   onOpenProfile,
   client = systemApi,
 }: FirstChatOffersProps) {
-  const [autostart, setAutostart] = useState<'unknown' | 'off' | 'busy' | 'on'>(
-    'unknown',
-  );
+  const [change, setChange] = useState<'busy' | 'on' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
-  // Why: the owner's own change is newer than any read still on its way.
-  const taken = useRef(false);
   const offered = !closed.includes('autostart');
-
-  useEffect(() => {
-    if (!active || !offered || taken.current) return;
-    let current = true;
-    client.status().then(
-      (status) => {
-        if (current && !taken.current)
-          setAutostart(
-            status.supervised !== false && !status.autostart
-              ? 'off'
-              : 'unknown',
-          );
-      },
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [active, offered, client]);
+  const readStatus = useCallback(() => client.status(), [client]);
+  const { data: status } = useResource(readStatus, {
+    enabled: active && offered && change === null,
+  });
+  const canOffer =
+    status !== undefined && status.supervised !== false && !status.autostart;
+  const autostart = change ?? (canOffer ? 'off' : 'unknown');
 
   const turnOn = async () => {
     if (autostart !== 'off') return;
-    taken.current = true;
-    setAutostart('busy');
+    setChange('busy');
     setError(null);
     try {
       const status = await client.setAutostart(true);
       if (status.supervised === false || !status.autostart)
         throw new Error('Start at login is still off.');
-      setAutostart('on');
+      setChange('on');
       onClose('autostart');
     } catch (caught) {
-      taken.current = false;
-      setAutostart('off');
+      setChange(null);
       setError(
         caught instanceof Error ? caught.message : 'Something went wrong.',
       );

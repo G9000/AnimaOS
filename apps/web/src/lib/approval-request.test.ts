@@ -109,6 +109,18 @@ describe('what not being asked again covers', () => {
     expect(coverage('web_fetch', { kind: 'domain', value: 'a.test' })).toBe(
       'a.test and its subdomains',
     );
+    expect(
+      coverage('discord_change', {
+        kind: 'command_prefix',
+        value: 'POST channels/:id/messages',
+      }),
+    ).toBe('Discord actions like “POST channels/:id/messages”');
+    expect(
+      coverage('telegram_change', {
+        kind: 'command_prefix',
+        value: 'sendPoll',
+      }),
+    ).toBe('Telegram action “sendPoll”');
   });
 
   it('needs a value unless it covers everything', () => {

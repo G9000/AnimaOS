@@ -1,6 +1,7 @@
-import { createContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useMemo } from 'react';
 import type { Approval } from '@animaos/sdk';
 
+import { useResourceData } from '../hooks/useResource';
 import { daemon } from './daemon-api';
 import type { ToolStep } from './transcript';
 
@@ -15,42 +16,29 @@ export function useDecidedApprovals(
   sessionId: string | null,
   settled: string | null,
 ): readonly Approval[] {
-  const [read, setRead] = useState<{
-    key: string;
-    approvals: readonly Approval[];
-  } | null>(null);
-  const key = `${agentId}\u0000${sessionId ?? ''}`;
-  useEffect(() => {
-    if (!sessionId || settled === null) return;
-    const controller = new AbortController();
-    daemon
-      .listApprovals({
+  const load = useMemo(() => {
+    if (!sessionId) return null;
+    return async (signal: AbortSignal): Promise<readonly Approval[]> => {
+      const page = await daemon.listApprovals({
         status: 'decided',
         agentId,
         limit: MAX_DECIDED,
-        signal: controller.signal,
-      })
-      .then((page) => {
-        if (controller.signal.aborted) return;
-        setRead({
-          key,
-          approvals: page.approvals
-            .filter(
-              (approval) =>
-                approval.sessionId === sessionId &&
-                approval.resolution !== null &&
-                approval.resolution.resolvedBy !== 'restart',
-            )
-            .sort((left, right) => left.createdAtMs - right.createdAtMs),
-        });
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [agentId, sessionId, settled, key]);
-  return useMemo(
-    () => (read?.key === key ? read.approvals : NONE),
-    [read, key],
-  );
+        signal,
+      });
+      return page.approvals
+        .filter(
+          (approval) =>
+            approval.sessionId === sessionId &&
+            approval.resolution !== null &&
+            approval.resolution.resolvedBy !== 'restart',
+        )
+        .sort((left, right) => left.createdAtMs - right.createdAtMs);
+    };
+  }, [agentId, sessionId]);
+  return useResourceData(load, NONE, {
+    enabled: settled !== null,
+    version: settled,
+  }).data;
 }
 
 // Why: a provider may reuse a call id, so each request belongs to one step.

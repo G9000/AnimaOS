@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const dependencies = vi.hoisted(() => ({ lease: vi.fn(), spawn: vi.fn(), stop: vi.fn() }));
+const dependencies = vi.hoisted(() => ({ admit: vi.fn(), leave: vi.fn(), lease: vi.fn(), spawn: vi.fn(), stop: vi.fn() }));
+vi.mock('./build-gate.js', () => ({ admitRustBuild: dependencies.admit, BUILD_ADMITTED_ENV: 'ANIMA_RUST_BUILD_ADMITTED' }));
 vi.mock('./rust-cache-maintenance.js', () => ({ withRustCacheLease: dependencies.lease }));
 vi.mock('./process.js', () => ({ spawnManagedProcess: dependencies.spawn, stopManagedProcess: dependencies.stop }));
 import { runTask } from './task.js';
@@ -19,6 +20,8 @@ beforeEach(() => {
     try { return await run({ targetDir: options.targetDir, env: { CARGO_TARGET_DIR: options.targetDir } }); }
     finally { held = false; }
   });
+  dependencies.leave.mockReset();
+  dependencies.admit.mockReset().mockResolvedValue(dependencies.leave);
   dependencies.stop.mockReset().mockResolvedValue(undefined);
   dependencies.spawn.mockReset().mockImplementation(() => {
     const child = Object.assign(new EventEmitter(), { exitCode: null as number | null, pid: 12345 });
@@ -93,9 +96,24 @@ describe('Rust cache task integration', () => {
     }
   });
 
+  it('waits for its turn before touching the cache, tells nested commands and passes the turn on', async () => {
+    dependencies.admit.mockImplementationOnce(async () => {
+      expect(dependencies.lease).not.toHaveBeenCalled();
+      return dependencies.leave;
+    });
+    dependencies.lease.mockRejectedValueOnce(new Error('cache is over its limit'));
+    await expect(runTask('cargo', ['build'])).rejects.toThrow('cache is over its limit');
+    expect(dependencies.leave).toHaveBeenCalledOnce();
+    await runTask('cargo', ['build']);
+    expect(dependencies.spawn.mock.calls[0][0].env.ANIMA_RUST_BUILD_ADMITTED).toBe('1');
+    expect(dependencies.leave).toHaveBeenCalledTimes(2);
+  });
+
   it('protects an idle app runtime without making it the victim of another build exceeding the budget', async () => {
     await runTask('anima-daemon.exe', [], { rustCache: 'dev', rustCacheMonitor: false });
     expect(dependencies.lease.mock.calls[0][0].monitor).toBe(false);
+    expect(dependencies.admit).not.toHaveBeenCalled();
+    expect(dependencies.spawn.mock.calls[0][0].env.ANIMA_RUST_BUILD_ADMITTED).toBeUndefined();
   });
 
   it.each([['bench'], ['build', '-r'], ['test', '-r']])('protects Cargo release output for %j', async (...args) => {

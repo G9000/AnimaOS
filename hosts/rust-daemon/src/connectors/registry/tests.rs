@@ -39,6 +39,7 @@ fn batch() -> TelegramUpdateBatch {
                 display_name: Some("Sender".into()),
             },
             chat: chat(),
+            details: Default::default(),
         }],
     }
 }

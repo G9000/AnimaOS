@@ -238,6 +238,13 @@ impl DiscordConnectorRecord {
             .room_id;
         self.destination_for_room(room)
     }
+    pub(crate) fn destination_for_session(&self, session: &str) -> Option<Self> {
+        let room = std::iter::once(&self.room_id)
+            .filter(|_| !self.bot_wide)
+            .chain(self.conversations.iter().map(|v| &v.room_id))
+            .find(|room| crate::sessions::session_id_for_room(room) == session)?;
+        self.destination_for_room(room)
+    }
     pub(crate) fn owns_room(&self, room: &str) -> bool {
         (!self.bot_wide && self.room_id == room)
             || self.conversations.iter().any(|v| v.room_id == room)

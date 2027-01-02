@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
+import { useResource } from '../../hooks/useResource';
 import { daemon } from '../../lib/daemon-api';
 import { primaryBtnCls } from '../ui-bits';
 
@@ -14,6 +15,15 @@ export interface KeyProvider {
 function errorText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
+
+const NONE: ReadonlySet<string> = new Set();
+
+const loadUnsaved = async () => {
+  const { providers } = await daemon.providerKeys();
+  return new Set(
+    providers.filter((pool) => !pool.persisted).map((pool) => pool.id),
+  );
+};
 
 // Why: the key is held only while typed and is never logged or shown again.
 export function AddKeyForm({
@@ -36,26 +46,9 @@ export function AddKeyForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const onboarding = variant === 'onboarding';
-  const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
-
-  useEffect(() => {
-    if (!warnIfNotPersisted) return;
-    let live = true;
-    daemon
-      .providerKeys()
-      .then(({ providers: pools }) => {
-        if (live)
-          setUnsaved(
-            new Set(
-              pools.filter((pool) => !pool.persisted).map((pool) => pool.id),
-            ),
-          );
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [warnIfNotPersisted]);
+  const { data: unsaved = NONE } = useResource<ReadonlySet<string>>(
+    warnIfNotPersisted ? loadUnsaved : null,
+  );
 
   const fallbackProvider = providers[0]?.id ?? '';
   if (

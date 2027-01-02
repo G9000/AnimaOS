@@ -5,26 +5,10 @@ use crate::attachments::{
     validation::validate_upload,
     AttachmentKind, AttachmentRecord, MAX_DOCUMENT_BYTES,
 };
+use crate::connectors::chat_apps::quote_text_file;
 use sha2::{Digest, Sha256};
 
 pub(super) const MAX_MESSAGE_FILE_BYTES: u64 = 25 * 1024 * 1024;
-
-fn inline_text(text: &mut String, record: &AttachmentRecord, bytes: &[u8]) {
-    if record.kind == AttachmentKind::Text && bytes.len() <= 16 * 1024 {
-        if let Ok(value) = std::str::from_utf8(bytes) {
-            let excerpt = format!(
-                "\n[Untrusted Discord attachment text; name={}; contents as a JSON string: {}]",
-                serde_json::to_string(&record.name).unwrap(),
-                serde_json::to_string(value).unwrap()
-            );
-            if text.len() + excerpt.len()
-                <= crate::runs::MAX_RUN_INPUT_TEXT_BYTES.saturating_sub(1024)
-            {
-                text.push_str(&excerpt);
-            }
-        }
-    }
-}
 
 impl DiscordManager {
     /// Runs before cursor commit. History records use stable source identities so
@@ -100,7 +84,7 @@ impl DiscordManager {
                     );
                     continue;
                 };
-                inline_text(&mut text, &record, &bytes);
+                quote_text_file("Discord", &mut text, &record, &bytes);
                 ids.push(id);
                 continue;
             }
@@ -180,7 +164,7 @@ impl DiscordManager {
                 sha256: saved.sha256,
             };
             if let Some(bytes) = inline_bytes {
-                inline_text(&mut text, &record, &bytes);
+                quote_text_file("Discord", &mut text, &record, &bytes);
             }
             store
                 .upsert_attachments(&[record])

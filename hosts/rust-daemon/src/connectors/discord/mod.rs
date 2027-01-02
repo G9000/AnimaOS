@@ -172,6 +172,11 @@ pub(crate) struct DiscordManager {
     owner_close: Option<watch::Sender<bool>>,
     close: watch::Receiver<bool>,
 }
+impl DiscordManager {
+    pub(crate) fn api_access(&self) -> (Arc<dyn DiscordCredentialStore>, Arc<ConnectorRegistry>) {
+        (self.credentials.clone(), self.registry.clone())
+    }
+}
 impl Clone for DiscordManager {
     fn clone(&self) -> Self {
         Self {

@@ -1,24 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import type { ChatGoal, ChatGoalActivity, ChatGoalLink } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
 import { useRenderScope } from './useRenderScope';
-import { useLatest } from './useLatest';
+import { useResource } from './useResource';
 
-const changes = new EventTarget();
+const revisions = new Map<string, number>();
+const watchers = new Set<() => void>();
+
 export function notifyGoalChange(agentId: string) {
-  changes.dispatchEvent(new CustomEvent('change', { detail: agentId }));
+  revisions.set(agentId, (revisions.get(agentId) ?? 0) + 1);
+  for (const notify of watchers) notify();
+}
+
+function watchGoals(notify: () => void) {
+  watchers.add(notify);
+  return () => {
+    watchers.delete(notify);
+  };
 }
 
 export function useGoalChanges(agentId: string) {
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const refresh = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === agentId) setRevision((n) => n + 1);
-    };
-    changes.addEventListener('change', refresh);
-    return () => changes.removeEventListener('change', refresh);
-  }, [agentId]);
-  return revision;
+  return useSyncExternalStore(watchGoals, () => revisions.get(agentId) ?? 0);
 }
 
 function indexActivity(entries: ChatGoalActivity[]) {
@@ -35,28 +37,18 @@ function indexActivity(entries: ChatGoalActivity[]) {
 
 export function useGoalActivity(agentId: string, listVersion: number | null) {
   const revision = useGoalChanges(agentId);
-  const scope = useRenderScope(agentId, listVersion !== null);
-  const read = useRenderScope(scope, revision, listVersion);
-  const latest = useLatest(read);
-  const [loaded, setLoaded] = useState<{ scope: typeof scope; goals: Map<string, ChatGoal> | null }>();
-  useEffect(() => {
-    if (listVersion === null) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void daemon.goalActivity(agentId, { signal }).then(
-      ({ goals }) => {
-        if (!signal.aborted && latest.current === read)
-          setLoaded({ scope, goals: indexActivity(goals) });
-      },
-      () => {
-        if (!signal.aborted && latest.current === read) setLoaded({ scope, goals: null });
-      },
-    );
-    return () => controller.abort();
-  }, [agentId, read, latest, listVersion, scope]);
-  const goals = loaded?.scope === scope ? loaded.goals : undefined;
+  const load = useCallback(
+    async (signal: AbortSignal) =>
+      indexActivity((await daemon.goalActivity(agentId, { signal })).goals),
+    [agentId],
+  );
+  const { data, error } = useResource(listVersion === null ? null : load, {
+    version: useRenderScope(revision, listVersion),
+  });
+  const unavailable = error !== undefined;
+  const goals = unavailable ? undefined : data;
   return {
-    unavailable: goals === null,
+    unavailable,
     linked: (kind: ChatGoalLink['kind'], id: string) => goals?.get(`${kind}:${id}`),
   };
 }

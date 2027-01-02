@@ -71,6 +71,10 @@ impl ConnectorRegistry {
         }
     }
 
+    pub(crate) fn telegram_native(&self) -> &dyn TelegramTransport {
+        self.telegram.as_ref()
+    }
+
     /// Passive preflight access for native channel metadata/history operations.
     pub(crate) fn discord_native(&self) -> Option<&dyn DiscordTransport> {
         self.discord.as_deref()

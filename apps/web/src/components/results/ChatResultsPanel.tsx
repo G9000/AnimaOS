@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import type {
   Calculation,
   ChatResult,
   ChatResultPayload,
   ChatResultsClient,
 } from '@animaos/sdk';
+import { useResource } from '../../hooks/useResource';
 import { daemon } from '../../lib/daemon-api';
 import { MarkdownMessage } from '../MarkdownMessage';
-import { useLatest } from '../../hooks/useLatest';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import { useRenderScope } from '../../hooks/useRenderScope';
 import { TrackerResult } from './TrackerResult';
@@ -15,12 +15,12 @@ import { InteractiveResultEditor } from './InteractiveResultEditor';
 
 type ResultsApi = Pick<ChatResultsClient, 'list' | 'pin'> &
   Partial<Pick<ChatResultsClient, 'save'>>;
-type ResultsState = {
-  scope: string;
+interface ResultsRead {
   results: ChatResult[];
-  error: string | null;
-  loading: boolean;
-};
+  problem: string | null;
+}
+
+const NO_RESULTS: ChatResult[] = [];
 
 export function useChatResults({
   agentId,
@@ -37,89 +37,50 @@ export function useChatResults({
 }) {
   const { generation } = useRenderScope(agentId, sessionId, clearGeneration);
   const scope = JSON.stringify([agentId, sessionId, clearGeneration, generation]);
-  const currentScope = useLatest(scope);
-  const [state, setState] = useState<ResultsState>({
-    scope,
-    results: [],
-    error: null,
-    loading: true,
-  });
-  const [retry, setRetry] = useState(0);
+  const load = useCallback(
+    async (
+      signal: AbortSignal,
+      current: () => ResultsRead | undefined,
+    ): Promise<ResultsRead> => {
+      const response = await api.list(agentId, sessionId, { signal });
+      if (
+        response.clearGeneration !== clearGeneration ||
+        response.results.some(
+          (result) => !owns(result, agentId, sessionId, clearGeneration),
+        )
+      )
+        return {
+          results: [],
+          problem: 'The conversation changed; refresh its results.',
+        };
+      const shown = current()?.results;
+      return {
+        problem: null,
+        results: response.results.map(
+          (result) =>
+            shown?.find(
+              (old) => old.id === result.id && old.revision > result.revision,
+            ) ?? result,
+        ),
+      };
+    },
+    [api, agentId, sessionId, clearGeneration],
+  );
+  const { data, error, loading, isCurrent, refresh, setData, setError } =
+    useResource(load, { version: refreshKey });
+  const replaceResult = (saved: ChatResult) => {
+    setData((known) => ({
+      problem: null,
+      results: (known?.results ?? NO_RESULTS).map((old) =>
+        old.id === saved.id && old.revision <= saved.revision ? saved : old,
+      ),
+    }));
+    setError(undefined);
+  };
   const [pending, setPending] = useState<{ scope: string; id: string } | null>(
     null,
   );
   const mutation = useRef<string | null>(null);
-  useResetOnChange(
-    [agentId, sessionId, clearGeneration, scope, refreshKey, retry, api],
-    () => {
-      setState((previous) => ({
-        scope,
-        results: previous.scope === scope ? previous.results : [],
-        error: null,
-        loading: true,
-      }));
-    },
-  );
-  useEffect(() => {
-    const abort = new AbortController();
-    let active = true;
-    api
-      .list(agentId, sessionId, { signal: abort.signal })
-      .then((response) => {
-        if (!active || currentScope.current !== scope) return;
-        if (
-          response.clearGeneration !== clearGeneration ||
-          response.results.some(
-            (result) => !owns(result, agentId, sessionId, clearGeneration),
-          )
-        ) {
-          setState({
-            scope,
-            results: [],
-            loading: false,
-            error: 'The conversation changed; refresh its results.',
-          });
-          return;
-        }
-        setState((previous) => ({
-          scope,
-          loading: false,
-          error: null,
-          results: response.results.map((result) => {
-            const newer =
-              previous.scope === scope
-                ? previous.results.find(
-                    (old) =>
-                      old.id === result.id && old.revision > result.revision,
-                  )
-                : null;
-            return newer ?? result;
-          }),
-        }));
-      })
-      .catch((error: unknown) => {
-        if (active && currentScope.current === scope)
-          setState((previous) => ({
-            scope,
-            results: previous.scope === scope ? previous.results : [],
-            loading: false,
-            error: errorText(error),
-          }));
-      });
-    return () => {
-      active = false;
-      abort.abort();
-    };
-  }, [
-    agentId,
-    sessionId,
-    clearGeneration,
-    scope,
-    refreshKey,
-    retry,
-    api,
-    currentScope,
-  ]);
 
   async function pin(result: ChatResult) {
     if (
@@ -136,39 +97,19 @@ export function useChatResults({
         expectedRevision: result.revision,
         pinned: !result.pinned,
       });
-      if (currentScope.current !== scope) return;
       if (
         !owns(response.result, agentId, sessionId, clearGeneration) ||
         response.result.id !== result.id
       ) {
-        setState({
-          scope,
+        setData({
           results: [],
-          loading: false,
-          error: 'The saved result no longer belongs to this conversation.',
+          problem: 'The saved result no longer belongs to this conversation.',
         });
         return;
       }
-      setState((previous) =>
-        previous.scope !== scope
-          ? previous
-          : {
-              ...previous,
-              error: null,
-              results: previous.results.map((old) =>
-                old.id === result.id && old.revision <= response.result.revision
-                  ? response.result
-                  : old,
-              ),
-            },
-      );
+      replaceResult(response.result);
     } catch (error) {
-      if (currentScope.current === scope)
-        setState((previous) =>
-          previous.scope !== scope
-            ? previous
-            : { ...previous, error: errorText(error) },
-        );
+      setError(error ?? null);
     } finally {
       if (mutation.current === scope) mutation.current = null;
       setPending((previous) =>
@@ -201,24 +142,12 @@ export function useChatResults({
         payload,
       });
       if (
-        currentScope.current !== scope ||
+        !isCurrent() ||
         !owns(response.result, agentId, sessionId, clearGeneration) ||
         response.result.id !== result.id
       )
         throw new Error('The conversation changed while saving.');
-      setState((previous) =>
-        previous.scope !== scope
-          ? previous
-          : {
-              ...previous,
-              error: null,
-              results: previous.results.map((old) =>
-                old.id === result.id && old.revision <= response.result.revision
-                  ? response.result
-                  : old,
-              ),
-            },
-      );
+      replaceResult(response.result);
       return response.result;
     } finally {
       if (mutation.current === scope) mutation.current = null;
@@ -229,16 +158,16 @@ export function useChatResults({
       );
     }
   }
-  const visible =
-    state.scope === scope
-      ? state
-      : { scope, results: [], loading: true, error: null };
   return {
-    ...visible,
+    results: data?.results ?? NO_RESULTS,
+    loading,
+    error: loading
+      ? null
+      : (data?.problem ?? (error === undefined ? null : errorText(error))),
     pendingId: pending?.scope === scope ? pending.id : null,
     pin,
     save: api.save ? save : undefined,
-    refresh: () => setRetry((n) => n + 1),
+    refresh,
   };
 }
 

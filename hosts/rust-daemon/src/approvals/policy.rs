@@ -8,6 +8,7 @@ use super::{
     ApprovalMatcher, ApprovalPolicy, ApprovalRule, MatcherKind, PolicyAction, RiskClass,
     SessionAllowance, MATCHER_KIND_NOT_FOR_TOOL, MATCHER_VALUE_INVALID, MAX_MATCHER_VALUE_CHARS,
 };
+use crate::connectors::chat_apps;
 
 /// Tools that only read (spec §7.1). `load_skill` and `list_automations`
 /// arrive in M5 and M6.
@@ -44,6 +45,8 @@ const READ_TOOLS: &[&str] = &[
     "wait_helper_runs",
     "calendar_list_events",
     "mail_list_messages",
+    chat_apps::DISCORD_READ,
+    chat_apps::TELEGRAM_READ,
     "connected_search",
     "search_conversations",
     "read_conversation_window",
@@ -112,6 +115,10 @@ const EXEC_TOOLS: &[&str] = &[
     "run_workflow_template",
     "execute_code",
     "execution_run",
+    // Why: one tool reaches everything from a reaction to a ban, so it is
+    // judged like a command and rules can cover one kind of action.
+    chat_apps::DISCORD_CHANGE,
+    chat_apps::TELEGRAM_CHANGE,
     "bash",
     "bg_start",
     "bg_stop",
@@ -278,9 +285,13 @@ pub(crate) fn is_classified(tool: &str) -> bool {
 pub(crate) fn matcher_kinds(tool: &str) -> &'static [MatcherKind] {
     match tool {
         name if crate::tools::desktop::is_tool(name) => &[],
-        "bash" | "bg_start" | "app_start" | "acp_start" | "acp_execute" => {
-            &[MatcherKind::CommandPrefix, MatcherKind::Any]
-        }
+        "bash"
+        | "bg_start"
+        | "app_start"
+        | "acp_start"
+        | "acp_execute"
+        | chat_apps::DISCORD_CHANGE
+        | chat_apps::TELEGRAM_CHANGE => &[MatcherKind::CommandPrefix, MatcherKind::Any],
         "write_file" | "edit_file" | "multi_edit" | "acp_edit" => {
             &[MatcherKind::PathGlob, MatcherKind::Any]
         }
@@ -306,6 +317,10 @@ pub(crate) fn matcher_matches(matcher: &ApprovalMatcher, call: &ToolCall) -> boo
     }
     match matcher.kind {
         MatcherKind::Any => true,
+        MatcherKind::CommandPrefix if chat_apps::is_change(&call.name) => {
+            chat_apps::approval_action(call)
+                .is_some_and(|action| command_has_prefix(&action, &matcher.value))
+        }
         MatcherKind::CommandPrefix => string_arg(call, "command")
             .is_some_and(|command| command_has_prefix(command, &matcher.value)),
         MatcherKind::PathGlob => {
@@ -516,6 +531,9 @@ pub(crate) fn suggested_matcher(call: &ToolCall) -> ApprovalMatcher {
         return ApprovalMatcher::any();
     };
     let value = match kind {
+        MatcherKind::CommandPrefix if chat_apps::is_change(&call.name) => {
+            chat_apps::approval_action(call)
+        }
         MatcherKind::CommandPrefix => string_arg(call, "command").map(command_suggestion),
         MatcherKind::PathGlob => string_arg(call, "file_path").map(path_suggestion),
         MatcherKind::Domain => string_arg(call, "url").and_then(http_host),
@@ -629,23 +647,23 @@ pub(crate) fn evaluate_with_floor(
                 allowance.tool == call.name && matcher_matches(&allowance.matcher, call)
             })
     };
+    let hard_to_undo = || match evaluate(policy, rules, allowances, call) {
+        Verdict::Deny => Verdict::Deny,
+        Verdict::Allow if autonomy.mode == super::autonomy::AutonomyMode::Unrestricted => {
+            Verdict::Allow
+        }
+        _ if covered() => Verdict::Allow,
+        _ => Verdict::Ask,
+    };
     if let Some(command) = command_of(call) {
         match floor(command, autonomy) {
             Floor::Blocked(_) => return Verdict::Deny,
-            Floor::Dangerous(_) => {
-                return match evaluate(policy, rules, allowances, call) {
-                    Verdict::Deny => Verdict::Deny,
-                    Verdict::Allow
-                        if autonomy.mode == super::autonomy::AutonomyMode::Unrestricted =>
-                    {
-                        Verdict::Allow
-                    }
-                    _ if covered() => Verdict::Allow,
-                    _ => Verdict::Ask,
-                };
-            }
+            Floor::Dangerous(_) => return hard_to_undo(),
             Floor::Ordinary => {}
         }
+    }
+    if chat_apps::is_hard_to_undo(call) {
+        return hard_to_undo();
     }
     if call.name == crate::tools::PLAN_TOOL && autonomy.is_free() {
         return match policy.action(risk_class(&call.name)) {
@@ -1429,6 +1447,32 @@ mod tests {
             evaluate_with_floor(&strict_policy, &[], &[], &run("npm test"), &strict),
             Verdict::Ask
         );
+        let discord = |method: &str, path: &str| {
+            call("discord_change", &[("method", method), ("path", path)])
+        };
+        let ban = discord("PUT", "guilds/1/bans/2");
+        let send = discord("POST", "channels/1/messages");
+        let judge = |policy, rules: &[&ApprovalRule], call: &ToolCall, autonomy| {
+            evaluate_with_floor(policy, rules, &[], call, autonomy)
+        };
+        assert_eq!(judge(&free_policy, &[], &send, &free), Verdict::Allow);
+        assert_eq!(judge(&free_policy, &[], &ban, &free), Verdict::Ask);
+        assert_eq!(judge(&strict_policy, &[], &send, &strict), Verdict::Ask);
+        let suggestion = suggested_matcher(&send);
+        assert_eq!(suggestion.value, "POST channels/:id/messages");
+        let messages = rule("discord_change", suggestion);
+        let elsewhere = discord("POST", "channels/9/messages");
+        assert_eq!(
+            judge(&strict_policy, &[&messages], &elsewhere, &strict),
+            Verdict::Allow
+        );
+        assert_eq!(
+            judge(&strict_policy, &[&messages], &ban, &strict),
+            Verdict::Ask
+        );
+        let telegram = call("telegram_change", &[("method", "banChatMember")]);
+        assert_eq!(suggested_matcher(&telegram).value, "banChatMember");
+        assert_eq!(judge(&free_policy, &[], &telegram, &free), Verdict::Ask);
         // A plan is shown in Free and asked in Strict.
         let plan = call(crate::tools::PLAN_TOOL, &[("title", "Fix it")]);
         assert_eq!(

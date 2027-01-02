@@ -15,6 +15,29 @@ Use the invite to install the bot in your server, then save and activate the con
 
 Bot messages and webhooks cannot trigger the assistant. Channel names, display names and message text are untrusted conversation content; they never grant permission.
 
+## What the agent can do in Discord
+
+Connecting a bot gives the agent two tools. `discord_read` reads anything the bot can see. `discord_change` does anything the bot is allowed to do. They follow Discord's own API, so the agent is not held to a fixed list of actions. For example, it can:
+
+- send, edit, pin and delete messages, with embeds, files, polls, link buttons and reactions
+- start threads and forum posts, and search channels and members
+- create and change channels, roles, permissions, events, emoji, stickers, sounds, webhooks and invites
+- time out, kick or ban members and read the audit log
+- send a private message to someone who shares a server with the bot
+- save an attachment to the workspace, including voice and video files
+
+Three limits apply, in this order:
+
+1. **The bot's Discord permissions.** The **Add to Discord** link asks for every permission these actions use, except Administrator. Untick any you do not want on Discord's screen. A bot added before this change keeps its old permissions until you open the link again or edit its role. Discord also never lets a bot act on a role above its own.
+2. **Your permission mode.** Read only allows reading. Operate asks before each change, and **Always allow** covers that one kind of action. Full access asks only before actions that are hard to undo, such as banning someone or deleting a channel. Unrestricted does not ask.
+3. **Who is asking.** You, your schedules and the people you list by name can direct the bot anywhere. People let in by a server role can only use it to talk in the channel they are writing in. They cannot delete or pin messages, notify everyone, or get around this with a schedule: a schedule they ask for still delivers its report but cannot act elsewhere. Background workflows cannot act in chat apps while a role or a Telegram group is allowed in. If you limited the connection to one server, no one can reach outside it.
+
+Allowed channels control where people can start a conversation. They do not limit where the agent can act when you ask it to.
+
+Your bot token never reaches the model. Webhook secrets are hidden from it too. The agent does not repeat a change when Discord's answer was lost; it checks first.
+
+Changing the permission mode to **Custom** keeps the tool list you choose. An agent already on Custom gets these tools when you connect a bot. For a bot that was already connected, add them under **Connected work**.
+
 ## Files and images
 
 Authorized participants can attach files to a mention in a server channel, or upload without a caption in a thread where Anima already participates (unless thread mentions are required). A configured workspace is required. Files are saved under `uploads/YYYY-MM-DD/` and bound to that conversation; saved inputs survive restart. Existing sender, role and channel restrictions apply before downloading.
@@ -23,7 +46,7 @@ Supported inputs are PNG/JPEG/GIF/WebP images (10 MiB each), UTF-8 text/Markdown
 
 Vision-capable models receive verified images through the existing attachment pipeline; other models receive an unavailable-image notice. Small text files (up to 16 KiB, within the message budget) are included as untrusted quoted data. Larger text files can be opened with `read_file` when the agent has that tool. Selected PDF/DOCX/XLSX documents use the existing bounded extraction limits; PDF excerpts cover the text layer only. Other saved Office formats are not automatically interpreted.
 
-Incoming files stay bound to their conversation. Replies return to the originating channel or thread as text.
+Incoming files stay bound to their conversation. Ordinary replies return to the originating channel or thread as text. Ask the agent to send a file, picture or embed when you want more than text.
 
 ## Home channel
 
@@ -33,7 +56,9 @@ Changing the home affects future output. Already prepared deliveries retain thei
 
 ## Permissions and recovery
 
-The invite requests View Channel, Send Messages, Read Message History, Create Public Threads and Send Messages in Threads. Enable Message Content intent in the Developer Portal. Private threads also require the bot to have access to that thread. This connector does not implement Discord slash commands or voice.
+Enable Message Content intent in the Developer Portal. Private threads also require the bot to have access to that thread.
+
+The bot listens to server messages only. It does not receive private messages, slash commands, taps on buttons and menus, reactions or message edits, and it does not join voice channels.
 
 The daemon owns the persistent Gateway connection and reconciles messages through bounded history scans. Each discovered conversation has its own durable cursor. Very large backlogs and missing permissions can pause reconciliation and appear in status. Message edits or messages deleted before catch-up are not guaranteed to be observed.
 

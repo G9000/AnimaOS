@@ -194,7 +194,7 @@ async fn native_application_check_uses_verified_bot_and_only_accepted_team_owner
     assert_eq!(check.owner_user_ids, vec!["44"]);
     assert_eq!(check.bot.id, "11");
     assert!(check.message_content_enabled);
-    assert_eq!(check.invite_url,"https://discord.com/oauth2/authorize?client_id=11&scope=bot&permissions=309237713920&integration_type=0");
+    assert_eq!(check.invite_url,"https://discord.com/oauth2/authorize?client_id=11&scope=bot&permissions=2913149581257975&integration_type=0");
     assert!(!serde_json::to_string(&check)
         .unwrap()
         .contains("check-fixture"));
@@ -633,4 +633,117 @@ async fn incoming_user_text_is_not_limited_to_bot_reply_size() {
     assert_eq!(batch.messages[0].text, body);
     assert_eq!(batch.next_cursor, "1");
     task.abort();
+}
+
+#[test]
+fn the_invite_asks_for_every_useful_permission_but_never_administrator() {
+    let url = invite_url("11");
+    let bits: u64 = url
+        .split("permissions=")
+        .nth(1)
+        .and_then(|rest| rest.split('&').next())
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(bits & (1 << 3), 0);
+    for needed in [4, 6, 11, 13, 15, 28, 33, 34, 49, 51] {
+        assert_ne!(bits & (1 << needed), 0, "permission bit {needed}");
+    }
+}
+
+fn api_request(method: Method, segments: &[&str], body: ApiBody) -> ApiRequest {
+    ApiRequest {
+        method,
+        segments: segments.iter().map(|part| (*part).to_owned()).collect(),
+        query: vec![],
+        body,
+        reason: None,
+    }
+}
+
+#[tokio::test]
+async fn any_endpoint_can_be_called_and_a_refusal_keeps_its_explanation() {
+    let refusal = serde_json::json!({"message": "Missing Permissions", "code": 50013});
+    let (client, fixture, task) = fixture(vec![
+        (204, String::new(), vec![]),
+        json(serde_json::json!([{"id": "1"}])),
+        (403, refusal.to_string(), vec![]),
+    ])
+    .await;
+    let token = DiscordBotToken::parse("api-fixture").unwrap();
+    let react = ["channels", "1", "messages", "2", "reactions", "👍", "@me"];
+    let mut request = api_request(Method::PUT, &react, ApiBody::Empty);
+    request.reason = Some("tidy up ✓".into());
+    let reply = client.api(&token, &request).await.unwrap();
+    assert_eq!((reply.status, reply.data), (204, serde_json::Value::Null));
+
+    let mut request = api_request(Method::GET, &["guilds", "3", "channels"], ApiBody::Empty);
+    request.query = vec![("query".into(), "a b".into())];
+    assert_eq!(client.api(&token, &request).await.unwrap().status, 200);
+
+    let body = ApiBody::Json(serde_json::json!({"name": "plans"}));
+    let request = api_request(Method::POST, &["guilds", "3", "channels"], body);
+    let reply = client.api(&token, &request).await.unwrap();
+    assert_eq!((reply.status, reply.data), (403, refusal));
+
+    let calls = fixture.calls.lock().unwrap();
+    assert_eq!(
+        calls[0].0,
+        "/api/v10/channels/1/messages/2/reactions/%F0%9F%91%8D/@me"
+    );
+    assert_eq!(calls[0].1, "Bot api-fixture");
+    assert_eq!(calls[1].0, "/api/v10/guilds/3/channels?query=a+b");
+    assert_eq!(calls[2].2, serde_json::json!({"name": "plans"}));
+    task.abort();
+}
+
+#[tokio::test]
+async fn a_lost_change_is_uncertain_and_a_long_route_limit_does_not_silence_the_bot() {
+    let limited = serde_json::json!({"retry_after": 600.0, "global": false}).to_string();
+    let (client, _, task) = fixture(vec![
+        (502, "bad gateway".into(), vec![]),
+        (502, "bad gateway".into(), vec![]),
+        (429, limited, vec![]),
+        json(serde_json::json!({"id": "11", "username": "fixture", "bot": true})),
+    ])
+    .await;
+    let token = DiscordBotToken::parse("api-limit-fixture").unwrap();
+    let rename = api_request(
+        Method::PATCH,
+        &["channels", "1"],
+        ApiBody::Json(serde_json::json!({"name": "x"})),
+    );
+    let read = api_request(Method::GET, &["channels", "1"], ApiBody::Empty);
+    assert_eq!(
+        client.api(&token, &rename).await,
+        Err(DiscordTransportError::Uncertain)
+    );
+    assert_eq!(
+        client.api(&token, &read).await,
+        Err(DiscordTransportError::HttpStatus { status: 502 })
+    );
+    assert_eq!(
+        client.api(&token, &rename).await,
+        Err(DiscordTransportError::RateLimited {
+            retry_after_ms: 600_000,
+            global: false
+        })
+    );
+    // Why: chat replies share this bot and must still go out.
+    client.get_me(&token).await.unwrap();
+    task.abort();
+}
+
+#[test]
+fn only_discords_own_file_hosts_are_fetched() {
+    assert!(api::media_url("https://cdn.discordapp.com/attachments/1/2/a.png?ex=1").is_ok());
+    for url in [
+        "http://cdn.discordapp.com/attachments/1/2/a.png",
+        "https://cdn.discordapp.com.evil.example/a.png",
+        "https://user@cdn.discordapp.com/a.png",
+        "https://cdn.discordapp.com:8443/a.png",
+        "https://127.0.0.1/a.png",
+    ] {
+        assert!(api::media_url(url).is_err(), "{url}");
+    }
 }

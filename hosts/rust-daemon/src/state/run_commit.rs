@@ -78,6 +78,7 @@ impl DaemonState {
                 .and_then(|manager| manager.upgrade()),
         )
         .with_mail(self.mail_manager.as_ref().and_then(|mail| mail.upgrade()))
+        .with_chat_apps(self.chat_apps.clone())
         .with_connected_search(
             self.connected_search_service
                 .as_ref()

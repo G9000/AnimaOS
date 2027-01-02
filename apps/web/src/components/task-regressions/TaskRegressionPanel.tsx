@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type {
   RegressionSuite,
   TaskRegressionConfiguration,
@@ -6,6 +6,8 @@ import type {
   TaskRegressionSuiteSummary,
   TaskRegressionToolPolicy,
 } from '@animaos/sdk';
+import { useResetOnChange } from '../../hooks/useResetOnChange';
+import { useResource } from '../../hooks/useResource';
 import { daemon } from '../../lib/daemon-api';
 import { ghostBtnCls, primaryBtnCls } from '../ui-bits';
 import { TaskRegressionCard } from './TaskRegressionCard';
@@ -94,25 +96,26 @@ export function TaskRegressionPanel({
   );
 }
 
+interface Captured {
+  suites: TaskRegressionSuiteSummary[];
+  configuration: TaskRegressionConfiguration | null;
+}
+
+const NO_SUITES: TaskRegressionSuiteSummary[] = [];
+
 function TaskRegressionForm({
   agentId,
   disabled,
   hasUnsavedChanges,
 }: Required<PanelProps>) {
-  const [suites, setSuites] = useState<TaskRegressionSuiteSummary[]>([]);
   const [suiteId, setSuiteId] = useState('');
-  const [configuration, setConfiguration] =
-    useState<TaskRegressionConfiguration | null>(null);
   const [model, setModel] = useState('');
   const [provider, setProvider] = useState('');
   const [system, setSystem] = useState('');
   const [toolPolicy, setToolPolicy] =
     useState<TaskRegressionToolPolicy>('files');
   const [repetitions, setRepetitions] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [defining, setDefining] = useState(false);
   const [task, setTask] = useState<SimpleTaskDefinition>({
     name: SYNTHETIC_SUITE.name,
@@ -130,42 +133,41 @@ function TaskRegressionForm({
   const startAttempt = useRef<{ signature: string; requestKey: string } | null>(
     null,
   );
-  useEffect(() => {
-    let ignore = false;
-    Promise.all([
+  const load = useCallback(async (): Promise<Captured> => {
+    const [saved, configuration] = await Promise.all([
       daemon.taskRegressions.suites(),
       daemon.taskRegressions.configuration(agentId),
-    ])
-      .then(([saved, config]) => {
-        if (ignore) return;
-        setSuites(saved);
-        setSuiteId(saved[0]?.id ?? '');
-        setConfiguration(config);
-        setModel(config.model);
-        setProvider(config.provider ?? '');
-        setSystem(config.system ?? '');
-      })
-      .catch((caught) => {
-        if (!ignore) setError(errorMessage(caught));
-      })
-      .finally(() => {
-        if (!ignore) setLoading(false);
-      });
-    return () => {
-      ignore = true;
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- revision is the explicit owner refresh trigger.
-  }, [agentId, revision]);
+    ]);
+    return { suites: saved, configuration };
+  }, [agentId]);
+  const {
+    data: captured,
+    error: failure,
+    loading,
+    refresh,
+    setData,
+    setError,
+  } = useResource(load);
+  const suites = captured?.suites ?? NO_SUITES;
+  const configuration = captured?.configuration ?? null;
+  const error = failure === undefined ? null : errorMessage(failure);
+  useResetOnChange([configuration], () => {
+    if (!configuration) return;
+    setSuiteId(suites[0]?.id ?? '');
+    setModel(configuration.model);
+    setProvider(configuration.provider ?? '');
+    setSystem(configuration.system ?? '');
+  });
 
   async function action(operation: () => Promise<void>) {
     if (disabled || actionLock.current) return;
     actionLock.current = true;
     setBusy(true);
-    setError(null);
+    setError(undefined);
     try {
       await operation();
     } catch (caught) {
-      setError(errorMessage(caught));
+      setError(caught);
     } finally {
       actionLock.current = false;
       setBusy(false);
@@ -231,10 +233,13 @@ function TaskRegressionForm({
     )
       throw new Error('Keep the task suite within 64 KB.');
     const saved = await daemon.taskRegressions.define(suite);
-    setSuites((existing) => [
-      ...existing.filter((item) => item.id !== saved.id),
-      saved,
-    ]);
+    setData((existing) => ({
+      configuration: existing?.configuration ?? null,
+      suites: [
+        ...(existing?.suites ?? []).filter((item) => item.id !== saved.id),
+        saved,
+      ],
+    }));
     setSuiteId(saved.id);
     setDefining(false);
   }
@@ -287,10 +292,11 @@ function TaskRegressionForm({
         className={ghostBtnCls}
         disabled={locked || running}
         onClick={() => {
-          setLoading(true);
-          setError(null);
-          setConfiguration(null);
-          setRevision((value) => value + 1);
+          setError(undefined);
+          setData(
+            (existing) => existing && { ...existing, configuration: null },
+          );
+          refresh();
         }}
       >
         Capture current configuration

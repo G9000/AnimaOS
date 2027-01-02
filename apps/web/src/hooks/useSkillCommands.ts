@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { Skill } from '@animaos/sdk';
 
 import { daemon } from '../lib/daemon-api';
@@ -7,6 +7,15 @@ import {
   skillSlashCommands,
   type SlashCommand,
 } from '../lib/slash-commands';
+import { useRenderScope } from './useRenderScope';
+import { useResourceData } from './useResource';
+
+const NONE: readonly Skill[] = [];
+
+const loadSkills = async (signal: AbortSignal): Promise<readonly Skill[]> => {
+  const skills = await daemon.listSkills({ signal }).catch(() => NONE);
+  return skills.length === 0 ? NONE : skills;
+};
 
 export function useSkillCommands({
   version,
@@ -17,28 +26,9 @@ export function useSkillCommands({
   epoch: number;
   enabled: boolean;
 }): readonly SlashCommand[] {
-  const [skills, setSkills] = useState<readonly Skill[]>([]);
-  useEffect(() => {
-    const builtInsOnly = () =>
-      setSkills((previous) => (previous.length ? [] : previous));
-    if (!enabled) {
-      builtInsOnly();
-      return;
-    }
-    const controller = new AbortController();
-    daemon.listSkills({ signal: controller.signal }).then(
-      (next) => {
-        if (controller.signal.aborted) return;
-        setSkills((previous) =>
-          previous.length === 0 && next.length === 0 ? previous : next,
-        );
-      },
-      () => {
-        if (!controller.signal.aborted) builtInsOnly();
-      },
-    );
-    return () => controller.abort();
-  }, [enabled, version, epoch]);
+  const { data: skills } = useResourceData(enabled ? loadSkills : null, NONE, {
+    version: useRenderScope(version, epoch),
+  });
   return useMemo(
     () =>
       skills.length === 0

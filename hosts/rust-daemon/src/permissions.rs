@@ -48,7 +48,12 @@ const INSPECTION: &[&str] = &[
 ];
 
 /// Reads from an account the owner connected to this agent.
-const ACCOUNT_READS: &[&str] = &["mail_list_messages", "calendar_list_events"];
+const ACCOUNT_READS: &[&str] = &[
+    "mail_list_messages",
+    "calendar_list_events",
+    crate::connectors::chat_apps::DISCORD_READ,
+    crate::connectors::chat_apps::TELEGRAM_READ,
+];
 
 const OPERATIONS: &[&str] = &[
     "memory_add",
