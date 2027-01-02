@@ -17,10 +17,6 @@ const CHECKS = {
     'Workspace file contains text',
     'Checks whether the workspace file contains the required text, using existing file access.',
   ],
-  source_coverage: [
-    'Project sources included',
-    'Checks that every selected project source was included in full. Accuracy and citation quality still need your review.',
-  ],
 };
 type Check = keyof typeof CHECKS;
 
@@ -31,8 +27,6 @@ function changeCheck(row: OutcomeCriterion, kind: Check): OutcomeCriterion {
   switch (kind) {
     case 'file_exists':
       return { id, kind, path };
-    case 'source_coverage':
-      return { id, kind };
     case 'response_text':
       return { id, kind, contains };
     case 'file_text':
@@ -56,7 +50,6 @@ function CheckSummary({ criteria }: Pick<OutcomeDraft, 'criteria'>) {
   );
   const [path] = paths;
   const labels = criteria.map((row) => {
-    if (row.kind === 'source_coverage') return 'Project sources';
     if (paths.size !== 1 || !path) return describeOutcomeCriterion(row);
     if (row.kind === 'file_exists') return 'File exists';
     if (row.kind === 'file_text') return `Contains “${row.contains}”`;
@@ -76,11 +69,9 @@ function CheckSummary({ criteria }: Pick<OutcomeDraft, 'criteria'>) {
 
 function CheckEditor({
   row,
-  project,
   onChange,
 }: {
   row: OutcomeCriterion;
-  project: boolean;
   onChange: (row: OutcomeCriterion) => void;
 }) {
   const { kind } = row;
@@ -97,14 +88,11 @@ function CheckEditor({
             onChange(changeCheck(row, event.target.value as Check))
           }
         >
-          {Object.entries(CHECKS).map(
-            ([key, [label]]) =>
-              (key !== 'source_coverage' || project || key === kind) && (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ),
-          )}
+          {Object.entries(CHECKS).map(([key, [label]]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
         </select>
       </label>
       {'path' in row && (
@@ -142,14 +130,12 @@ export function OutcomeControls({
   onChange,
   onDismiss,
   mode = 'manual',
-  project = false,
   disabled = false,
 }: {
   value: OutcomeDraft;
   onChange(value: OutcomeDraft): void;
   onDismiss?: () => void;
   mode?: 'manual' | 'suggested' | 'recovered';
-  project?: boolean;
   disabled?: boolean;
 }) {
   const [expanded, setExpanded] = useState(mode === 'manual');
@@ -200,7 +186,6 @@ export function OutcomeControls({
               )}
               <CheckEditor
                 row={row}
-                project={project}
                 onChange={(next) =>
                   onChange({
                     ...value,

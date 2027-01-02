@@ -38,20 +38,10 @@ fn operation_id(w: &ImageWitness) -> String {
 fn scope(state: &crate::state::DaemonState, w: &ImageWitness) -> Result<(), String> {
     state.ensure_profile_owned().map_err(|e| e.to_string())?;
     let session = super::chat_controls::validate_owner_chat(state, &w.run)?;
-    crate::projects::validate_active_lease(
-        state,
-        state
-            .runs
-            .get(&w.run.run_id)
-            .ok_or("Image run is unavailable")?,
-    )
-    .map_err(|e| e.to_string())?;
     let agent = state
         .get_agent(&w.run.agent_id)
         .ok_or("Image owner is unavailable")?;
     if session.clear_generation != w.generation
-        || session.project_id != w.project_id
-        || session.project_binding_revision != w.project_binding_revision
         || state.workspace.as_ref().map(|x| &x.root_path) != Some(&w.workspace)
         || !agent.state.config.allows_tool(&w.call.name)
         || state.approval_verdict(&agent.state, &w.run.session_id, &w.call)
@@ -148,8 +138,6 @@ impl AgentRunCoordinator {
                     prompt: prompt.clone(),
                     source: None,
                     generation: session.clear_generation,
-                    project_id: session.project_id.clone(),
-                    project_binding_revision: session.project_binding_revision,
                     workspace: state
                         .workspace
                         .as_ref()

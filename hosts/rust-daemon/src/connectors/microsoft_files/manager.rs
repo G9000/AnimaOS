@@ -93,6 +93,7 @@ pub(crate) struct MicrosoftSelectedRead {
     pub(crate) status: String,
     #[cfg(test)]
     pub(crate) generation: String,
+    #[cfg(test)]
     pub(crate) selection_revision: u64,
 }
 
@@ -1174,6 +1175,7 @@ impl MicrosoftFileManager {
             status: status.into(),
             #[cfg(test)]
             generation: record.generation,
+            #[cfg(test)]
             selection_revision: record.selection_revision,
         })
     }

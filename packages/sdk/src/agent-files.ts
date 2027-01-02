@@ -78,20 +78,46 @@ export interface PersonalityGrowth {
 export class AgentFilesClient {
   constructor(private readonly client: DaemonClient) {}
 
-  memoryPublications(agentId: string, options: { signal?: AbortSignal } = {}): Promise<import('./memory-publications.js').MemoryPublicationsView> {
-    return this.client.requestJson(`/api/agents/${encodeURIComponent(agentId)}/memory-publications`, { signal: options.signal });
+  memoryPublications(
+    agentId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<import('./memory-publications.js').MemoryPublicationsView> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/memory-publications`,
+      { signal: options.signal },
+    );
   }
 
-  memoryPublication(agentId: string, publicationId: string, options: { signal?: AbortSignal } = {}): Promise<import('./memory-publications.js').MemoryPublication> {
-    return this.client.requestJson(`/api/agents/${encodeURIComponent(agentId)}/memory-publications/${encodeURIComponent(publicationId)}`, { signal: options.signal });
+  memoryPublication(
+    agentId: string,
+    publicationId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<import('./memory-publications.js').MemoryPublication> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/memory-publications/${encodeURIComponent(publicationId)}`,
+      { signal: options.signal },
+    );
   }
 
-  shareMemory(agentId: string, input: import('./memory-publications.js').ShareMemory): Promise<import('./memory-publications.js').MemoryPublication> {
-    return this.client.requestJson(`/api/agents/${encodeURIComponent(agentId)}/memory-publications`, { method: 'POST', body: input });
+  shareMemory(
+    agentId: string,
+    input: import('./memory-publications.js').ShareMemory,
+  ): Promise<import('./memory-publications.js').MemoryPublication> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/memory-publications`,
+      { method: 'POST', body: input },
+    );
   }
 
-  controlMemoryPublication(agentId: string, publicationId: string, input: import('./memory-publications.js').ControlMemoryPublication): Promise<import('./memory-publications.js').MemoryPublication> {
-    return this.client.requestJson(`/api/agents/${encodeURIComponent(agentId)}/memory-publications/${encodeURIComponent(publicationId)}/control`, { method: 'POST', body: input });
+  controlMemoryPublication(
+    agentId: string,
+    publicationId: string,
+    input: import('./memory-publications.js').ControlMemoryPublication,
+  ): Promise<import('./memory-publications.js').MemoryPublication> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/memory-publications/${encodeURIComponent(publicationId)}/control`,
+      { method: 'POST', body: input },
+    );
   }
 
   workspaceContext(

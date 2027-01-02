@@ -42,7 +42,7 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         })
         .collect();
     let actual = inventory();
-    assert_eq!(actual.len(), 420, "complete registered operation count");
+    assert_eq!(actual.len(), 397, "complete registered operation count");
     let owner_flow_additions = [
         (
             "POST",
@@ -88,16 +88,10 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
             "outcome and regression operations must be registered"
         );
     }
-    let visual_page_additions = [
-        (
-            "GET",
-            "/api/agents/{agent_id}/attachments/{attachment_id}/pages/{page}",
-        ),
-        (
-            "GET",
-            "/api/projects/{project_id}/knowledge/citations/{citation_id}/page",
-        ),
-    ];
+    let visual_page_additions = [(
+        "GET",
+        "/api/agents/{agent_id}/attachments/{attachment_id}/pages/{page}",
+    )];
     for (method, path) in visual_page_additions {
         assert!(
             actual.contains(&(method.to_string(), path.to_string())),
@@ -107,38 +101,6 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
     let image_additions = [("GET", "/api/agents/{agent_id}/sessions/{session_id}/images")];
     for (method, path) in image_additions {
         assert!(actual.contains(&(method.to_string(), path.to_string())));
-    }
-    let connected_source_additions = [
-        (
-            "GET",
-            "/api/projects/{project_id}/knowledge/connected-sources",
-        ),
-        (
-            "POST",
-            "/api/projects/{project_id}/knowledge/connected-sources",
-        ),
-    ];
-    for (method, path) in connected_source_additions {
-        assert!(
-            actual.contains(&(method.to_string(), path.to_string())),
-            "connected project sources must be registered"
-        );
-    }
-    let knowledge_additions = [
-        ("POST", "/api/projects/{project_id}/knowledge/sources"),
-        ("GET", "/api/projects/{project_id}/knowledge/status"),
-        ("POST", "/api/projects/{project_id}/knowledge/refresh"),
-        ("GET", "/api/projects/{project_id}/knowledge/search"),
-        (
-            "GET",
-            "/api/projects/{project_id}/knowledge/citations/{citation_id}",
-        ),
-    ];
-    for (method, path) in knowledge_additions {
-        assert!(
-            actual.contains(&(method.to_string(), path.to_string())),
-            "project knowledge operation must be registered"
-        );
     }
     let connected_account_additions = [
         ("GET", "/api/agents/{agent_id}/connected-search/sources"),
@@ -197,41 +159,6 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
         assert!(
             actual.contains(&(method.to_string(), path.to_string())),
             "selected Microsoft file operation must be registered"
-        );
-    }
-    let project_additions = [
-        ("GET", "/api/projects"),
-        ("POST", "/api/projects"),
-        ("GET", "/api/projects/manage"),
-        ("GET", "/api/projects/{project_id}"),
-        ("PATCH", "/api/projects/{project_id}"),
-        ("DELETE", "/api/projects/{project_id}"),
-        ("PUT", "/api/projects/{project_id}/members"),
-        ("POST", "/api/projects/{project_id}/resources"),
-        (
-            "PATCH",
-            "/api/projects/{project_id}/resources/{resource_id}",
-        ),
-        (
-            "DELETE",
-            "/api/projects/{project_id}/resources/{resource_id}",
-        ),
-        ("PUT", "/api/projects/{project_id}/resource-order"),
-        (
-            "GET",
-            "/api/projects/{project_id}/resources/{resource_id}/preview",
-        ),
-        ("GET", "/api/projects/{project_id}/context"),
-        ("GET", "/api/projects/{project_id}/chats"),
-        (
-            "PUT",
-            "/api/agents/{agent_id}/sessions/{session_id}/project",
-        ),
-    ];
-    for (method, path) in project_additions {
-        assert!(
-            actual.contains(&(method.to_string(), path.to_string())),
-            "shared project operation must be registered"
         );
     }
     let browser_expansion_additions = [
@@ -828,11 +755,8 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                     && !connected_account_additions.contains(&(method.as_str(), path.as_str()))
                     && !task_verification_additions.contains(&(method.as_str(), path.as_str()))
                     && !image_additions.contains(&(method.as_str(), path.as_str()))
-                    && !knowledge_additions.contains(&(method.as_str(), path.as_str()))
                     && !visual_page_additions.contains(&(method.as_str(), path.as_str()))
-                    && !connected_source_additions.contains(&(method.as_str(), path.as_str()))
                     && !microsoft_file_additions.contains(&(method.as_str(), path.as_str()))
-                    && !project_additions.contains(&(method.as_str(), path.as_str()))
                     && !browser_expansion_additions.contains(&(method.as_str(), path.as_str()))
                     && !oauth_additions.contains(&(method.as_str(), path.as_str()))
                     && !skill_learning_additions.contains(&(method.as_str(), path.as_str()))
@@ -897,11 +821,8 @@ fn docs_contracts_readme_inventory_matches_actual_openapi() {
                 && !owner_flow_additions.contains(&(method.as_str(), path.as_str()))
                 && !chat_goal_additions.contains(&(method.as_str(), path.as_str()))
                 && !image_additions.contains(&(method.as_str(), path.as_str()))
-                && !knowledge_additions.contains(&(method.as_str(), path.as_str()))
                 && !visual_page_additions.contains(&(method.as_str(), path.as_str()))
-                && !connected_source_additions.contains(&(method.as_str(), path.as_str()))
                 && !microsoft_file_additions.contains(&(method.as_str(), path.as_str()))
-                && !project_additions.contains(&(method.as_str(), path.as_str()))
                 && !browser_expansion_additions.contains(&(method.as_str(), path.as_str()))
                 && !oauth_additions.contains(&(method.as_str(), path.as_str()))
                 && !skill_learning_additions.contains(&(method.as_str(), path.as_str()))
@@ -951,9 +872,7 @@ fn docs_contracts_print_inventory() {
 }
 
 fn owner_console_path(path: &str) -> bool {
-    path == "/api/projects"
-        || path.starts_with("/api/projects/")
-        || path == "/api/status"
+    path == "/api/status"
         || path.starts_with("/api/logs")
         || path.starts_with("/api/usage")
         || path.starts_with("/api/pricing")

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readPreferredVoice } from '../lib/voice-preference';
 import { daemon } from '../lib/daemon-api';
+import * as liveAllowed from '../lib/live-allowed';
 import { readVoiceSettings, saveVoiceSettings } from '../lib/voice-settings';
 import { ProfileVoice } from './ProfileVoice';
 
@@ -46,6 +47,7 @@ afterEach(() => {
 
 describe('ProfileVoice', () => {
   beforeEach(() => {
+    vi.spyOn(liveAllowed, 'useLiveAllowed').mockReturnValue(true);
     saveVoiceSettings({ playbackEngine: 'browser' });
     vi.spyOn(daemon.voice, 'whisperStatus').mockResolvedValue({
       model: 'whisper-base',
@@ -83,6 +85,16 @@ describe('ProfileVoice', () => {
     await user.click(toggle());
     expect(readVoiceSettings()).toEqual(before);
     expect(mic).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing about Live unless this computer turned it on', () => {
+    vi.mocked(liveAllowed.useLiveAllowed).mockReturnValue(false);
+    saveVoiceSettings({ miniCpmLive: true });
+    renderClosed(<ProfileVoice agentName="Nova" />);
+    expect(
+      screen.getByRole('region', { name: 'Read aloud' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Live/)).toBeNull();
   });
 
   it('requires an explicit boolean opt-in for MiniCPM Live in saved voice settings', () => {

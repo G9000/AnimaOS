@@ -52,7 +52,12 @@ export const PERSONALITY_SECTIONS = [
 ] as const;
 
 export type PersonalitySectionId = (typeof PERSONALITY_SECTIONS)[number]['id'];
-export type Heading = { start: number; body: number; level: number; title: string };
+export type Heading = {
+  start: number;
+  body: number;
+  level: number;
+  title: string;
+};
 const normalize = (value: string) => value.trim().toLowerCase();
 const names = new Set(
   PERSONALITY_SECTIONS.flatMap((section) => [
@@ -117,7 +122,9 @@ export function headings(document: string): Heading[] {
 // legacy style heading. Only the paragraph after the fixed intro is the preset.
 function legacyCommunication(document: string, offset: number, end: number) {
   const text = document.slice(offset, end);
-  const identity = text.search(/^You are [^\r\n]+, the owner's personal companion\. Keep a consistent identity/m);
+  const identity = text.search(
+    /^You are [^\r\n]+, the owner's personal companion\. Keep a consistent identity/m,
+  );
   if (identity < 0 || (offset === 0 && identity !== 0)) return undefined;
   const lines = text.slice(identity).matchAll(/([^\r\n]+)(?:\r?\n)*/g);
   lines.next(); // Identity
@@ -125,14 +132,18 @@ function legacyCommunication(document: string, offset: number, end: number) {
   if (intro?.[1].startsWith("The owner's name is ")) intro = lines.next().value;
   const preset = lines.next().value;
   if (
-    intro?.[1].startsWith('Help with everyday plans, research, files, reminders, and connected tools.') &&
-    preset && Object.values(COMPANION_PRESETS).includes(preset[1])
+    intro?.[1].startsWith(
+      'Help with everyday plans, research, files, reminders, and connected tools.',
+    ) &&
+    preset &&
+    Object.values(COMPANION_PRESETS).includes(preset[1])
   ) {
     const start = offset + identity + preset.index;
     return { start, end: start + preset[0].length, needsNewline: false };
   }
   // Even a rewritten or cleared style ends before the companion's identity.
-  if (offset > 0) return { start: offset, end: offset + identity, needsNewline: false };
+  if (offset > 0)
+    return { start: offset, end: offset + identity, needsNewline: false };
   return undefined;
 }
 
@@ -156,7 +167,10 @@ function locate(document: string, id: PersonalitySectionId) {
         (next) =>
           next.level <= heading.level || names.has(normalize(next.title)),
       )?.start ?? document.length;
-  if (id === 'communication' && normalize(heading.title) === 'how you communicate') {
+  if (
+    id === 'communication' &&
+    normalize(heading.title) === 'how you communicate'
+  ) {
     const legacy = legacyCommunication(document, heading.body, end);
     if (legacy) return legacy;
   }

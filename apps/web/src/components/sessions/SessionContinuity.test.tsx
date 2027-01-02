@@ -230,23 +230,6 @@ describe('chat token usage', () => {
             toolSchemasTokens: 30,
             companionFilesTokens: null,
             memoryTokens: null,
-            projectContextTokens: 42,
-          },
-          projectContext: {
-            projectId: 'project',
-            projectRevision: 1,
-            accessEpoch: 1,
-            memberGeneration: 1,
-            estimatedTokens: 42,
-            basis: 'current_preview',
-            resources: [
-              {
-                resourceId: 'source',
-                state: 'ready',
-                includedChars: 120,
-                shortened: true,
-              },
-            ],
           },
           coverage: {
             basis: 'preview estimate',
@@ -264,10 +247,6 @@ describe('chat token usage', () => {
     expect(screen.getByText('System instructions')).toBeVisible();
     expect(screen.getAllByText('Unavailable')).toHaveLength(2);
     expect(screen.getByText(/dynamic provider context/)).toBeVisible();
-    expect(screen.getByText('Source 1 · ready (shortened)')).toBeVisible();
-    expect(
-      screen.getByText('Shared project context').nextElementSibling,
-    ).toHaveTextContent('~42');
     expect(screen.getByText('Chat history')).toBeVisible();
   });
 });

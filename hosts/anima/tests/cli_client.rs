@@ -521,6 +521,7 @@ fn config_get_without_a_key_lists_everything() {
     assert!(stdout.contains(&format!("port = {}", home.server_port)));
     assert!(stdout.contains(&format!("control-port = {}", home.control_port)));
     assert!(stdout.contains("updates.check = false"));
+    assert!(stdout.contains("experiments.live = false"));
     assert!(stdout.contains("workspace ="));
 }
 

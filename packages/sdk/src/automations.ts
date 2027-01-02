@@ -89,8 +89,6 @@ export interface Automation {
     goalId: string;
     sessionId: string;
     clearGeneration: number;
-    projectId: string | null;
-    projectBindingRevision: number;
     reason: string;
     completesGoal: boolean;
     maxChecks: number;

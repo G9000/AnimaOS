@@ -1,9 +1,8 @@
-import { ownerFetch } from '../lib/owner-fetch';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createDaemonClient, type ChatGptStatus } from '@animaos/sdk';
+import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useDeadlineClock } from '../hooks/useClock';
 import { useLatest } from '../hooks/useLatest';
+import { createChatGptConnection } from '../lib/chatgpt-connection';
 
-const client = createDaemonClient({ baseUrl: '', fetch: ownerFetch }).chatgpt;
 const verificationUrl = 'https://auth.openai.com/codex/device';
 const buttonClass = 'ui-button';
 const compactButtonClass =
@@ -18,112 +17,28 @@ export function ChatGptConnection({
   onConnectionChange?: (accountId: string | null) => void | Promise<void>;
   onModelScopeChange?: (pending: boolean) => void;
 }) {
-  const [status, setStatus] = useState<ChatGptStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(true);
-  const [now, setNow] = useState(Date.now);
-  const [poll, setPoll] = useState(0);
-  const generation = useRef(0);
-  const connected = useRef<boolean | null>(null);
-  const account = useRef<string | null>(null);
-  const onChange = useLatest(onConnectionChange);
+  const [connection] = useState(createChatGptConnection);
+  const accountChange = useLatest(onConnectionChange);
   const modelScopeChange = useLatest(onModelScopeChange);
-
-  const request = useCallback(
-    (
-      action: 'status' | 'login' | 'cancel' | 'disconnect',
-      foreground = true,
-    ) => {
-      const version = ++generation.current;
-      if (foreground) {
-        modelScopeChange.current?.(true);
-      }
-      return client[action]()
-        .then((next) => {
-          if (version !== generation.current) return;
-          setStatus(next);
-          if (
-            (connected.current !== next.connected ||
-              account.current !== next.accountId) &&
-            (connected.current !== null || next.connected)
-          ) {
-            void Promise.resolve(onChange.current?.(next.accountId)).catch(
-              () => {
-                if (version === generation.current)
-                  setError(
-                    'Account updated, but the provider catalog could not refresh. Retry the provider catalog.',
-                  );
-              },
-            );
-          }
-          if (
-            !foreground &&
-            (connected.current !== next.connected ||
-              account.current !== next.accountId)
-          ) {
-            modelScopeChange.current?.(false);
-          }
-          connected.current = next.connected;
-          account.current = next.accountId;
-        })
-        .catch((cause: unknown) => {
-          if (version === generation.current)
-            setError(
-              cause instanceof Error
-                ? cause.message
-                : 'Unable to update ChatGPT connection.',
-            );
-        })
-        .finally(() => {
-          if (version === generation.current) {
-            if (foreground) modelScopeChange.current?.(false);
-            setBusy(false);
-            setNow(Date.now());
-            setPoll((value) => value + 1);
-          }
-        });
-    },
-    [onChange, modelScopeChange],
+  const subscribe = useCallback(
+    (changed: () => void) =>
+      connection.subscribe({
+        changed,
+        accountChanged: (accountId) => accountChange.current?.(accountId),
+        modelScopeChanged: (pending) => modelScopeChange.current?.(pending),
+      }),
+    [connection, accountChange, modelScopeChange],
   );
-
-  const beginRequest = (
-    action: 'status' | 'login' | 'cancel' | 'disconnect',
-  ) => {
-    setBusy(true);
-    setError(null);
-    void request(action);
-  };
-
-  useEffect(() => {
-    void request('status');
-    return () => {
-      generation.current += 1;
-    };
-  }, [request]);
-
-  const expires = status?.credentialExpiresAtMs;
-  useEffect(() => {
-    if (expires === undefined || expires <= now) return;
-    const timer = window.setTimeout(
-      () => setNow(Date.now()),
-      Math.min(2_147_483_647, Math.max(0, expires - Date.now())),
-    );
-    return () => window.clearTimeout(timer);
-  }, [expires, now]);
+  const { status, error, busy } = useSyncExternalStore(
+    subscribe,
+    connection.get,
+  );
   const login = status?.login;
+  const now = useDeadlineClock([
+    status?.credentialExpiresAtMs ?? Infinity,
+    login?.expiresAtMs ?? Infinity,
+  ]);
   const expired = Boolean(login && now >= login.expiresAtMs);
-  useEffect(() => {
-    if (!login || expired || busy) return;
-    const timer = window.setTimeout(
-      () => {
-        setNow(Date.now());
-        setError(null);
-        void request('status', false);
-      },
-      Math.min(3000, Math.max(0, login.expiresAtMs - Date.now())),
-    );
-    return () => window.clearTimeout(timer);
-  }, [login, expired, busy, poll, request]);
 
   return (
     <section
@@ -206,7 +121,7 @@ export function ChatGptConnection({
             type="button"
             className={compact ? compactButtonClass : buttonClass}
             disabled={busy}
-            onClick={() => beginRequest('disconnect')}
+            onClick={() => connection.request('disconnect')}
           >
             Disconnect ChatGPT
           </button>
@@ -215,7 +130,7 @@ export function ChatGptConnection({
             type="button"
             className={compact ? compactButtonClass : buttonClass}
             disabled={busy}
-            onClick={() => beginRequest('login')}
+            onClick={() => connection.request('login')}
           >
             Connect ChatGPT
           </button>
@@ -225,7 +140,7 @@ export function ChatGptConnection({
             type="button"
             className={compact ? compactButtonClass : buttonClass}
             disabled={busy}
-            onClick={() => beginRequest('cancel')}
+            onClick={() => connection.request('cancel')}
           >
             Cancel sign-in
           </button>
@@ -235,7 +150,7 @@ export function ChatGptConnection({
             type="button"
             className={compact ? compactButtonClass : buttonClass}
             disabled={busy}
-            onClick={() => beginRequest('status')}
+            onClick={() => connection.request('status')}
           >
             Refresh connection
           </button>
@@ -245,7 +160,7 @@ export function ChatGptConnection({
             type="button"
             className={compact ? compactButtonClass : buttonClass}
             disabled={busy}
-            onClick={() => beginRequest('disconnect')}
+            onClick={() => connection.request('disconnect')}
           >
             Clear saved ChatGPT connection
           </button>

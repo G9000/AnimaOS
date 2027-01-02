@@ -90,7 +90,11 @@ impl RunActionJournal {
         // can run in parallel and need no file-repair lock while peers journal.
         if matches!(
             call.name.as_str(),
-            "read_file" | "calculate" | "search_tools" | "describe_tool"
+            "read_file"
+                | "calculate"
+                | "search_tools"
+                | "describe_tool"
+                | crate::second_opinion::OFFER_TOOL
         ) {
             self.check_liveness()?;
             return Ok(None);
@@ -634,10 +638,6 @@ impl RunActionJournal {
             ) || record.stop.is_some())
         {
             return Err("Native action run is no longer running".into());
-        }
-        if starting {
-            crate::projects::validate_active_lease(state, record)
-                .map_err(|error| error.to_string())?;
         }
         Ok(())
     }

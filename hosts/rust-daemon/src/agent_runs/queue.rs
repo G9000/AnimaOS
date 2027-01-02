@@ -26,8 +26,8 @@ use crate::live::{run_status_event, LiveEventBody};
 use crate::routes::ApiError;
 use crate::runs::{
     RunError, RunRecord, RunSource, RunStart, RunStatus, RunSteer, COMMIT_FAILED,
-    IDEMPOTENCY_WINDOW_MS, QUEUE_FULL_BEFORE_START, QUEUE_FULL_BEFORE_START_MESSAGE, RUN_FAILED,
-    RUN_STOPPED, STOPPED_BEFORE_START, STOPPED_BEFORE_START_MESSAGE, STOPPED_BY_OWNER,
+    IDEMPOTENCY_WINDOW_MS, QUEUE_FULL_BEFORE_START, QUEUE_FULL_BEFORE_START_MESSAGE, RUN_STOPPED,
+    STOPPED_BEFORE_START, STOPPED_BEFORE_START_MESSAGE, STOPPED_BY_OWNER,
 };
 use crate::sessions::{derived_title, SessionKind, TitleSource, DEFAULT_CHAT_TITLE};
 use crate::state::{ControlPlanePersistRequest, DaemonState};
@@ -755,12 +755,6 @@ impl AgentRunCoordinator {
             if !capabilities.send {
                 return Err(ApiError::conflict(SESSION_CANNOT_SEND));
             }
-            let project_witness = crate::projects::capture_run_witness(
-                &guard,
-                &request.agent_id,
-                &request.session_id,
-            )
-            .map_err(|error| ApiError::conflict(error.to_string()))?;
             if request.mode == SessionRunMode::Steer && !capabilities.steer {
                 return Err(ApiError::bad_request_static(SESSION_CANNOT_STEER));
             }
@@ -774,8 +768,6 @@ impl AgentRunCoordinator {
                             "This saved request is read-only. Start a new message.",
                         ));
                     }
-                    crate::projects::validate_active_lease(&guard, joining)
-                        .map_err(|error| ApiError::conflict(error.to_string()))?;
                     // A steer waits like a queued message, so it counts toward
                     // the same cap (M3 carry-over; controller ruling 5).
                     if waiting_count(&guard, &request.agent_id, None) >= MAX_QUEUED_RUNS_PER_AGENT {
@@ -826,9 +818,6 @@ impl AgentRunCoordinator {
             record.plan = request.plan;
             record.input.skill = request.skill.clone();
             record.input.attachment_ids = request.attachment_ids.clone();
-            // This is the exact current scope reviewed at acceptance, including
-            // recovery children. It is persisted before the run can be dispatched.
-            record.project_witness = Some(project_witness);
             if let Some(definition) = request.outcome.clone() {
                 crate::outcomes::attach(
                     &mut record,
@@ -1079,10 +1068,6 @@ impl AgentRunCoordinator {
             };
             let model = runtime.config().model.clone();
             let provider = runtime.config().provider.clone();
-            let project_witness = guard
-                .runs
-                .get(&left.run_id)
-                .and_then(|record| record.project_witness.clone());
             let archived_scope = guard
                 .runs
                 .get(&left.run_id)
@@ -1104,7 +1089,9 @@ impl AgentRunCoordinator {
                         .as_ref()
                         .and_then(|key| bindings.get(key))
                         .cloned()
-                        .unwrap_or_else(|| (super::attachments::input_from_content(&content), false));
+                        .unwrap_or_else(|| {
+                            (super::attachments::input_from_content(&content), false)
+                        });
                     let mut record = RunRecord::queued(
                         RunStart {
                             agent_id: left.agent_id.clone(),
@@ -1121,13 +1108,8 @@ impl AgentRunCoordinator {
                     );
                     record.input = input;
                     record.archived_scope = archived_scope.clone();
-                    // A leftover was accepted into its parent's frozen context.
-                    // Never silently adopt a newer grant after that context ended.
-                    record.project_witness = project_witness.clone();
                     let refused = if stopped {
                         Some((STOPPED_BEFORE_START, STOPPED_BEFORE_START_MESSAGE))
-                    } else if crate::projects::validate_queued_witness(&guard, &record).is_err() {
-                        Some((RUN_FAILED, "Project sharing changed before this queued message could start. Review the project before sending again."))
                     } else if open_slots == 0 {
                         Some((QUEUE_FULL_BEFORE_START, QUEUE_FULL_BEFORE_START_MESSAGE))
                     } else {

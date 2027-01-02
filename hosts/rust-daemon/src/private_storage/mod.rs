@@ -1,4 +1,4 @@
-//! Directory custody shared by project knowledge, local skill runtimes and saved output receipts.
+//! Directory custody shared by local skill runtimes and saved output receipts.
 use crate::tools::workspace_bytes::WorkspaceBytes;
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Arc};

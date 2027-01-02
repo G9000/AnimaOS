@@ -13,11 +13,9 @@ afterEach(() => {
 });
 
 describe('hash routes', () => {
-  it('round trips stable project homes and a projects index', () => {
-    for (const route of [{ kind: 'project', projectId: null }, { kind: 'project', projectId: 'project_shared' }] as const)
-      expect(parseHashRoute(formatHashRoute(route))).toEqual(route);
-    expect(parseHashRoute('#/p/../private')).toEqual({ kind: 'home' });
-    expect(parseHashRoute('#/p/%2Fprivate')).toEqual({ kind: 'home' });
+  it('sends old project links home', () => {
+    for (const hash of ['#/projects', '#/p/project_shared'])
+      expect(parseHashRoute(hash)).toEqual({ kind: 'home' });
   });
   it('retains an exact message anchor across reload and helper deep links', () => {
     for (const route of [
@@ -68,7 +66,10 @@ describe('hash routes', () => {
       '#/unknown',
       '#/you/look/more',
       '#/constructor',
-      '#/s/', '#/s/bad%20id', '#/s/%E0%A4%A']) {
+      '#/s/',
+      '#/s/bad%20id',
+      '#/s/%E0%A4%A',
+    ]) {
       expect(parseHashRoute(hash)).toEqual({ kind: 'home' });
     }
   });
@@ -160,13 +161,24 @@ describe('hash routes', () => {
   it('leaves viewer hashes to AppEntry and fences late owner navigation', () => {
     window.history.replaceState(null, '', '/#/s/chat%3Amain');
     const { result } = renderHook(() => useHashRoute());
-    for (const viewerHash of ['#/shared/share-11111111-2222-4333-8444-555555555555', '#/shared/invalid']) {
+    for (const viewerHash of [
+      '#/shared/share-11111111-2222-4333-8444-555555555555',
+      '#/shared/invalid',
+    ]) {
       act(() => {
         window.history.replaceState(null, '', `/${viewerHash}`);
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       });
-      expect(result.current[0]).toEqual({ kind: 'session', sessionId: 'chat:main' });
-      act(() => result.current[1]({ kind: 'session', sessionId: 'chat:late' }, { replace: true }));
+      expect(result.current[0]).toEqual({
+        kind: 'session',
+        sessionId: 'chat:main',
+      });
+      act(() =>
+        result.current[1](
+          { kind: 'session', sessionId: 'chat:late' },
+          { replace: true },
+        ),
+      );
       expect(window.location.hash).toBe(viewerHash);
     }
     act(() => {

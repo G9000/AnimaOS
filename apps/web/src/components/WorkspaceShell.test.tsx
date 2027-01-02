@@ -172,21 +172,16 @@ describe('WorkspaceShell', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('keeps the same draft across direct visits to projects, settings and history', async () => {
+  it('keeps the same draft across direct visits to settings and history', async () => {
     const user = userEvent.setup();
     render(
       <Shell
         conversation={<textarea aria-label="Draft" />}
-        projectPage={<div>Project list</div>}
         sidebar={<div>Other chats</div>}
       />,
     );
     const draft = screen.getByRole('textbox', { name: 'Draft' });
     await user.type(draft, 'Keep this');
-    await pickFromAgentMenu(user, 'Projects');
-    expect(screen.getByText('Project list')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Close projects' }));
-    expect(draft).toBeVisible();
     await pickFromAgentMenu(user, 'Settings');
     expect(screen.getByRole('region', { name: 'Settings' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Close settings' }));
@@ -438,18 +433,17 @@ describe('WorkspaceShell', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('returns from Projects to the draft when inserting a prompt without sending', async () => {
+  it('returns from a page to the draft when inserting a prompt without sending', async () => {
     const user = userEvent.setup();
     const pick = vi.fn();
     render(
       <Shell
         onPickPrompt={pick}
-        projectPage={<div>Project list</div>}
         conversation={<textarea aria-label="Draft" data-workspace-composer />}
       />,
     );
-    await pickFromAgentMenu(user, 'Projects');
-    expect(screen.getByText('Project list')).toBeVisible();
+    await pickFromAgentMenu(user, 'Settings');
+    expect(screen.getByRole('region', { name: 'Settings' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Search' }));
     await user.type(
       screen.getByRole('combobox', { name: 'Search commands' }),

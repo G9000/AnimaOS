@@ -51,7 +51,6 @@ pub(super) fn session_scope(
         || run.async_helper.is_some()
         || crate::agent_runs::is_helper_config(agent.config())
         || !crate::learning::owner_source(state, run)
-        || crate::projects::validate_active_lease(state, run).is_err()
         || state.pending_history_deletions.iter().any(|row| {
             row.agent_id == run.agent_id
                 && row
@@ -70,7 +69,7 @@ pub(super) fn session_scope(
         &run.session_id,
         session.created_at_ms,
         session.clear_generation,
-        session.project_binding_revision,
+        session.saved_binding_revision,
     )))
 }
 
@@ -221,4 +220,54 @@ pub(super) fn output_check(run: &RunRecord) -> Option<super::OutputCheck> {
         report_sha256: outcome.report_sha256.clone()?,
         verdict,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runs::{RunSource, RunStart};
+    use serde_json::json;
+
+    #[test]
+    fn feedback_saved_in_a_chat_that_left_a_project_keeps_its_scope() {
+        let mut state = DaemonState::new();
+        let agent = state
+            .create_agent(crate::agent_runs::test_support::companion_config("Owner"))
+            .unwrap()
+            .state
+            .id;
+        state.sessions.insert(
+            serde_json::from_value(json!({
+                "id": "chat:old", "agentId": agent, "kind": "chat", "origin": "web",
+                "title": "Old chat", "titleSource": "owner", "createdAtMs": 1,
+                "lastActivityAtMs": 1, "projectBindingRevision": 4,
+            }))
+            .unwrap(),
+        );
+        let run = RunRecord::running(
+            RunStart {
+                agent_id: agent.clone(),
+                session_id: "chat:old".into(),
+                source: RunSource::Web,
+                source_ref: None,
+                idempotency_key: None,
+                text: "Hello".into(),
+                model: "fixture".into(),
+                provider: None,
+                parent_run_id: None,
+            },
+            1,
+        );
+        let saved = digest((
+            "skill-owner-v1",
+            digest("local-memory"),
+            "workspace",
+            &agent,
+            "chat:old",
+            1u64,
+            0u64,
+            4u64,
+        ));
+        assert_eq!(session_scope(&state, "workspace", &run), Some(saved));
+    }
 }

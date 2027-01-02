@@ -110,17 +110,6 @@ test('mobile history keeps all actions visible and Escape dismisses one layer at
   await editor.fill('Unsaved changes');
   await editor.press('Escape');
   await expect(actions).toBeFocused();
-  await actions.press('Enter');
-  await history.getByRole('menuitem', { name: 'Move to project' }).click();
-  const move = page.getByRole('dialog', { name: 'Move chat to project' });
-  await expect(
-    move.getByRole('button', { name: 'Open projects' }),
-  ).toBeInViewport();
-  await expect(move.getByRole('combobox')).toHaveCount(0);
-  await expect(move).not.toContainText(/pins/i);
-  await page.keyboard.press('Escape');
-  await expect(move).toBeHidden();
-  await expect(actions).toBeFocused();
   await page.setViewportSize({ width: 568, height: 320 });
   await actions.press('Enter');
   await expect(menu).toBeInViewport({ ratio: 1 });
@@ -137,7 +126,7 @@ test('mobile history keeps all actions visible and Escape dismisses one layer at
   fixture.assertClean();
 });
 
-test('chat options keep renaming separate and preview which project changes', async ({
+test('chat options keep renaming separate from the other actions', async ({
   page,
 }) => {
   const state = createState();
@@ -163,61 +152,7 @@ test('chat options keep renaming separate and preview which project changes', as
   await title.press('T');
   await expect(title).toHaveValue('T');
   await title.press('Escape');
-  const move = options.getByRole('button', { name: 'Move to project' });
-  await move.click();
-  const dialog = page.getByRole('dialog', { name: 'Move chat to project' });
-  await dialog.getByRole('button', { name: 'Open projects' }).click();
-  await expect(page).toHaveURL(/#\/projects$/);
-  await expect(dialog).toBeHidden();
-
-  const destination = {
-    id: 'project_trip',
-    title: 'Itinerary'.repeat(12),
-    revision: 7,
-  };
-  await page.route('**/api/projects?**', (route) =>
-    route.fulfill({ json: { projects: [destination] } }),
-  );
-  await page.goBack();
-  await trigger.click();
-  await move.click();
-  const project = dialog.getByRole('combobox', { name: 'Project' });
-  await expect(project).toBeFocused();
-  const submit = dialog.getByRole('button', { name: 'Move chat' });
-  await expect(submit).toBeDisabled();
-  await project.selectOption(destination.id);
-  await expect(dialog).not.toContainText(/pins/i);
-  await expect(submit).toBeInViewport({ ratio: 1 });
-  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
-    0,
-  );
-  const requests: unknown[] = [];
-  await page.route('**/sessions/*/project', (route) => {
-    requests.push(route.request().postDataJSON());
-    Object.assign(chat, {
-      projectId: destination.id,
-      projectBindingRevision: 1,
-    });
-    return route.fulfill({ json: { session: chat } });
-  });
-  await submit.click();
-  await expect(dialog).toBeHidden();
-  expect(requests).toEqual([
-    {
-      projectId: destination.id,
-      expectedBindingRevision: 0,
-      expectedProjectRevision: 7,
-    },
-  ]);
-  await trigger.click();
-  await move.click();
-  await expect(dialog).toContainText(/pins/i);
-  await expect(submit).toBeDisabled();
-  await project.selectOption('');
-  await expect(submit).toBeEnabled();
-  await page.keyboard.press('Escape');
-  await expect(trigger).toBeFocused();
-  expect(requests).toHaveLength(1);
+  await expect(options.getByRole('button', { name: 'Archive' })).toBeVisible();
   fixture.assertClean();
 });
 

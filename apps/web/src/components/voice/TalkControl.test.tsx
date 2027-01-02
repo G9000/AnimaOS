@@ -9,11 +9,13 @@ import { idleTalk, type TalkStatus } from '../../lib/talk-session';
 import { saveVoiceSettings } from '../../lib/voice-settings';
 import * as liveScreen from '../../lib/live-screen';
 import { daemon } from '../../lib/daemon-api';
+import * as liveAllowed from '../../lib/live-allowed';
 import { saveLiveModel } from '../../lib/voice-preference';
 import { CallTitle } from './CallTime';
 import { TalkButton, TalkPanel } from './TalkControl';
 
 beforeEach(() => {
+  vi.spyOn(liveAllowed, 'useLiveAllowed').mockReturnValue(true);
   vi.spyOn(daemon.speech, 'liveModels').mockRejectedValue(new Error('Off'));
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 });
@@ -38,6 +40,7 @@ function controller(): TalkController {
     meter: () => () => {},
     show: vi.fn(),
     regularTalk: true,
+    liveAllowed: true,
     liveSetup: false,
     showLive: vi.fn(),
     shareScreen: vi.fn(),
@@ -291,6 +294,23 @@ it('keeps ordinary Talk available without Live and rejects a stale start after o
     available.mockRestore();
     audio.mockRestore();
   }
+});
+
+it('leaves no trace of Live in chat unless this computer turned it on', () => {
+  vi.mocked(liveAllowed.useLiveAllowed).mockReturnValue(false);
+  vi.spyOn(capture, 'isTalkAudioSupported').mockReturnValue(true);
+  const session = sessionFixture('voice-hidden');
+  const chat = { receipts: [], epoch: 1, send: vi.fn() };
+  saveVoiceSettings({ miniCpmLive: true });
+  const { result } = renderHook(() =>
+    useTalk(chat, session, session.id, false, [], []),
+  );
+  expect(result.current).toMatchObject({ liveAllowed: false });
+  expect(result.current?.startLive).toBeUndefined();
+  act(() => result.current?.show());
+  render(<TalkPanel talk={result.current!} />);
+  expect(screen.getByText('Hands-free Talk')).toBeVisible();
+  expect(screen.queryByText(/Live/)).toBeNull();
 });
 
 it('keeps the Live setup open when the owner looks at another tab', () => {
@@ -565,6 +585,7 @@ it('shows the owner the proposed task and requires confirmation for a UI agent t
 });
 
 const voiceModels = {
+  enabled: true,
   active: 'full',
   models: [
     { id: 'full', name: 'Full', detail: 'The smartest.', tasks: true },

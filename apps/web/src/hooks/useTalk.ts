@@ -10,6 +10,7 @@ import type { LiveModel, Session } from '@animaos/sdk';
 import type { LiveRun } from '../lib/session-events';
 import type { ChatMessage } from '../lib/types';
 import type { LiveViewKind } from '../lib/live-screen';
+import { useLiveAllowed } from '../lib/live-allowed';
 import { LiveTalkSession } from '../lib/live-talk-session';
 import { readLiveCamera, saveLiveCamera } from '../lib/voice-preference';
 import { isLocalProvider, providerName } from '../lib/model-catalog';
@@ -40,6 +41,8 @@ export function useTalk(
   messages: readonly ChatMessage[],
 ) {
   const settings = useVoiceSettings();
+  const liveAllowed = useLiveAllowed();
+  const live = liveAllowed && settings.miniCpmLive;
   const [status, setStatus] = useState<TalkStatus>(idleTalk);
   const [confirm, setConfirm] = useState<'talk' | 'live' | null>(null);
   const current = useRef<TalkSession | LiveTalkSession | null>(null);
@@ -52,7 +55,7 @@ export function useTalk(
     session.kind === 'chat' &&
     session.origin === 'web' &&
     settings.dictationEngine !== 'off' &&
-    (regularTalk || settings.miniCpmLive) &&
+    (regularTalk || live) &&
     isTalkAudioSupported();
   const attachMeter = useCallback((listener: (level: number) => void) => {
     meter.current = listener;
@@ -193,7 +196,8 @@ export function useTalk(
       if (liveEnabled()) setConfirm('live');
     },
     start: () => begin(history),
-    startLive: settings.miniCpmLive
+    liveAllowed,
+    startLive: live
       ? (automatic: boolean, view?: LiveViewKind, model?: LiveModel) =>
           begin(history, { automatic, view, model })
       : undefined,

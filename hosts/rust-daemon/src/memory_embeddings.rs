@@ -21,11 +21,7 @@ use tracing::{info, warn};
 
 mod compact;
 mod idle;
-mod project;
 use idle::IdleModel;
-#[cfg(test)]
-pub(crate) use project::offline_project_runtime;
-pub(crate) use project::LocalProjectEmbedder;
 
 pub(crate) type SharedMemoryEmbeddings = Arc<AsyncRwLock<MemoryEmbeddingRuntime>>;
 
@@ -1066,11 +1062,39 @@ impl MemoryTextEmbedder for LocalMemoryEmbedder {
 
 #[derive(Clone)]
 struct FastEmbedMemoryEmbedder {
-    project_session: String,
     model_name: String,
     dimension: usize,
     prompt_style: FastEmbedPromptStyle,
     model: IdleModel<TextEmbedding>,
+}
+
+#[cfg(test)]
+fn offline_e5_provider(snapshot: &std::path::Path) -> io::Result<MemoryEmbeddingProvider> {
+    // Why: shrunk as in a real run, but without writing beside the supplied files.
+    let original = std::fs::read(snapshot.join("onnx/model.onnx"))?;
+    let mut model = Vec::new();
+    compact::write(&original, &mut model)?;
+    let options = fastembed::InitOptionsUserDefined::new()
+        .with_environment(anima_model_adapters::onnx_environment()?);
+    let model = compact::open_bytes(model, snapshot, options)?;
+    Ok(MemoryEmbeddingProvider::FastEmbed(
+        FastEmbedMemoryEmbedder {
+            model_name: DEFAULT_FASTEMBED_MODEL.to_owned(),
+            dimension: 384,
+            prompt_style: FastEmbedPromptStyle::E5,
+            model: IdleModel::new(model, MODEL_IDLE, || {
+                Err(io::Error::other("the test model was released"))
+            }),
+        },
+    ))
+}
+
+#[cfg(test)]
+pub(crate) fn offline_e5_embedder(snapshot: &std::path::Path) -> io::Result<MemoryQueryEmbedder> {
+    Ok(MemoryQueryEmbedder {
+        model_key: DEFAULT_FASTEMBED_MODEL.to_owned(),
+        embedder: offline_e5_provider(snapshot)?,
+    })
 }
 
 impl std::fmt::Debug for FastEmbedMemoryEmbedder {
@@ -1107,7 +1131,6 @@ impl FastEmbedMemoryEmbedder {
         let model = config.open()?;
         let file = config.downloaded_file();
         Ok(Self {
-            project_session: uuid::Uuid::new_v4().to_string(),
             model_name: config.model_name.clone(),
             dimension: config.dimension,
             prompt_style: config.prompt_style,

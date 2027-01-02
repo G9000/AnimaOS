@@ -166,10 +166,6 @@ impl AgentRunCoordinator {
                 self.acceptance_clock.next(),
             );
             record.system_followup = Some(true);
-            record.project_witness = Some(
-                crate::projects::capture_run_witness(&guard, agent_id, session_id)
-                    .map_err(|error| ApiError::conflict(error.to_string()))?,
-            );
             let candidate =
                 crate::execution_budgets::prepare_run_binding(&guard, &record, now_millis())
                     .map_err(ApiError::conflict)?;

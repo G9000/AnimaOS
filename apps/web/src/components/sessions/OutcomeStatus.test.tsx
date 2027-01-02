@@ -413,9 +413,11 @@ it('summarizes the latest check without making requests and compares every attem
     ],
   };
   render(<OutcomeStatus run={runFixture('checked', { outcome: checks })} />);
-  expect(screen.getByText('2 passed · 1 not met · 1 unverified')).toBeVisible();
+  expect(
+    screen.getByText('Last check · 2 passed · 1 not met · 1 unverified'),
+  ).toBeVisible();
   expect(screen.getByText(/4 changed/)).toBeVisible();
-  fireEvent.click(screen.getByText('Success criteria need review'));
+  fireEvent.click(screen.getByText('Archived report'));
   const rows = within(
     screen.getByRole('list', { name: 'Success criteria' }),
   ).getAllByRole('listitem');
@@ -423,7 +425,7 @@ it('summarizes the latest check without making requests and compares every attem
   expect(rows[0]).toHaveTextContent('Check 2 · Evidence changed');
   expect(rows[0]).not.toHaveTextContent('Check 3');
   expect(rows[1]).toHaveTextContent(
-    'The model’s context includes every selected project source in full',
+    'The model’s context includes every selected source in full',
   );
   expect(rows[1]).toHaveTextContent('Check 3 · Not met (previously passed)');
   expect(rows[1]).toHaveTextContent('One source was truncated.');

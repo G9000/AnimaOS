@@ -12,7 +12,6 @@ const definition: OutcomeDefinition = {
       path: 'results.txt',
       contains: 'Complete',
     },
-    { kind: 'source_coverage', id: 'sources' },
   ],
   maxCorrections: 2,
   acceptance: 'owner_required',

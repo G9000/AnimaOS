@@ -56,8 +56,8 @@ fn source_hash(record: &RunRecord) -> String {
     hash(&(
         "outcome-checks-v1",
         &record.source_ref,
-        &record.project_witness,
-        &record.project_context,
+        &record.saved_binding,
+        None::<()>,
     ))
 }
 fn model_hash(record: &RunRecord) -> String {
@@ -205,11 +205,7 @@ pub(crate) fn validate_write_witness(
     {
         return Err("Outcome repair task, source or model changed".into());
     }
-    crate::projects::validate_outcome_sources(
-        state,
-        state.runs.get(&run.run_id).ok_or("Outcome run missing")?,
-    )
-    .map_err(|error| error.to_string())
+    Ok(())
 }
 
 fn observation_allowed(
@@ -257,7 +253,6 @@ fn current<'a>(state: &'a DaemonState, run: &RunLink) -> Result<&'a RunRecord, S
     {
         return Err("Outcome owner or session is unavailable".into());
     }
-    crate::projects::validate_active_lease(state, record).map_err(|error| error.to_string())?;
     Ok(record)
 }
 
@@ -270,7 +265,6 @@ pub(super) fn validate_publication(
         return Err("This saved report is read-only".into());
     }
     let record = current(state, run)?;
-    crate::projects::validate_outcome_sources(state, record).map_err(|error| error.to_string())?;
     let config = state
         .agents
         .get(&run.agent_id)
@@ -543,8 +537,6 @@ impl HostOutcomeReview {
         }
         let guard = self.state.read().await;
         let record = current(&guard, &self.run)?;
-        crate::projects::validate_outcome_sources(&guard, record)
-            .map_err(|error| format!("Outcome selected-source freshness is unverified: {error}"))?;
         let mut outcome = record
             .outcome
             .clone()
@@ -606,34 +598,13 @@ impl HostOutcomeReview {
             .agents
             .get(&self.run.agent_id)
             .map(|agent| agent.config().clone());
-        let mut ordinary = Vec::new();
-        for criterion in &definition.criteria {
-            if let OutcomeCriterion::SourceCoverage { id } = criterion {
-                if let Ok(record) = current(&guard, &self.run) {
-                    let sources = record
-                        .project_context
-                        .as_ref()
-                        .map_or(&[][..], |manifest| manifest.sources.as_slice());
-                    ordinary.push(verification::source_coverage(
-                        id,
-                        sources,
-                        source_hash(record),
-                    ));
-                }
-            }
-        }
         drop(guard);
         let mut filtered = definition.clone();
         filtered.criteria.retain(|criterion| {
             live.as_ref()
                 .is_some_and(|live| observation_allowed(criterion, &self.config, live))
-                && !matches!(criterion, OutcomeCriterion::SourceCoverage { .. })
         });
-        ordinary.extend(verification::observe(
-            &filtered,
-            self.root.as_deref(),
-            response,
-        ));
+        let ordinary = verification::observe(&filtered, self.root.as_deref(), response);
         definition
             .criteria
             .iter()

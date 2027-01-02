@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   createDaemonClient,
   type DaemonClient,
@@ -13,7 +13,9 @@ import {
 } from '@animaos/sdk';
 import { ownerFetch } from '../../lib/owner-fetch';
 import { SettingsMore } from '../settings/SettingsKit';
+import { useLatest } from '../../hooks/useLatest';
 import { useRenderScope } from '../../hooks/useRenderScope';
+import { useResource } from '../../hooks/useResource';
 import { AccountRuleEditor } from './AccountRuleEditor';
 import { SourceSearchSettings } from './SourceSearchSettings';
 import {
@@ -34,6 +36,47 @@ const message = (cause: unknown) =>
   cause instanceof Error
     ? cause.message
     : 'Could not complete this action. Refresh and try again.';
+
+interface Accounts {
+  sources: ConnectedSource[];
+  rules: AccountWorkflowRule[];
+  templates: WorkflowTemplate[];
+  hits: ConnectedSearchHit[] | null;
+  item: ConnectedSearchItem | null;
+  error: string | null;
+}
+
+const noAccounts: Accounts = {
+  sources: [],
+  rules: [],
+  templates: [],
+  hits: null,
+  item: null,
+  error: null,
+};
+const noPreviews = { hits: null, item: null };
+const refreshLater = () => 15_000;
+
+const authority = (sources: ConnectedSource[]) =>
+  JSON.stringify(
+    sources.map((s) => [
+      s.connectorId,
+      s.generation,
+      s.enabled,
+      s.available,
+      s.status === 'reauthRequired',
+    ]),
+  );
+
+// Why: a sign-in change makes the previews already on screen invalid.
+const withSources = (
+  accounts: Accounts,
+  sources: ConnectedSource[],
+): Accounts => ({
+  ...accounts,
+  ...(authority(accounts.sources) !== authority(sources) && noPreviews),
+  sources,
+});
 
 export function ConnectedAccountsPanel({
   agentId,
@@ -83,18 +126,11 @@ function AccountContents({
   disabled: boolean;
   onGrantsChanged?: (toolNames: string[]) => void | Promise<void>;
 }) {
-  const [sources, setSources] = useState<ConnectedSource[]>([]);
-  const [rules, setRules] = useState<AccountWorkflowRule[]>([]);
-  const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
-  const [hits, setHits] = useState<ConnectedSearchHit[] | null>(null);
-  const [item, setItem] = useState<ConnectedSearchItem | null>(null);
   const [workflow, setWorkflow] = useState<WorkflowRun | null>(null);
   const [editor, setEditor] = useState<AccountWorkflowRule | 'new' | null>(
     null,
@@ -103,98 +139,75 @@ function AccountContents({
     ruleId: string;
     events: AccountWorkflowEvent[];
   } | null>(null);
-  const alive = useRef(false),
-    locked = useRef(false),
-    readSequence = useRef(0);
-  const currentSources = useRef<ConnectedSource[]>([]);
-  const canMutate = useRef(!disabled);
-  canMutate.current = !disabled;
-  const acceptSources = (next: ConnectedSource[]) => {
-    // Why: a sign-in change makes the previews already on screen invalid.
-    const authority = (items: ConnectedSource[]) =>
-      JSON.stringify(
-        items.map((s) => [
-          s.connectorId,
-          s.generation,
-          s.enabled,
-          s.available,
-          s.status === 'reauthRequired',
-        ]),
+  const locked = useRef(false);
+  const actions = useRef(0);
+  const canMutate = useLatest(!disabled);
+  const loadAccounts = useCallback(
+    async (
+      signal: AbortSignal,
+      current: () => Accounts | undefined,
+    ): Promise<Accounts> => {
+      const shown = current();
+      if (shown && (locked.current || document.visibilityState === 'hidden'))
+        return shown;
+      const startedAfter = actions.current;
+      const [sources, rules, templates] = await Promise.allSettled([
+        api.connectedSearch.sources(agentId, { signal }),
+        api.accountWorkflows.list(agentId, { signal }),
+        api.workflowTemplates.list(agentId, { signal }),
+      ]);
+      const latest = current() ?? noAccounts;
+      if (startedAfter !== actions.current) return latest;
+      const failed = [sources, rules, templates].find(
+        (result) => result.status === 'rejected',
       );
-    if (authority(currentSources.current) !== authority(next)) {
-      setHits(null);
-      setItem(null);
-    }
-    currentSources.current = next;
-    setSources(next);
-  };
-  useEffect(() => {
-    alive.current = true;
-    const sequenceRef = readSequence;
-    const controller = new AbortController();
-    const load = async () => {
-      if (locked.current) return;
-      const sequence = ++readSequence.current;
-      try {
-        const [sourceResult, ruleResult, templateResult] =
-          await Promise.allSettled([
-            api.connectedSearch.sources(agentId, { signal: controller.signal }),
-            api.accountWorkflows.list(agentId, { signal: controller.signal }),
-            api.workflowTemplates.list(agentId, { signal: controller.signal }),
-          ]);
-        if (!alive.current || sequence !== readSequence.current) return;
-        if (sourceResult.status === 'fulfilled')
-          acceptSources(sourceResult.value.sources);
-        else {
-          acceptSources([]);
-          setHits(null);
-          setItem(null);
-        }
-        if (ruleResult.status === 'fulfilled') setRules(ruleResult.value);
-        if (templateResult.status === 'fulfilled')
-          setTemplates(templateResult.value.filter((t) => !t.deleted));
-        const failed = [sourceResult, ruleResult, templateResult].find(
-          (result) => result.status === 'rejected',
-        );
-        setError(failed?.status === 'rejected' ? message(failed.reason) : null);
-      } catch (cause) {
-        if (alive.current && sequence === readSequence.current)
-          setError(message(cause));
-      } finally {
-        if (alive.current && sequence === readSequence.current)
-          setLoading(false);
-      }
-    };
-    void load();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') void load();
-    }, 15000);
-    return () => {
-      alive.current = false;
-      ++sequenceRef.current;
-      controller.abort();
-      window.clearInterval(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentId, api]);
+      return {
+        ...(sources.status === 'fulfilled'
+          ? withSources(latest, sources.value.sources)
+          : { ...latest, ...noPreviews, sources: [] }),
+        ...(rules.status === 'fulfilled' && { rules: rules.value }),
+        ...(templates.status === 'fulfilled' && {
+          templates: templates.value.filter((t) => !t.deleted),
+        }),
+        error: failed?.status === 'rejected' ? message(failed.reason) : null,
+      };
+    },
+    [agentId, api],
+  );
+  const accounts = useResource(loadAccounts, { nextRead: refreshLater });
+  const loading = accounts.data === undefined;
+  const { sources, rules, templates, hits, item, error } =
+    accounts.data ?? noAccounts;
+  const change = (apply: (shown: Accounts) => Accounts) =>
+    accounts.setData((shown = noAccounts) => apply(shown));
+  const show = (next: Partial<Accounts>) =>
+    change((shown) => ({ ...shown, ...next }));
+  const replaceSource = (next: ConnectedSource) =>
+    change((shown) =>
+      withSources(
+        shown,
+        shown.sources.map((s) =>
+          s.connectorId === next.connectorId ? next : s,
+        ),
+      ),
+    );
 
   async function run(action: () => Promise<void>, success?: string) {
-    if (locked.current || !alive.current || !canMutate.current) return;
+    if (locked.current || !accounts.isCurrent() || !canMutate.current) return;
     locked.current = true;
-    ++readSequence.current;
+    actions.current += 1;
     setBusy(true);
-    setError(null);
+    show({ error: null });
     setNotice(null);
     try {
       await action();
-      if (alive.current && success) setNotice(success);
+      if (accounts.isCurrent() && success) setNotice(success);
     } catch (cause) {
-      if (alive.current) setError(message(cause));
+      if (accounts.isCurrent()) show({ error: message(cause) });
     } finally {
-      if (alive.current) {
+      if (accounts.isCurrent()) {
         locked.current = false;
         setBusy(false);
-        setLoading(false);
       }
     }
   }
@@ -217,11 +230,11 @@ function AccountContents({
             revision: editor.revision,
           })
         : await api.accountWorkflows.create(agentId, input);
-    if (alive.current) {
-      setRules((previous) => [
-        ...previous.filter((rule) => rule.id !== saved.id),
-        saved,
-      ]);
+    if (accounts.isCurrent()) {
+      change((shown) => ({
+        ...shown,
+        rules: [...shown.rules.filter((rule) => rule.id !== saved.id), saved],
+      }));
       setEditor(null);
     }
   };
@@ -265,8 +278,7 @@ function AccountContents({
                 onChange={(event) => {
                   const enabled = event.target.checked;
                   if (!enabled) {
-                    setHits(null);
-                    setItem(null);
+                    show(noPreviews);
                   }
                   void run(async () => {
                     const next = await api.connectedSearch.setSource(
@@ -274,13 +286,8 @@ function AccountContents({
                       source.connectorId,
                       { enabled, expectedGeneration: source.generation },
                     );
-                    if (alive.current)
-                      acceptSources(
-                        currentSources.current.map((s) =>
-                          s.connectorId === next.connectorId ? next : s,
-                        ),
-                      );
-                    if (alive.current && enabled)
+                    if (accounts.isCurrent()) replaceSource(next);
+                    if (accounts.isCurrent() && enabled)
                       await onGrantsChanged?.(['connected_search']);
                   }, 'Account settings saved.');
                 }}
@@ -315,8 +322,7 @@ function AccountContents({
                       settings.historyDepth === 'recent' ||
                       settings.attachmentText === 'metadataOnly'
                     ) {
-                      setHits(null);
-                      setItem(null);
+                      show(noPreviews);
                     }
                     void run(async () => {
                       const next = await api.connectedSearch.setSource(
@@ -329,12 +335,7 @@ function AccountContents({
                           settings,
                         },
                       );
-                      if (alive.current)
-                        acceptSources(
-                          currentSources.current.map((item) =>
-                            item.connectorId === next.connectorId ? next : item,
-                          ),
-                        );
+                      if (accounts.isCurrent()) replaceSource(next);
                     }, 'Search settings saved.');
                   }}
                 />
@@ -347,11 +348,11 @@ function AccountContents({
         className={accountButton}
         disabled={blocked || !eligibleSources.length}
         onClick={() => {
-          setHits(null);
-          setItem(null);
+          show(noPreviews);
           void run(async () => {
             const result = await api.connectedSearch.refresh(agentId);
-            if (alive.current) acceptSources(result.sources);
+            if (accounts.isCurrent())
+              change((shown) => withSources(shown, result.sources));
           }, 'Account refresh requested. Sources update as syncing finishes.');
         }}
       >
@@ -361,7 +362,7 @@ function AccountContents({
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
-          setItem(null);
+          show({ item: null });
           void run(async () => {
             const result = await api.connectedSearch.query(agentId, {
               query: query.trim(),
@@ -369,9 +370,11 @@ function AccountContents({
               ...(selectedFilter ? { connectorIds: [selectedFilter] } : {}),
               limit: 30,
             });
-            if (alive.current) {
-              acceptSources(result.sources);
-              setHits(result.hits);
+            if (accounts.isCurrent()) {
+              change((shown) => ({
+                ...withSources(shown, result.sources),
+                hits: result.hits,
+              }));
             }
           });
         }}
@@ -451,7 +454,7 @@ function AccountContents({
                       agentId,
                       hit.citationId,
                     );
-                    if (alive.current) setItem(result);
+                    if (accounts.isCurrent()) show({ item: result });
                   })
                 }
               >
@@ -482,7 +485,7 @@ function AccountContents({
             <button
               type="button"
               className={accountButton}
-              onClick={() => setItem(null)}
+              onClick={() => show({ item: null })}
             >
               Close source
             </button>
@@ -611,12 +614,13 @@ function AccountContents({
                         enabled: !rule.enabled,
                       },
                     );
-                    if (alive.current)
-                      setRules((previous) =>
-                        previous.map((entry) =>
+                    if (accounts.isCurrent())
+                      change((shown) => ({
+                        ...shown,
+                        rules: shown.rules.map((entry) =>
                           entry.id === saved.id ? saved : entry,
                         ),
-                      );
+                      }));
                   }, 'Account rule updated.')
                 }
               >
@@ -632,7 +636,8 @@ function AccountContents({
                       agentId,
                       rule.id,
                     );
-                    if (alive.current) setHistory({ ruleId: rule.id, events });
+                    if (accounts.isCurrent())
+                      setHistory({ ruleId: rule.id, events });
                   })
                 }
               >
@@ -647,10 +652,13 @@ function AccountContents({
                     await api.accountWorkflows.delete(agentId, rule.id, {
                       revision: rule.revision,
                     });
-                    if (alive.current) {
-                      setRules((previous) =>
-                        previous.filter((entry) => entry.id !== rule.id),
-                      );
+                    if (accounts.isCurrent()) {
+                      change((shown) => ({
+                        ...shown,
+                        rules: shown.rules.filter(
+                          (entry) => entry.id !== rule.id,
+                        ),
+                      }));
                       if (history?.ruleId === rule.id) setHistory(null);
                     }
                   }, 'Account rule removed.')
@@ -681,7 +689,7 @@ function AccountContents({
                           agentId,
                           event.workflowId,
                         );
-                        if (alive.current) setWorkflow(result);
+                        if (accounts.isCurrent()) setWorkflow(result);
                       })
                     }
                   >

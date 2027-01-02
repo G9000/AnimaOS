@@ -181,11 +181,9 @@ async fn install_kokoro_from_hugging_face() {
 async fn offline_kokoro_previews_and_saved_reply_share_onnx_with_embeddings() {
     let (app, path, cloud) = setup(test_dir()).await;
     let e5 = PathBuf::from(
-        std::env::var_os("ANIMAOS_PROJECT_SEARCH_OFFLINE_MODEL_DIR")
-            .expect("cached multilingual E5 snapshot"),
+        std::env::var_os("ANIMAOS_E5_TEST_DIR").expect("cached multilingual E5 snapshot"),
     );
-    let embeddings = crate::memory_embeddings::offline_project_runtime(&e5).unwrap();
-    let embedder = embeddings.local_project_embedder().unwrap();
+    let embeddings = crate::memory_embeddings::offline_e5_embedder(&e5).unwrap();
     assert_eq!(status(&app).await["status"], "ready");
     let mut fingerprints = std::collections::HashSet::new();
     for voice in ["af_heart", "am_michael", "bf_emma", "bm_george"] {
@@ -216,10 +214,7 @@ async fn offline_kokoro_previews_and_saved_reply_share_onnx_with_embeddings() {
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = to_bytes(response.into_body(), 5_760_044).await.unwrap();
     assert!(bytes.len() > 24_044 && bytes[44..].iter().any(|b| *b != 0));
-    assert_eq!(
-        embedder.embed_passages(&["Voice test"]).unwrap()[0].len(),
-        384
-    );
+    assert_eq!(embeddings.embed_query("Voice test").unwrap().len(), 384);
     assert_eq!(cloud.calls.load(Ordering::SeqCst), 0);
 }
 

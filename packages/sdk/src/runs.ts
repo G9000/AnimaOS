@@ -99,7 +99,6 @@ export interface RunRecoverySummary {
     | 'already_completed'
     | 'stopped'
     | 'invalid_or_stale';
-  projectContextNotice?: string;
 }
 
 /** Persisted progress and final identity; this summary grants no execution authority. */

@@ -18,14 +18,16 @@ enum Key {
     Port,
     ControlPort,
     UpdatesCheck,
+    Live,
 }
 
 impl Key {
-    const ALL: [Key; 4] = [
+    const ALL: [Key; 5] = [
         Key::Workspace,
         Key::Port,
         Key::ControlPort,
         Key::UpdatesCheck,
+        Key::Live,
     ];
 
     fn parse(name: &str) -> Option<Key> {
@@ -34,6 +36,7 @@ impl Key {
             "port" => Key::Port,
             "control-port" | "control_port" => Key::ControlPort,
             "updates.check" => Key::UpdatesCheck,
+            "experiments.live" => Key::Live,
             _ => return None,
         })
     }
@@ -44,6 +47,7 @@ impl Key {
             Key::Port => "port",
             Key::ControlPort => "control-port",
             Key::UpdatesCheck => "updates.check",
+            Key::Live => "experiments.live",
         }
     }
 
@@ -56,6 +60,7 @@ impl Key {
             Key::Port => cfg.port.to_string(),
             Key::ControlPort => cfg.control_port.to_string(),
             Key::UpdatesCheck => cfg.updates.check.to_string(),
+            Key::Live => cfg.experiments.live.to_string(),
         }
     }
 }
@@ -126,15 +131,16 @@ fn apply(key: Key, value: &str, cfg: &mut Config, paths: &AnimaPaths) -> Result<
             }
             cfg.control_port = port;
         }
-        Key::UpdatesCheck => {
-            cfg.updates.check = match value {
-                "true" => true,
-                "false" => false,
-                _ => return Err(format!("`{value}` is not true or false")),
-            }
-        }
+        Key::UpdatesCheck => cfg.updates.check = switch(value)?,
+        Key::Live => cfg.experiments.live = switch(value)?,
     }
     Ok(())
+}
+
+fn switch(value: &str) -> Result<bool, String> {
+    value
+        .parse()
+        .map_err(|_| format!("`{value}` is not true or false"))
 }
 
 fn port(value: &str) -> Result<u16, String> {
@@ -199,6 +205,17 @@ mod tests {
         assert_eq!(apply(Key::UpdatesCheck, "false", &mut cfg, &paths), Ok(()));
         assert!(!cfg.updates.check);
         assert!(apply(Key::UpdatesCheck, "yes", &mut cfg, &paths).is_err());
+    }
+
+    #[test]
+    fn live_stays_off_until_the_owner_turns_it_on() {
+        let home = tempfile::tempdir().unwrap();
+        let paths = AnimaPaths::from_home(home.path());
+        let mut cfg = Config::default();
+        assert!(!cfg.experiments.live);
+        assert_eq!(apply(Key::Live, "true", &mut cfg, &paths), Ok(()));
+        assert!(cfg.experiments.live);
+        assert!(apply(Key::Live, "1", &mut cfg, &paths).is_err());
     }
 
     #[test]

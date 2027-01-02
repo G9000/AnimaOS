@@ -88,6 +88,13 @@ for local conversation. Choose the model you want for harder work in the chat's
 model picker first. For example, ask Anima to investigate a failing build,
 then ask a quick question while the investigation runs.
 
+Live is an experiment and stays hidden until you turn it on for the computer
+running Anima. With the installed app, run
+`anima config set experiments.live true`, then `anima restart`. When you start
+the daemon yourself, set `ANIMA_LIVE_VOICE=1` first. While it is off, Settings
+and chat don't mention Live, and the daemon refuses Live calls. Set it back to
+`false` to hide Live again.
+
 1. On the computer running the daemon, start a trusted
    [llama.cpp-omni server](https://github.com/OpenBMB/llama.cpp-omni)
    with the [full MiniCPM-o 5.5 model directory](https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf).

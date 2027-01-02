@@ -16,8 +16,11 @@ Then write the personality. Rules:
 Give me only the finished text in one code block, with these headings:
 
 ## Personality and temperament
+
 ## How you write
+
 ## When things are hard
+
 ## Example replies
 
 Under Example replies, write five short exchanges about different everyday things. Start that section with: "These show the feel. Never reuse the lines."

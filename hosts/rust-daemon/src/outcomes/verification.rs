@@ -15,52 +15,6 @@ pub(super) fn file_limit(criterion: &OutcomeCriterion) -> usize {
     }
 }
 
-pub(super) fn source_coverage(
-    id: &str,
-    sources: &[crate::projects::ProjectSourceAdmission],
-    source_sha256: String,
-) -> OutcomeObservation {
-    use crate::projects::{ProjectSourceState, ProjectSourceWitness};
-    let complete = sources
-        .iter()
-        .filter(|row| {
-            row.state == ProjectSourceState::Ready
-                && !row.shortened
-                && row.included_chars > 0
-                && row.included_sha256.is_some()
-                && matches!(
-                    &row.witness,
-                    Some(
-                        ProjectSourceWitness::WorkspaceFile {
-                            complete_source: true,
-                            ..
-                        } | ProjectSourceWitness::ChatExcerpt { .. }
-                            | ProjectSourceWitness::ChatResult { .. }
-                    )
-                )
-        })
-        .count();
-    let total = sources.len();
-    let (verdict, detail) = if total == 0 {
-        (
-            OutcomeVerdict::Inconclusive,
-            "No selected project sources were available to check".into(),
-        )
-    } else if complete == total {
-        (OutcomeVerdict::Met, format!("All {total} selected project sources were included in full. This does not verify how the reply used them."))
-    } else {
-        (OutcomeVerdict::NotMet, format!("{complete} of {total} selected project sources were included in full. Others were shortened, omitted or unavailable."))
-    };
-    OutcomeObservation {
-        criterion_id: id.into(),
-        verdict,
-        detail,
-        subject_sha256: Some(source_sha256),
-        report_sha256: None,
-        locator: None,
-    }
-}
-
 pub(super) fn observe(
     definition: &OutcomeDefinition,
     root: Option<&Path>,

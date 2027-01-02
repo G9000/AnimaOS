@@ -86,7 +86,6 @@ export function AgentSwitcher({
   activeChat = null,
   onOpenChat,
   onSeeAllChats,
-  onOpenProjects,
   onOpenMemory,
   onOpenSettings,
   place = null,
@@ -115,11 +114,10 @@ export function AgentSwitcher({
   activeChat?: string | null;
   onOpenChat?: (session: Session) => void;
   onSeeAllChats?: () => void;
-  onOpenProjects?: () => void;
   onOpenMemory: () => void;
   onOpenSettings: () => void;
   /** Where the owner is when it is not a chat. */
-  place?: 'projects' | 'memory' | 'settings' | null;
+  place?: 'memory' | 'settings' | null;
   workspaceName?: string | null;
   hasWorkspacePicture?: boolean;
   onSelect?: (agentId: string) => void;
@@ -244,12 +242,6 @@ export function AgentSwitcher({
             </div>
           )}
           <div role="group" aria-label="Places">
-            {onOpenProjects &&
-              item('Projects', onOpenProjects, {
-                icon: 'folder',
-                current: place === 'projects',
-                held: true,
-              })}
             {item('Memory', onOpenMemory, {
               icon: 'memory',
               current: place === 'memory',

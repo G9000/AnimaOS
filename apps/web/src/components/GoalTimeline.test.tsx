@@ -1,4 +1,10 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentJob, ChatGoal, WorkflowRun } from '@animaos/sdk';
 import { daemon } from '../lib/daemon-api';
@@ -139,31 +145,40 @@ afterEach(() => {
 it('shows only checked evidence as checked and keeps the owner decision and ordered timeline separate', async () => {
   vi.mocked(daemon.listWorkflows).mockResolvedValue([flow]);
   render(<ChatWorkflows agent={agent} session={session} online />);
-  const panel = within(await screen.findByRole('region', { name: 'Goal progress' }));
+  const panel = within(
+    await screen.findByRole('region', { name: 'Goal progress' }),
+  );
   expect(panel.getByText('Choose a supplier')).toBeVisible();
   expect(panel.getByText('Check totals')).toBeVisible();
-  expect(panel.getByText('Who acts next').parentElement).toHaveTextContent('You');
+  expect(panel.getByText('Who acts next').parentElement).toHaveTextContent(
+    'You',
+  );
   expect(panel.getByText('Confirm delivery')).toBeVisible();
-  expect(panel.getByText('Open decisions').parentElement).toHaveTextContent('Approve costs');
+  expect(panel.getByText('Open decisions').parentElement).toHaveTextContent(
+    'Approve costs',
+  );
   const checked = panel.getByText('Checked results').parentElement;
   expect(checked).toHaveTextContent('Verified <script>');
   expect(checked).not.toHaveTextContent('Unchecked');
   fireEvent.click(panel.getByText('Timeline (3)'));
   expect(panel.getByText('2 more events omitted')).toBeVisible();
-  const events = panel.getByText('Timeline (3)').parentElement!.querySelectorAll('ol li');
+  const events = panel
+    .getByText('Timeline (3)')
+    .parentElement!.querySelectorAll('ol li');
   ['Read draft', 'Read receipt', 'Approve costs'].forEach((label, index) =>
     expect(events[index]).toHaveTextContent(label),
   );
   expect(document.querySelector('script')).toBeNull();
   expect(daemon.goalActivity).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Approve checkpoint' })).toBeEnabled();
+  expect(
+    screen.getByRole('button', { name: 'Approve checkpoint' }),
+  ).toBeEnabled();
 });
 
-it('discards stale chat, project, clear, and pre-disconnect reads and hides empty data', async () => {
+it('discards stale chat, clear, and pre-disconnect reads and hides empty data', async () => {
   const old = deferred<typeof result>();
   vi.mocked(daemon.chatGoals)
     .mockReturnValueOnce(old.promise)
-    .mockResolvedValueOnce(result)
     .mockResolvedValueOnce(result)
     .mockResolvedValueOnce(result)
     .mockResolvedValue({ clearGeneration: 4, goals: [] });
@@ -171,20 +186,20 @@ it('discards stale chat, project, clear, and pre-disconnect reads and hides empt
   const next = { ...session, id: 'another' };
   view.rerender(<ChatWorkflows agent={agent} session={next} online />);
   expect(await screen.findByText('Choose a supplier')).toBeVisible();
-  const moved = { ...next, projectId: 'project', projectBindingRevision: 2 };
-  view.rerender(<ChatWorkflows agent={agent} session={moved} online />);
-  expect(screen.queryByText('Choose a supplier')).toBeNull();
-  expect(await screen.findByText('Choose a supplier')).toBeVisible();
-  const cleared = { ...moved, clearGeneration: 4 };
+  const cleared = { ...next, clearGeneration: 4 };
   view.rerender(<ChatWorkflows agent={agent} session={cleared} online />);
   await act(async () => {});
   expect(screen.queryByText('Choose a supplier')).toBeNull();
-  view.rerender(<ChatWorkflows agent={agent} session={cleared} online={false} />);
-  expect(daemon.chatGoals).toHaveBeenCalledTimes(4);
+  view.rerender(
+    <ChatWorkflows agent={agent} session={cleared} online={false} />,
+  );
+  expect(daemon.chatGoals).toHaveBeenCalledTimes(3);
   view.rerender(<ChatWorkflows agent={agent} session={cleared} online />);
   await act(async () => old.resolve(result));
-  expect(daemon.chatGoals).toHaveBeenCalledTimes(5);
-  expect(vi.mocked(daemon.chatGoals).mock.calls[0][2]?.signal?.aborted).toBe(true);
+  expect(daemon.chatGoals).toHaveBeenCalledTimes(4);
+  expect(vi.mocked(daemon.chatGoals).mock.calls[0][2]?.signal?.aborted).toBe(
+    true,
+  );
   expect(view.container).toBeEmptyDOMElement();
 });
 
@@ -203,42 +218,70 @@ it.each(['job', 'workflow'] as const)(
       },
     ]);
     render(<ChatWorkflows agent={agent} session={session} online />);
-    fireEvent.change(await screen.findByLabelText('Work to link'), { target: { value: kind } });
+    fireEvent.change(await screen.findByLabelText('Work to link'), {
+      target: { value: kind },
+    });
     const target = kind === 'job' ? job : flow;
-    fireEvent.change(await screen.findByLabelText('Existing work'), { target: { value: target.id } });
-    expect(screen.queryByRole('option', { name: /Private|Internal step/ })).toBeNull();
+    fireEvent.change(await screen.findByLabelText('Existing work'), {
+      target: { value: target.id },
+    });
+    expect(
+      screen.queryByRole('option', { name: /Private|Internal step/ }),
+    ).toBeNull();
     expect(daemon.updateChatGoal).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: `Link ${kind}` }));
-    expect(daemon.updateChatGoal).toHaveBeenCalledWith(agent.id, session.id, goal.id, {
-      clearGeneration: 3,
-      expectedRevision: 8,
-      link: { kind, id: target.id, revision: target.revision },
-    });
+    expect(daemon.updateChatGoal).toHaveBeenCalledWith(
+      agent.id,
+      session.id,
+      goal.id,
+      {
+        clearGeneration: 3,
+        expectedRevision: 8,
+        link: { kind, id: target.id, revision: target.revision },
+      },
+    );
     await waitFor(() => expect(daemon.chatGoals).toHaveBeenCalledTimes(2));
   },
 );
 
 it('drops the inspected work revision after a conflict and never automatically resubmits', async () => {
-  vi.mocked(daemon.updateChatGoal).mockRejectedValueOnce(new Error('Stale revision'));
+  vi.mocked(daemon.updateChatGoal).mockRejectedValueOnce(
+    new Error('Stale revision'),
+  );
   vi.mocked(daemon.agentJobs)
     .mockResolvedValueOnce([job])
     .mockResolvedValue([{ ...job, revision: 6 }]);
   render(<ChatWorkflows agent={agent} session={session} online />);
-  fireEvent.change(await screen.findByLabelText('Work to link'), { target: { value: 'job' } });
-  fireEvent.change(await screen.findByLabelText('Existing work'), { target: { value: job.id } });
+  fireEvent.change(await screen.findByLabelText('Work to link'), {
+    target: { value: 'job' },
+  });
+  fireEvent.change(await screen.findByLabelText('Existing work'), {
+    target: { value: job.id },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Link job' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm the change');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Could not confirm the change',
+  );
   expect(screen.queryByLabelText('Existing work')).toBeNull();
   expect(daemon.updateChatGoal).toHaveBeenCalledTimes(1);
-  fireEvent.change(screen.getByLabelText('Work to link'), { target: { value: 'job' } });
-  fireEvent.change(await screen.findByLabelText('Existing work'), { target: { value: job.id } });
+  fireEvent.change(screen.getByLabelText('Work to link'), {
+    target: { value: 'job' },
+  });
+  fireEvent.change(await screen.findByLabelText('Existing work'), {
+    target: { value: job.id },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Link job' }));
   await waitFor(() =>
-    expect(daemon.updateChatGoal).toHaveBeenLastCalledWith(agent.id, session.id, goal.id, {
-      clearGeneration: 3,
-      expectedRevision: 8,
-      link: { kind: 'job', id: job.id, revision: 6 },
-    }),
+    expect(daemon.updateChatGoal).toHaveBeenLastCalledWith(
+      agent.id,
+      session.id,
+      goal.id,
+      {
+        clearGeneration: 3,
+        expectedRevision: 8,
+        link: { kind: 'job', id: job.id, revision: 6 },
+      },
+    ),
   );
 });
 
@@ -251,17 +294,27 @@ it('resumes the selected waiting tracker only, then reads back the new state', a
   };
   vi.mocked(daemon.chatGoals)
     .mockResolvedValueOnce({ ...result, goals: [goal, legacy] })
-    .mockResolvedValue({ ...result, goals: [{ ...legacy, status: 'foreground' }] });
+    .mockResolvedValue({
+      ...result,
+      goals: [{ ...legacy, status: 'foreground' }],
+    });
   render(<ChatWorkflows agent={agent} session={session} online />);
-  fireEvent.change(await screen.findByLabelText('Chat goal'), { target: { value: 'old' } });
+  fireEvent.change(await screen.findByLabelText('Chat goal'), {
+    target: { value: 'old' },
+  });
   expect(screen.getByText('Unavailable for this goal')).toBeVisible();
   expect(screen.getByText(/Changes the tracker only/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Resume goal' }));
-  expect(daemon.updateChatGoal).toHaveBeenCalledWith(agent.id, session.id, 'old', {
-    clearGeneration: 3,
-    expectedRevision: 8,
-    status: 'foreground',
-  });
+  expect(daemon.updateChatGoal).toHaveBeenCalledWith(
+    agent.id,
+    session.id,
+    'old',
+    {
+      clearGeneration: 3,
+      expectedRevision: 8,
+      status: 'foreground',
+    },
+  );
   expect(await screen.findByText(/In focus/)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Resume goal' })).toBeNull();
 });
@@ -269,7 +322,15 @@ it('resumes the selected waiting tracker only, then reads back the new state', a
 it('leaves a different foreground goal alone when viewing a waiting goal', async () => {
   vi.mocked(daemon.chatGoals).mockResolvedValue({
     ...result,
-    goals: [goal, { ...goal, id: 'other', objective: 'Draft a brief', status: 'foreground' }],
+    goals: [
+      goal,
+      {
+        ...goal,
+        id: 'other',
+        objective: 'Draft a brief',
+        status: 'foreground',
+      },
+    ],
   });
   render(<ChatWorkflows agent={agent} session={session} online />);
   const select = await screen.findByLabelText('Chat goal');
@@ -281,22 +342,41 @@ it('leaves a different foreground goal alone when viewing a waiting goal', async
 });
 
 it('moves only the focused tracker to waiting before resuming another goal', async () => {
-  const focused: ChatGoal = { ...goal, id: 'current', objective: 'Draft a brief', status: 'foreground' };
+  const focused: ChatGoal = {
+    ...goal,
+    id: 'current',
+    objective: 'Draft a brief',
+    status: 'foreground',
+  };
   vi.mocked(daemon.chatGoals)
     .mockResolvedValueOnce({ ...result, goals: [focused, goal] })
-    .mockResolvedValue({ ...result, goals: [{ ...focused, status: 'waiting', revision: 9 }, goal] });
+    .mockResolvedValue({
+      ...result,
+      goals: [{ ...focused, status: 'waiting', revision: 9 }, goal],
+    });
   render(<ChatWorkflows agent={agent} session={session} online />);
-  expect(await screen.findByText(/won’t start or pause jobs, workflows or schedules/)).toHaveTextContent(
+  expect(
+    await screen.findByText(
+      /won’t start or pause jobs, workflows or schedules/,
+    ),
+  ).toHaveTextContent(
     'Any check saved for this goal revision becomes invalid.',
   );
   fireEvent.click(screen.getByRole('button', { name: 'Move to waiting' }));
-  expect(daemon.updateChatGoal).toHaveBeenCalledWith(agent.id, session.id, focused.id, {
-    clearGeneration: 3,
-    expectedRevision: 8,
-    status: 'waiting',
-  });
+  expect(daemon.updateChatGoal).toHaveBeenCalledWith(
+    agent.id,
+    session.id,
+    focused.id,
+    {
+      clearGeneration: 3,
+      expectedRevision: 8,
+      status: 'waiting',
+    },
+  );
   await screen.findByRole('button', { name: 'Resume goal' });
-  fireEvent.change(screen.getByLabelText('Chat goal'), { target: { value: goal.id } });
+  fireEvent.change(screen.getByLabelText('Chat goal'), {
+    target: { value: goal.id },
+  });
   expect(screen.getByRole('button', { name: 'Resume goal' })).toBeEnabled();
   expect(daemon.updateChatGoal).toHaveBeenCalledTimes(1);
 });
@@ -311,7 +391,14 @@ function linkedWorkflow(status: 'running' | 'completed'): typeof result {
           ...goal.progress!,
           links: [{ kind: 'workflow', id: flow.id }],
           currentStep: status === 'running' ? 'Preparing order' : 'Order ready',
-          timeline: [{ ...goal.progress!.timeline[1], kind: 'workflow', workflowId: flow.id, status }],
+          timeline: [
+            {
+              ...goal.progress!.timeline[1],
+              kind: 'workflow',
+              workflowId: flow.id,
+              status,
+            },
+          ],
         },
       },
     ],
@@ -350,8 +437,12 @@ it('aborts a pending goal refresh on disconnect and ignores its late result afte
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
   });
-  view.rerender(<ChatWorkflows agent={agent} session={session} online={false} />);
-  expect(vi.mocked(daemon.chatGoals).mock.calls[1][2]?.signal?.aborted).toBe(true);
+  view.rerender(
+    <ChatWorkflows agent={agent} session={session} online={false} />,
+  );
+  expect(vi.mocked(daemon.chatGoals).mock.calls[1][2]?.signal?.aborted).toBe(
+    true,
+  );
   await act(async () => {
     await vi.advanceTimersByTimeAsync(10_000);
   });
@@ -369,7 +460,10 @@ it.each(['Runs', 'Workflows'] as const)(
   'reads linked progress once per %s list and ignores unrelated records',
   async (section) => {
     vi.mocked(daemon.agentJobs).mockResolvedValue([job, { ...job, id: 'j2' }]);
-    vi.mocked(daemon.listWorkflows).mockResolvedValue([flow, { ...flow, id: 'f2' }]);
+    vi.mocked(daemon.listWorkflows).mockResolvedValue([
+      flow,
+      { ...flow, id: 'f2' },
+    ]);
     const linked = {
       ...goal,
       progress: {
@@ -407,18 +501,27 @@ it('cannot restore progress from the previous agent after a late activity read',
   const other = { ...agent, id: 'other', name: 'Other' };
   const late = deferred<Awaited<ReturnType<typeof daemon.goalActivity>>>();
   vi.mocked(daemon.goalActivity).mockReturnValueOnce(late.promise);
-  vi.mocked(daemon.agentJobs).mockImplementation(async (agentId) => [{ ...job, agentId }]);
+  vi.mocked(daemon.agentJobs).mockImplementation(async (agentId) => [
+    { ...job, agentId },
+  ]);
   const view = render(<AgentRunsView agentId={agent.id} online />);
   await waitFor(() => expect(daemon.goalActivity).toHaveBeenCalledTimes(1));
   view.rerender(<AgentRunsView agentId={other.id} online />);
   await waitFor(() => expect(daemon.goalActivity).toHaveBeenCalledTimes(2));
   const linked = {
     ...goal,
-    progress: { ...goal.progress!, links: [{ kind: 'job' as const, id: job.id }] },
+    progress: {
+      ...goal.progress!,
+      links: [{ kind: 'job' as const, id: job.id }],
+    },
   };
   await act(async () =>
-    late.resolve({ goals: [{ sessionId: session.id, clearGeneration: 3, goal: linked }] }),
+    late.resolve({
+      goals: [{ sessionId: session.id, clearGeneration: 3, goal: linked }],
+    }),
   );
-  expect(vi.mocked(daemon.goalActivity).mock.calls[0][1]?.signal?.aborted).toBe(true);
+  expect(vi.mocked(daemon.goalActivity).mock.calls[0][1]?.signal?.aborted).toBe(
+    true,
+  );
   expect(screen.queryByText('Compare quotes')).toBeNull();
 });

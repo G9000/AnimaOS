@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import {
   DICTATION_LANGUAGES,
   isKokoroVoice,
@@ -108,22 +108,38 @@ export function notifyWhisperReady() {
   }
 }
 
+export function onWhisperReady(listener: () => void) {
+  const storage = (event: StorageEvent) => {
+    if (event.key === WHISPER_READY) listener();
+  };
+  window.addEventListener(WHISPER_READY, listener);
+  window.addEventListener('storage', storage);
+  return () => {
+    window.removeEventListener(WHISPER_READY, listener);
+    window.removeEventListener('storage', storage);
+  };
+}
+
+function createWhisperRevision() {
+  let revision = 0;
+  return {
+    get: () => revision,
+    subscribe: (notify: () => void) =>
+      onWhisperReady(() => {
+        revision += 1;
+        notify();
+      }),
+  };
+}
+
+const notWatching = () => () => undefined;
+
 export function useWhisperRevision(enabled: boolean) {
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    if (!enabled) return;
-    const update = () => setRevision((value) => value + 1);
-    const storage = (event: StorageEvent) => {
-      if (event.key === WHISPER_READY) update();
-    };
-    window.addEventListener(WHISPER_READY, update);
-    window.addEventListener('storage', storage);
-    return () => {
-      window.removeEventListener(WHISPER_READY, update);
-      window.removeEventListener('storage', storage);
-    };
-  }, [enabled]);
-  return revision;
+  const [whisper] = useState(createWhisperRevision);
+  return useSyncExternalStore(
+    enabled ? whisper.subscribe : notWatching,
+    whisper.get,
+  );
 }
 
 // A browser service may be online. Choosing it in automatic mode applies
@@ -210,25 +226,32 @@ export function saveVoiceSettings(patch: Partial<VoiceSettings>): void {
   window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
 }
 
+function createVoiceSettings() {
+  let settings = readVoiceSettings();
+  return {
+    get: () => settings,
+    subscribe(notify: () => void) {
+      const update = () => {
+        settings = readVoiceSettings();
+        if (settings.dictationEngine !== 'auto') allowBrowserSpeech(false);
+        notify();
+      };
+      const storage = (event: StorageEvent) => {
+        if (event.key === STORAGE_KEY || event.key === null) update();
+      };
+      window.addEventListener(CHANGE_EVENT, update);
+      window.addEventListener('storage', storage);
+      return () => {
+        window.removeEventListener(CHANGE_EVENT, update);
+        window.removeEventListener('storage', storage);
+      };
+    },
+  };
+}
+
 export function useVoiceSettings(): VoiceSettings {
-  const [settings, setSettings] = useState(readVoiceSettings);
-  useEffect(() => {
-    const update = () => {
-      const next = readVoiceSettings();
-      if (next.dictationEngine !== 'auto') allowBrowserSpeech(false);
-      setSettings(next);
-    };
-    const storage = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY || event.key === null) update();
-    };
-    window.addEventListener(CHANGE_EVENT, update);
-    window.addEventListener('storage', storage);
-    return () => {
-      window.removeEventListener(CHANGE_EVENT, update);
-      window.removeEventListener('storage', storage);
-    };
-  }, []);
-  return settings;
+  const [voiceSettings] = useState(createVoiceSettings);
+  return useSyncExternalStore(voiceSettings.subscribe, voiceSettings.get);
 }
 
 export function markSpokenInput(

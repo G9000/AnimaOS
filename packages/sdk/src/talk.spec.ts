@@ -326,7 +326,7 @@ describe('Live voice', () => {
       tasks: false,
       installed: true,
     };
-    const list = { active: model.id, models: [model] };
+    const list = { enabled: true, active: model.id, models: [model] };
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), {
         headers: { 'content-type': 'application/json' },
@@ -336,6 +336,7 @@ describe('Live voice', () => {
     expect(fetch.mock.calls[0][0]).toBe('/api/voice/live/models');
     for (const body of [
       { ...list, active: 'gone' },
+      { ...list, enabled: 'yes' },
       { ...list, models: [{ ...model, id: '../x' }] },
       { ...list, models: [{ ...model, file: 'private' }] },
       [],

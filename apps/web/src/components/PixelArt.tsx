@@ -1,7 +1,3 @@
-import iris from '../../../../design/phosphor/artwork/iris.png';
-import layers from '../../../../design/phosphor/artwork/layers.png';
-import pages from '../../../../design/phosphor/artwork/pages.png';
-
 type Field = (x: number, y: number) => number;
 
 // Match the ordered dots of the onboarding portrait without a canvas per row.
@@ -71,13 +67,3 @@ function draw(size: number, field: Field) {
 }
 
 export const pixelOrb = draw(18, orb);
-const projects = [layers, iris, pages];
-
-export function ProjectMark({ id }: { id: string }) {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++)
-    hash = (Math.imul(hash, 31) + id.charCodeAt(i)) >>> 0;
-  return (
-    <img src={projects[hash % projects.length]} width={44} height={44} alt="" draggable={false} />
-  );
-}

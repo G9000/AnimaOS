@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
+import type { WorkspaceFileEntry } from '@animaos/sdk';
+import { useFileDownload } from '../hooks/useFileDownload';
 import { useResetOnChange } from '../hooks/useResetOnChange';
-import type {
-  WorkspaceFileEntry,
-  WorkspaceFileResponse,
-  WorkspaceFilesResponse,
-} from '@animaos/sdk';
+import { useResource } from '../hooks/useResource';
 import { daemon } from '../lib/daemon-api';
 import { MarkdownMessage } from './MarkdownMessage';
 import { PhosphorIcon, type PhosphorIconName } from './PhosphorIcon';
@@ -33,6 +31,7 @@ function fileIcon(name: string): PhosphorIconName {
 }
 
 const RECENT = 5;
+const listFiles = () => daemon.listWorkspaceFiles();
 
 export function WorkspaceFiles({
   online,
@@ -44,134 +43,23 @@ export function WorkspaceFiles({
   const [all, setAll] = useState(false);
   const [using, setUsing] = useState<string | null>(null);
   const [useError, setUseError] = useState<string | null>(null);
-  const [listing, setListing] = useState<WorkspaceFilesResponse | null>(null);
-  const [listError, setListError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
-  const [preview, setPreview] = useState<WorkspaceFileResponse | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [reading, setReading] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-  const request = useRef(0);
-  const downloadGeneration = useRef(0);
-  const downloadController = useRef<AbortController | null>(null);
-  const downloadUrls = useRef(new Map<string, number>());
+  useResetOnChange([online], () => setSelected(null));
+  const list = useResource(listFiles, { enabled: online });
+  const { loading, data: listing } = list;
+  const listError = loading || !list.error ? null : message(list.error);
+  const readSelected = useMemo(
+    () => (selected === null ? null : () => daemon.readWorkspaceFile(selected)),
+    [selected],
+  );
+  const opened = useResource(readSelected, { enabled: online });
+  const { loading: reading, data: preview } = opened;
+  const previewError = opened.error ? message(opened.error) : null;
+  const download = useFileDownload(selected);
   const selectedSupportsDownload = Boolean(
     selected && /\.(?:txt|md|csv|docx|xlsx|pptx|pdf)$/i.test(selected),
   );
-
-  useResetOnChange([online, refresh], () => {
-    setDownloading(false);
-    setDownloadError(null);
-    setSelected(null);
-    setPreview(null);
-    setPreviewError(null);
-    setReading(false);
-    setLoading(online);
-    if (online) setListError(null);
-  });
-  const invalidateRequests = useCallback(() => {
-    request.current++;
-    downloadGeneration.current++;
-    downloadController.current?.abort();
-    downloadController.current = null;
-  }, []);
-  useEffect(() => {
-    let active = true;
-    const ownedUrls = downloadUrls.current;
-    const clearUrls = () => {
-      for (const [url, timer] of ownedUrls) {
-        window.clearTimeout(timer);
-        URL.revokeObjectURL(url);
-      }
-      ownedUrls.clear();
-    };
-    invalidateRequests();
-    clearUrls();
-    if (online) {
-      daemon
-        .listWorkspaceFiles()
-        .then((result) => {
-          if (active) setListing(result);
-        })
-        .catch((error) => {
-          if (active) setListError(message(error));
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-    }
-    return () => {
-      active = false;
-      invalidateRequests();
-      clearUrls();
-    };
-  }, [online, refresh, invalidateRequests]);
-
-  const read = async (path: string) => {
-    if (!online) return;
-    downloadGeneration.current++;
-    downloadController.current?.abort();
-    downloadController.current = null;
-    setDownloading(false);
-    setDownloadError(null);
-    const id = ++request.current;
-    setSelected(path);
-    setPreview(null);
-    setPreviewError(null);
-    setReading(true);
-    try {
-      const result = await daemon.readWorkspaceFile(path);
-      if (id === request.current) setPreview(result);
-    } catch (error) {
-      if (id === request.current) setPreviewError(message(error));
-    } finally {
-      if (id === request.current) setReading(false);
-    }
-  };
-  const download = async () => {
-    if (
-      !online ||
-      !selected ||
-      !selectedSupportsDownload ||
-      downloading ||
-      downloadController.current
-    ) {
-      return;
-    }
-    const path = selected;
-    const controller = new AbortController();
-    const generation = ++downloadGeneration.current;
-    downloadController.current = controller;
-    setDownloading(true);
-    setDownloadError(null);
-    const active = () =>
-      downloadGeneration.current === generation && !controller.signal.aborted;
-    try {
-      const blob = await daemon.downloadWorkspaceFile(path, controller.signal);
-      if (!active()) return;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = path.split('/').at(-1) || 'workspace-file';
-      const timer = window.setTimeout(() => {
-        URL.revokeObjectURL(url);
-        downloadUrls.current.delete(url);
-      }, 0);
-      downloadUrls.current.set(url, timer);
-      link.click();
-    } catch (error) {
-      if (active()) setDownloadError(message(error));
-    } finally {
-      if (downloadController.current === controller) {
-        downloadController.current = null;
-        if (active()) setDownloading(false);
-      }
-    }
-  };
   const needle = query.trim().toLowerCase();
   const found = [...(listing?.files ?? [])]
     .filter((file) => file.path.toLowerCase().includes(needle))
@@ -215,7 +103,10 @@ export function WorkspaceFiles({
               type="button"
               className="ui-button is-quiet"
               disabled={!online || loading}
-              onClick={() => setRefresh((value) => value + 1)}
+              onClick={() => {
+                setSelected(null);
+                void list.refresh();
+              }}
             >
               Refresh files
             </button>
@@ -285,7 +176,7 @@ export function WorkspaceFiles({
                     </>
                   }
                   onOpenChange={(open) => {
-                    if (open && selected !== file.path) void read(file.path);
+                    if (open) setSelected(file.path);
                   }}
                 >
                   {selected === file.path && (
@@ -303,7 +194,10 @@ export function WorkspaceFiles({
                             <button
                               type="button"
                               className="ui-button"
-                              onClick={() => void read(file.path)}
+                              onClick={() => {
+                                download.cancel();
+                                void opened.restart();
+                              }}
                             >
                               Retry preview
                             </button>
@@ -353,20 +247,24 @@ export function WorkspaceFiles({
                           <button
                             type="button"
                             className="ui-button"
-                            disabled={downloading}
-                            onClick={() => void download()}
+                            disabled={download.busy}
+                            onClick={() =>
+                              void download.start((signal) =>
+                                daemon.downloadWorkspaceFile(file.path, signal),
+                              )
+                            }
                           >
-                            {downloading
+                            {download.busy
                               ? 'Downloading…'
-                              : downloadError
+                              : download.error
                                 ? 'Retry download'
                                 : 'Download'}
                           </button>
                         )}
                       </div>
-                      {(downloadError || useError) && (
+                      {(download.error || useError) && (
                         <p role="alert" className="inline-error">
-                          {downloadError ?? useError}
+                          {download.error ?? useError}
                         </p>
                       )}
                     </section>

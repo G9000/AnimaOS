@@ -31,8 +31,6 @@ export function ChatWorkflows({
               session.id,
               session.createdAtMs,
               session.clearGeneration,
-              session.projectId,
-              session.projectBindingRevision,
             ])}
             session={session}
             refreshKey={refreshKey}

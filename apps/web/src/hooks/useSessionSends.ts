@@ -140,8 +140,6 @@ function persistedOutcome(value: unknown): value is OutcomeDefinition {
     switch (criterion.kind) {
       case 'file_exists':
         return text(criterion.path, 512);
-      case 'source_coverage':
-        return true;
       case 'response_text':
         return text(criterion.contains, 8192);
       case 'file_text':

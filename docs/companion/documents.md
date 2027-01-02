@@ -82,9 +82,8 @@ relationships. Pages share the four-image allowance with uploaded images.
 Omitted pages are identified; a partial view is not a full document review.
 
 Click **Preview PDF page** beside an attachment to inspect an original page.
-Page links in the answer use the authenticated preview. Project citations also
-show their original PDF page after current access and source checks. Changed
-or deleted originals and revoked grants can make fresh delivery unavailable.
+Page links in the answer use the authenticated preview after current access and
+source checks. Changed or deleted originals can make fresh delivery unavailable.
 
 Rendering uses Windows' built-in PDF APIs and installed OCR languages.
 No OCR provider or language package is downloaded. Recognition can contain
@@ -99,12 +98,6 @@ page. The ten-second deadline, shared physical worker slot, 256 MiB process
 limit, and retained read capacity still apply. Rendering reserves its before
 and after reads within the four-read model-request bound. Pixels stay out of
 public session metadata, logs, and saved conversation turns.
-
-Project knowledge indexes recognized text from up to two pages without
-retained text per indexing pass. Results identify OCR language and pipeline.
-A page without recognized text can have a page-only citation searchable by
-document title, with no invented passage. Other content remains partial.
-Derived cache entries never grant source access.
 
 ## Read stored workbook cells
 

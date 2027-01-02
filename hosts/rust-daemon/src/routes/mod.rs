@@ -63,9 +63,6 @@ mod owner_look;
 pub(crate) mod personality;
 mod process_sessions;
 mod profile;
-mod project_connected_sources;
-mod project_knowledge;
-mod projects;
 mod provider_checks;
 mod provider_keys;
 mod run_recovery;
@@ -176,13 +173,6 @@ use crate::runtime_model::provider_summaries_with_pool;
         jobs::review_job,
         jobs::download_artifact,
         workflows::list, workflows::create, workflows::get, workflows::inspect_attempt, workflows::resume, workflows::cancel,
-        projects::list, projects::manage, projects::create, projects::get, projects::patch,
-        projects::members, projects::remove, projects::add_resource, projects::patch_resource,
-        projects::remove_resource, projects::resource_order, projects::preview_resource,
-        projects::context, projects::chats, projects::set_chat_project,
-        project_knowledge::add_source, project_knowledge::status, project_knowledge::refresh,
-        project_knowledge::search, project_knowledge::citation, project_knowledge::citation_page,
-        project_connected_sources::choices, project_connected_sources::add,
         workflow_templates::list, workflow_templates::save, workflow_templates::get, workflow_templates::delete, workflow_templates::run,
         account_workflow_rules::list, account_workflow_rules::create, account_workflow_rules::update, account_workflow_rules::delete, account_workflow_rules::events,
         tool_results::get_tool_result, tool_results::download_tool_result,
@@ -398,7 +388,6 @@ use crate::runtime_model::provider_summaries_with_pool;
         crate::agent_files::Availability, crate::agent_files::IdentitySource, crate::agent_files::ProjectSourceKind,
         crate::agent_files::AgentFileKind, crate::agent_files::AgentFileState, crate::agent_files::ReasonCode)),
     tags(
-        (name = "projects", description = "Owner-selected shared project membership and bounded pinned context"),
         (name="community-bundles",description="Owner-reviewed declarative content and disabled MCP metadata"),
         (name = "mcp", description = "Owner-scoped reviewed external tools"),
         (name = "attachments", description = "Owner-authorized session uploads and downloads"),
@@ -967,24 +956,6 @@ fn router_with_services_with_policies_and_integrations(
                 ),
         );
     let timed_routes = Router::new()
-        .route("/api/projects", get(projects::list).post(projects::create))
-        .route("/api/projects/manage", get(projects::manage))
-        .route("/api/projects/{project_id}", get(projects::get).patch(projects::patch).delete(projects::remove))
-        .route("/api/projects/{project_id}/members", axum::routing::put(projects::members))
-        .route("/api/projects/{project_id}/resources", axum::routing::post(projects::add_resource))
-        .route("/api/projects/{project_id}/resources/{resource_id}", axum::routing::patch(projects::patch_resource).delete(projects::remove_resource))
-        .route("/api/projects/{project_id}/resource-order", axum::routing::put(projects::resource_order))
-        .route("/api/projects/{project_id}/resources/{resource_id}/preview", get(projects::preview_resource))
-        .route("/api/projects/{project_id}/context", get(projects::context))
-        .route("/api/projects/{project_id}/knowledge/sources", axum::routing::post(project_knowledge::add_source))
-        .route("/api/projects/{project_id}/knowledge/connected-sources", get(project_connected_sources::choices).post(project_connected_sources::add))
-        .route("/api/projects/{project_id}/knowledge/status", get(project_knowledge::status))
-        .route("/api/projects/{project_id}/knowledge/refresh", axum::routing::post(project_knowledge::refresh))
-        .route("/api/projects/{project_id}/knowledge/search", get(project_knowledge::search))
-        .route("/api/projects/{project_id}/knowledge/citations/{citation_id}", get(project_knowledge::citation))
-        .route("/api/projects/{project_id}/knowledge/citations/{citation_id}/page", get(project_knowledge::citation_page))
-        .route("/api/projects/{project_id}/chats", get(projects::chats))
-        .route("/api/agents/{agent_id}/sessions/{session_id}/project", axum::routing::put(projects::set_chat_project))
         .route("/api/agents/{agent_id}/connectors/microsoft-files", get(microsoft_files::status))
         .route("/api/agents/{agent_id}/connectors/microsoft-files/connect", axum::routing::post(microsoft_files::connect))
         .route("/api/agents/{agent_id}/connectors/microsoft-files/{connector_id}/files", get(microsoft_files::files))

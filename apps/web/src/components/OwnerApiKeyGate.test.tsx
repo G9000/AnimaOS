@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OwnerApiKeyGate } from './OwnerApiKeyGate';
 import { clearOwnerApiKey, ownerApiKeyHeaders } from '../lib/owner-api-key';
-import { LAUNCH_CODE_EXPIRED_WARNING, type ConsoleSessionClaim } from '../lib/console-session';
+import { CONSOLE_SIGNED_OUT, LAUNCH_CODE_EXPIRED_WARNING, type ConsoleSessionClaim } from '../lib/console-session';
 
 afterEach(() => { localStorage.clear(); clearOwnerApiKey(); vi.unstubAllGlobals(); });
 
@@ -104,4 +104,16 @@ it('waits for the signed session exchange before probing private access', async 
   expect(await screen.findByText('Owner workspace')).toBeInTheDocument();
   expect(fetch.mock.calls[0][1].headers).toMatchObject({ 'x-anima-console-session': 'signed-header' });
   localStorage.clear();
+});
+
+it('stays signed out when an earlier access check finishes afterwards', async () => {
+  let resolve!: (value: Response) => void;
+  const pending = new Promise<Response>((done) => { resolve = done; });
+  vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending));
+  render(<OwnerApiKeyGate><p>Owner workspace</p></OwnerApiKeyGate>);
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  fireEvent(window, new Event(CONSOLE_SIGNED_OUT));
+  await act(async () => resolve(Response.json({})));
+  expect(screen.queryByText('Owner workspace')).not.toBeInTheDocument();
+  expect(screen.getByText('bun dev --console')).toBeInTheDocument();
 });

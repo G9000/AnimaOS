@@ -302,8 +302,7 @@
   overscroll-behavior-y: auto;
 }
 @media (max-height: 560px) {
-  .session-drawer-head,
-  .session-drawer-panel .session-projects {
+  .session-drawer-head {
     padding-block: 4px;
   }
   .session-drawer-panel .session-sidebar {
@@ -322,26 +321,6 @@
   .session-rename {
     font-size: max(16px, var(--ph-control-text));
   }
-}
-.session-projects {
-  padding: 8px 12px;
-  font-size: 13px;
-}
-.session-projects h3 {
-  margin: 0 8px;
-  font-size: 13px;
-  font-weight: 500;
-}
-.session-project-list {
-  max-height: min(22dvh, 180px);
-  overflow-y: auto;
-}
-.session-project-list .session-row-button {
-  width: 100%;
-}
-.session-project-list svg {
-  flex: none;
-  color: var(--color-ink-3);
 }
 .session-drawer-panel:focus {
   outline: none;

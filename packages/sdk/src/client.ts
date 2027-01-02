@@ -25,7 +25,6 @@ import {
   ConnectedSearchClient,
 } from './connected-accounts.js';
 import { MicrosoftFilesClient } from './microsoft-files.js';
-import { ProjectsClient } from './projects.js';
 import { TaskRegressionsClient } from './task-regressions.js';
 import { ToolResultsClient } from './tool-results.js';
 import { LearningClient } from './learning.js';
@@ -107,7 +106,6 @@ export class DaemonClient {
   readonly workflowTemplates: WorkflowTemplatesClient;
   readonly connectedSearch: ConnectedSearchClient;
   readonly microsoftFiles: MicrosoftFilesClient;
-  readonly projects: ProjectsClient;
   readonly taskRegressions: TaskRegressionsClient;
   readonly accountWorkflows: AccountWorkflowsClient;
   readonly toolResults: ToolResultsClient;
@@ -165,7 +163,6 @@ export class DaemonClient {
     this.workflowTemplates = new WorkflowTemplatesClient(this);
     this.connectedSearch = new ConnectedSearchClient(this);
     this.microsoftFiles = new MicrosoftFilesClient(this);
-    this.projects = new ProjectsClient(this);
     this.taskRegressions = new TaskRegressionsClient(this);
     this.accountWorkflows = new AccountWorkflowsClient(this);
     this.toolResults = new ToolResultsClient(this);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
+import { useLiveAllowed } from '../lib/live-allowed';
 import {
   readPreferredVoice,
   savePreferredVoice,
@@ -10,6 +11,7 @@ import {
   localVoice,
   saveVoiceSettings,
   useVoiceSettings,
+  type VoiceSettings,
 } from '../lib/voice-settings';
 import {
   SettingsCard,
@@ -126,9 +128,51 @@ function BrowserVoice({ agentName }: { agentName: string }) {
   );
 }
 
+function LiveSettings({ settings }: { settings: VoiceSettings }) {
+  return (
+    <SettingsSection title="Live conversation" note="This browser">
+      <SettingsCard>
+        <SettingsRow
+          as="label"
+          title="MiniCPM Live"
+          part="live-voice"
+          description="Add Live to chat for local conversation, with an optional camera or shared screen, while your agent works."
+          control={
+            <Switch
+              aria-label="MiniCPM Live"
+              data-agent-hidden
+              checked={settings.miniCpmLive}
+              onCheckedChange={(checked, details) => {
+                if (details.source === 'agent') return details.cancel();
+                saveVoiceSettings({ miniCpmLive: checked });
+              }}
+            >
+              <SwitchThumb />
+            </Switch>
+          }
+        />
+      </SettingsCard>
+      <p className="sk-note">
+        Requires a separate MiniCPM-o server on the computer running AnimaOS.
+        The full 5.5 model with full GPU acceleration used about 26 GiB of video
+        memory in testing. If your server offers more voice models, pick one
+        when you start Live.
+      </p>
+      {settings.miniCpmLive && (
+        <p className="sk-note">
+          {settings.dictationEngine === 'off'
+            ? 'Choose an input device under Microphone to use Live.'
+            : 'In chat, choose Live, then Start Live for voice, Camera to let Anima see, or Share screen to pick a window, tab or screen. You choose what to share each time.'}
+        </p>
+      )}
+    </SettingsSection>
+  );
+}
+
 export function ProfileVoice({ agentName }: { agentName: string }) {
   const voiceSettings = useVoiceSettings();
   const local = localVoice(voiceSettings);
+  const liveAllowed = useLiveAllowed();
   return (
     <>
       <SettingsSection title="Read aloud" part="voice" note="For all agents">
@@ -179,42 +223,7 @@ export function ProfileVoice({ agentName }: { agentName: string }) {
           />
         </SettingsCard>
       </SettingsSection>
-      <SettingsSection title="Live conversation" note="This browser">
-        <SettingsCard>
-          <SettingsRow
-            as="label"
-            title="MiniCPM Live"
-            part="live-voice"
-            description="Add Live to chat for local conversation, with an optional camera or shared screen, while your agent works."
-            control={
-              <Switch
-                aria-label="MiniCPM Live"
-                data-agent-hidden
-                checked={voiceSettings.miniCpmLive}
-                onCheckedChange={(checked, details) => {
-                  if (details.source === 'agent') return details.cancel();
-                  saveVoiceSettings({ miniCpmLive: checked });
-                }}
-              >
-                <SwitchThumb />
-              </Switch>
-            }
-          />
-        </SettingsCard>
-        <p className="sk-note">
-          Requires a separate MiniCPM-o server on the computer running AnimaOS.
-          The full 5.5 model with full GPU acceleration used about 26 GiB of
-          video memory in testing. If your server offers more voice models, pick
-          one when you start Live.
-        </p>
-        {voiceSettings.miniCpmLive && (
-          <p className="sk-note">
-            {voiceSettings.dictationEngine === 'off'
-              ? 'Choose an input device under Microphone to use Live.'
-              : 'In chat, choose Live, then Start Live for voice, Camera to let Anima see, or Share screen to pick a window, tab or screen. You choose what to share each time.'}
-          </p>
-        )}
-      </SettingsSection>
+      {liveAllowed && <LiveSettings settings={voiceSettings} />}
       <SettingsSection title="Microphone" part="microphone">
         <SettingsCard>
           <VoiceInputSettings settings={voiceSettings} />
