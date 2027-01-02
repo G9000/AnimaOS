@@ -214,7 +214,7 @@ pub(crate) async fn request(
             .for_session(agent, session)
             .into_iter()
             .find(|run| run.reply_message_id.as_deref() == Some(&answer.id));
-        let receipts: Vec<_> = source_run.map(|run| run.action_receipts.iter().take(32).map(|receipt| serde_json::json!({"tool":receipt.name,"status":receipt.status,"durability":receipt.durability})).collect()).unwrap_or_default();
+        let receipts: Vec<_> = source_run.map(|run| run.action_receipts.iter().filter(|receipt| receipt.name != crate::second_opinion::OFFER_TOOL).take(32).map(|receipt| serde_json::json!({"tool":receipt.name,"status":receipt.status,"durability":receipt.durability})).collect()).unwrap_or_default();
         let brief = serde_json::to_string(&serde_json::json!({"ownerPrompt":owner_prompt,"assistantAnswer":clipped(&answer.content.text,12_000),"actionReceiptSummaries":receipts,"focus":focus,"limits":"Only supplied text and receipt status summaries are available. Text may be truncated. No repository, files, external services, live state, tool arguments or tool result bodies were inspected. A succeeded receipt is handler evidence, not independent proof of the answer's claims."})).expect("review evidence serializes");
         let primary_config = chat_models::primary_config(&guard, agent, session, runtime.config());
         let primary = ResolvedModel::of(&primary_config);
@@ -1106,6 +1106,57 @@ mod tests {
             .unwrap()
             .chat_reviews
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn offering_a_review_is_not_shown_to_the_reviewer_as_an_action() {
+        const TOOL: &str = crate::second_opinion::OFFER_TOOL;
+        let _serial = serial().lock().await;
+        let model = ScriptedModel::with_secondary(
+            vec![
+                Step::Tools(vec![anima_core::ToolCall {
+                    id: "offer".into(),
+                    name: TOOL.into(),
+                    args: Default::default(),
+                }]),
+                Step::Text(vec!["Pay the smaller debt first."]),
+            ],
+            vec![Step::Text(vec!["Limited evidence: looks right."])],
+        );
+        let (coordinator, agent) = coordinator_with(model.clone()).await;
+        let state = coordinator_state(&coordinator);
+        add_chat(&coordinator, &agent, "chat:review").await;
+        state.write().await.set_second_opinion(Some(
+            crate::second_opinion::SecondOpinionSettings {
+                enabled: true,
+                reviewer: Reviewer::SameModel,
+            },
+        ));
+        coordinator
+            .run(chat_request(&agent, "chat:review", "Which debt first?"))
+            .await
+            .unwrap();
+        assert!(state
+            .read()
+            .await
+            .runs
+            .for_session(&agent, "chat:review")
+            .iter()
+            .any(|run| run.action_receipts.iter().any(|row| row.name == TOOL)));
+        let row = request(
+            &state,
+            &coordinator,
+            &agent,
+            "chat:review",
+            input("offered"),
+        )
+        .await
+        .unwrap();
+        let done = terminal(&state, &agent, &row.id).await;
+        assert_eq!(done.status, ReviewStatus::Completed, "{:?}", done.error);
+        let sent = &model.secondary_requests()[0].messages[0].content.text;
+        assert!(sent.contains("Pay the smaller debt first."));
+        assert!(!sent.contains(TOOL), "{sent}");
     }
 
     fn stored_row(id: &str) -> ReviewRecord {

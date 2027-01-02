@@ -90,7 +90,11 @@ impl RunActionJournal {
         // can run in parallel and need no file-repair lock while peers journal.
         if matches!(
             call.name.as_str(),
-            "read_file" | "calculate" | "search_tools" | "describe_tool"
+            "read_file"
+                | "calculate"
+                | "search_tools"
+                | "describe_tool"
+                | crate::second_opinion::OFFER_TOOL
         ) {
             self.check_liveness()?;
             return Ok(None);

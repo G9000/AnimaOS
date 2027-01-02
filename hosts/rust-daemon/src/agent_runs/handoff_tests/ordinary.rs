@@ -213,6 +213,7 @@ async fn file_reads_calculations_and_discovery_do_not_contend_for_file_repair() 
         call("sum", "calculate", &[("expression", "500+24")]),
         call("search", "search_tools", &[("query", "files")]),
         call("describe", "describe_tool", &[("name", "write_file")]),
+        call("offer", crate::second_opinion::OFFER_TOOL, &[]),
     ];
     for input in &inputs {
         assert!(journal.outcome_write_witness(input).unwrap().is_none());
