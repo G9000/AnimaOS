@@ -214,6 +214,8 @@ pub(crate) struct ControlPlaneSnapshot {
         skip_serializing_if = "crate::state::agent_lifecycle::AgentLifecycle::is_empty"
     )]
     pub(crate) agent_lifecycle: Box<crate::state::agent_lifecycle::AgentLifecycle>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) personality_growth: crate::state::personality_growth::GrowthByAgent,
     #[serde(default)]
     pub(crate) swarms: Vec<StoredSwarmSnapshot>,
     #[serde(default)]
@@ -867,6 +869,7 @@ impl ControlPlaneSnapshot {
             version: CONTROL_PLANE_STORE_VERSION,
             execution_budgets: crate::execution_budgets::HostExecutionBudgets::default(),
             agent_lifecycle: Box::default(),
+            personality_growth: BTreeMap::new(),
             agents,
             swarms,
             connectors,

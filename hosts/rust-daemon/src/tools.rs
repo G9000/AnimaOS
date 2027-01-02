@@ -1,3 +1,4 @@
+pub(crate) mod about_me;
 pub(crate) mod account_action;
 pub(crate) mod agent_team;
 pub(crate) mod automations;
@@ -37,6 +38,7 @@ mod mcp_tests;
 mod memory;
 mod memory_publications;
 mod output_safety;
+mod personality;
 pub(crate) mod process;
 pub(crate) mod skill_runtime;
 pub(crate) mod skill_setup;
@@ -147,6 +149,9 @@ pub(crate) struct ToolExecutionContext {
     /// Host-proven local owner turn; caller metadata cannot establish this.
     pub(super) standing_owner_turn: bool,
     pub(super) helper_starts: Arc<AtomicUsize>,
+    /// Set once this run calls a tool whose result may carry outside text.
+    /// Shared by clones within one run.
+    pub(super) outside_text_possible: Arc<AtomicBool>,
     delegated_parent: Option<String>,
     pub(super) peer_route: Option<anima_core::AgentCommunicationRoute>,
     peer_sources: Vec<String>,
@@ -278,6 +283,7 @@ impl ToolExecutionContext {
             standing_owner_turn: false,
             handoff: None,
             helper_starts: Arc::new(AtomicUsize::new(0)),
+            outside_text_possible: Arc::new(AtomicBool::new(false)),
             delegated_parent: None,
             peer_route: None,
             peer_sources: vec![],
@@ -652,6 +658,9 @@ impl ToolExecutionContext {
             } else {
                 None
             };
+        if !personality::safe_before_change(&tool_call.name) {
+            self.outside_text_possible.store(true, Ordering::Release);
+        }
         let handler_started = Arc::new(AtomicBool::new(false));
         let work = self.execute_tool_inner(agent, user_message, tool_call, handler_started.clone());
         futures::pin_mut!(work);
@@ -1461,6 +1470,8 @@ impl ToolRegistry {
         clarify::register(&mut registry);
         chat_controls::register(&mut registry);
         agent_team::register(&mut registry);
+        personality::register(&mut registry);
+        about_me::register(&mut registry);
         chat_results::register(&mut registry);
         desktop::register(&mut registry);
         images::register(&mut registry);

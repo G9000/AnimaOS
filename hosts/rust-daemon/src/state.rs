@@ -2,6 +2,7 @@ pub(crate) mod agent_lifecycle;
 mod approval_state;
 mod automation_state;
 mod live_state;
+pub(crate) mod personality_growth;
 pub(crate) mod retired_tools;
 mod run_commit;
 pub(crate) mod run_stop;
@@ -1933,6 +1934,7 @@ pub(crate) struct DaemonState {
     control_plane_persist_order: Arc<ControlPlanePersistOrder>,
     pub(crate) agents: HashMap<String, AgentRuntime>,
     pub(crate) agent_lifecycle: Box<agent_lifecycle::AgentLifecycle>,
+    pub(crate) personality_growth: personality_growth::GrowthByAgent,
     pub(crate) agent_usage: BTreeMap<String, crate::usage::UsageCoverage>,
     pub(crate) swarms: HashMap<String, SwarmCoordinator>,
     pub(crate) swarm_configs: HashMap<String, SwarmConfig>,
@@ -2777,6 +2779,7 @@ impl DaemonState {
             }),
             agents: HashMap::new(),
             agent_lifecycle: Box::default(),
+            personality_growth: BTreeMap::new(),
             agent_usage: BTreeMap::new(),
             swarms: HashMap::new(),
             swarm_configs: HashMap::new(),
@@ -3098,6 +3101,7 @@ impl DaemonState {
         snapshot.mail_drafts = self.mail_drafts.values().cloned().collect();
         snapshot.workspace = self.workspace.clone();
         snapshot.agent_lifecycle = self.agent_lifecycle.clone();
+        snapshot.personality_growth = self.personality_growth.clone();
         snapshot.community_bundles = self.community_bundles.clone();
         snapshot.community_generation = self.community_generation;
         snapshot.drive_records = self.drive_records.values().cloned().collect();
@@ -3319,6 +3323,7 @@ impl DaemonState {
         crate::connectors::gcalendar::restore_followup_origins(&mut snapshot.runs);
         self.workspace = snapshot.workspace.clone();
         self.agent_lifecycle = snapshot.agent_lifecycle;
+        self.personality_growth = snapshot.personality_growth;
         self.community_bundles = snapshot.community_bundles.clone();
         self.community_generation = snapshot.community_generation;
         self.community_reviews.clear();
@@ -4637,6 +4642,8 @@ impl DaemonState {
     }
 
     pub(crate) fn remove_agent(&mut self, agent_id: &str) {
+        self.agent_lifecycle.personality_undo.remove(agent_id);
+        self.personality_growth.remove(agent_id);
         crate::tools::process::revoke_all(&self.process_manager, agent_id);
         self.handoff_grants.remove(agent_id);
         self.browser_permission_epochs.remove(agent_id);

@@ -1,6 +1,11 @@
 export { AgentsClient, agent } from './agents.js';
 export { AgentFilesClient } from './agent-files.js';
-export type { AgentPersonality, SaveAgentPersonality } from './agent-files.js';
+export type {
+  AgentPersonality,
+  PersonalityGrowth,
+  PersonalityTrait,
+  SaveAgentPersonality,
+} from './agent-files.js';
 export type {
   WorkspaceContextBinding,
   MemoryProviderBinding,

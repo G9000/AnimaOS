@@ -466,7 +466,12 @@ the companion console sends to session `/runs` and consumes `/events`.
 | `POST` | `/api/agents/{agent_id}/reset` | Resume or start a reviewed reset and open a fresh main chat |
 | `GET` | `/api/agents/{agent_id}/personality` | Read the active personality source |
 | `POST` | `/api/agents/{agent_id}/personality/preview` | Preview a personality without saving it |
+| `POST` | `/api/agents/{agent_id}/personality/undo` | Undo the last personality change made in chat |
 | `PUT` | `/api/agents/{agent_id}/personality` | Save a revision-checked personality |
+| `GET` | `/api/agents/{agent_id}/personality/growth` | Read whether the agent grows with its owner and what it picked up |
+| `PUT` | `/api/agents/{agent_id}/personality/growth` | Choose whether it grows, with `{ evolving }` |
+| `DELETE` | `/api/agents/{agent_id}/personality/growth/traits` | Clear everything it picked up |
+| `DELETE` | `/api/agents/{agent_id}/personality/growth/traits/{trait_id}` | Remove one trait |
 | `GET` | `/api/agents/{agent_id}/workspace-context` | Inspect the per-agent workspace binding |
 | `PUT` | `/api/agents/{agent_id}/workspace-context` | Save or clear a revision-checked workspace binding |
 
@@ -740,7 +745,7 @@ Catalog presence is metadata, not proof of model/tool acceptance. New selection 
 deliberate; existing/custom model strings and grants remain unchanged until Save.
 The [skill feedback routes](../../docs/companion/learning.md#usage-and-outcome-evidence) keep owner corrections separate from host checks of run output. Owner-configured [skill evaluation and context quality](../../docs/companion/learning-context-quality.md) add bounded response-only previews before draft promotion.
 
-The registered OpenAPI inventory now contains 392 operations, including second-opinion settings, Live conversations with MiniCPM, local Whisper dictation and Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
+The registered OpenAPI inventory now contains 397 operations, including second-opinion settings, Live conversations with MiniCPM, local Whisper dictation and Ming and Kokoro speech, [owner goal timelines](../../docs/companion/chat-suite.md#goal-progress), durable selected-sharing status and controls, outcome reports and owner decisions, explicit task regression runs, source-bound PDF page previews, saved image versions and file previews. See [workspace context](../../docs/workspace-context.md), [outcome tasks](../../docs/companion/outcome-tasks.md), [task regressions](../../docs/companion/task-regressions.md), [file attachments](../../docs/companion/documents.md) and [conversation controls](../../docs/companion/chat-suite.md) for authorization, limits, persistence and UI behavior. Existing operations include active personality editing, main-chat clearing, dedicated browser profiles, owner-controlled background memory maintenance, explicit owner-scoped voice operations, Discord bot checks and interaction settings, resumable workflows, reviewed recovery, saved clarifications, side questions, automation event ingress and reminder delivery status.
 
 ### Agents
 
@@ -1712,6 +1717,14 @@ access; configuration writes require durable control-plane storage. New turns
 admitted after a successful save use the saved instructions, subject to the runtime
 context budget. Already admitted turns retain their snapshot. This dedicated
 endpoint returns editable content; the file preview above remains metadata only.
+
+Agents created through the API or workspace setup start with `evolving: true`. An
+agent without a saved choice does not grow. Only a growing agent is offered the
+`about_me` tool, and only in a direct owner chat. It keeps lines of up to 140
+characters, 600 in total, refuses a new line once the same run used a tool that
+can carry outside text, and follows the Write approval rule. Traits live with the
+control plane, outside memory, so search, export and other rooms never show them.
+Resetting an agent clears them.
 
 Reads are capability-relative, reject linked/reparse/nonregular files and stay
 within the configured workspace. Bounds are 262,144 bytes per file, 1,048,576

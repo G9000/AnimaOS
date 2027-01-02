@@ -45,6 +45,7 @@ import { AgentAvatar } from './AgentAvatar';
 import { AgentPicture } from './AgentPicture';
 import { TaskRegressionPanel } from './task-regressions/TaskRegressionPanel';
 import { PersonalityEditor } from './personality/PersonalityEditor';
+import { PersonalitySettings } from './personality/PersonalitySettings';
 import { WorkspaceContextPanel } from './personality/WorkspaceContextPanel';
 import { FallbackModels } from './models/FallbackModels';
 import {
@@ -432,6 +433,12 @@ export function SettingsPanel({
                 />
               </SettingsMore>
             )}
+            <PersonalitySettings
+              key={agent.id + '-voice'}
+              agentId={agent.id}
+              agentName={agent.name}
+              disabled={controlsDisabled}
+            />
             <PersonalityEditor
               key={agent.id + '-personality'}
               agentId={agent.id}

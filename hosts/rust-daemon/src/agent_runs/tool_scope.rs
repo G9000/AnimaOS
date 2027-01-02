@@ -53,6 +53,7 @@ pub(crate) struct Scope {
     pub owner_main: bool,
     pub mcp_available: bool,
     pub automatic_mcp: bool,
+    pub grows: bool,
     /// The owner lets agents offer a second opinion on this turn.
     pub second_opinion: bool,
 }
@@ -187,6 +188,8 @@ pub(crate) fn select(
                 | "change_look"
                 | crate::second_opinion::OFFER_TOOL
                 | "set_agent_talk"
+                | "change_personality"
+                | crate::tools::about_me::NAME
                 | "manage_mcp"
                 | crate::tools::account_action::NAME
                 | "manage_skill_runtime"
@@ -209,6 +212,7 @@ pub(crate) fn select(
             "export_chat",
             "change_look",
             "set_agent_talk",
+            "change_personality",
             "show_result",
             "list_results",
         ] {
@@ -230,6 +234,9 @@ pub(crate) fn select(
                     .descriptor(crate::tools::account_action::NAME)
                     .unwrap(),
             );
+        }
+        if scope.grows {
+            tools.push(registry.descriptor(crate::tools::about_me::NAME).unwrap());
         }
         if scope.mcp_available {
             tools.push(registry.descriptor("manage_mcp").unwrap());
@@ -300,6 +307,7 @@ impl super::AgentRunCoordinator {
             mcp_available: self.mcp.is_some(),
             automatic_mcp: crate::mcp::McpToolAccess::for_agent(&state, agent_id)
                 == crate::mcp::McpToolAccess::Automatic,
+            grows: state.growing(agent_id).is_some(),
             second_opinion: state.second_opinion().enabled,
             ..Scope::default()
         };

@@ -57,24 +57,67 @@ export interface SaveWorkspaceContext {
   providerBinding?: MemoryProviderBinding | null;
 }
 
+/** One small habit an agent picked up with its owner. */
+export interface PersonalityTrait {
+  id: string;
+  text: string;
+  sinceMs: number;
+}
+
+/** Whether an agent grows with its owner, and what it picked up so far. */
+export interface PersonalityGrowth {
+  /** False when M.O.T.H.E.R supplies this companion's personality. */
+  available: boolean;
+  evolving: boolean;
+  /** Kept but unused while `evolving` is false. */
+  traits: PersonalityTrait[];
+  maxChars: number;
+}
+
 /** Owner-only personality editing and instruction file previews. */
 export class AgentFilesClient {
   constructor(private readonly client: DaemonClient) {}
 
-  memoryPublications(agentId: string, options: { signal?: AbortSignal } = {}): Promise<import('./memory-publications.js').MemoryPublicationsView> {
-    return this.client.requestJson(`/api/agents/${encodeURIComponent(agentId)}/memory-publications`, { signal: options.signal });
+  memoryPublications(
+    agentId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<import('./memory-publications.js').MemoryPublicationsView> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/memory-publications`,
+      { signal: options.signal },
+    );
   }
 
-  memoryPublication(agentId: string, publicationId: string, options: { signal?: AbortSignal } = {}): Promise<import('./memory-publications.js').MemoryPublication> {
-    return this.client.requestJson(`/api/agents/${encodeURIComponent(agentId)}/memory-publications/${encodeURIComponent(publicationId)}`, { signal: options.signal });
+  memoryPublication(
+    agentId: string,
+    publicationId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<import('./memory-publications.js').MemoryPublication> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/memory-publications/${encodeURIComponent(publicationId)}`,
+      { signal: options.signal },
+    );
   }
 
-  shareMemory(agentId: string, input: import('./memory-publications.js').ShareMemory): Promise<import('./memory-publications.js').MemoryPublication> {
-    return this.client.requestJson(`/api/agents/${encodeURIComponent(agentId)}/memory-publications`, { method: 'POST', body: input });
+  shareMemory(
+    agentId: string,
+    input: import('./memory-publications.js').ShareMemory,
+  ): Promise<import('./memory-publications.js').MemoryPublication> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/memory-publications`,
+      { method: 'POST', body: input },
+    );
   }
 
-  controlMemoryPublication(agentId: string, publicationId: string, input: import('./memory-publications.js').ControlMemoryPublication): Promise<import('./memory-publications.js').MemoryPublication> {
-    return this.client.requestJson(`/api/agents/${encodeURIComponent(agentId)}/memory-publications/${encodeURIComponent(publicationId)}/control`, { method: 'POST', body: input });
+  controlMemoryPublication(
+    agentId: string,
+    publicationId: string,
+    input: import('./memory-publications.js').ControlMemoryPublication,
+  ): Promise<import('./memory-publications.js').MemoryPublication> {
+    return this.client.requestJson(
+      `/api/agents/${encodeURIComponent(agentId)}/memory-publications/${encodeURIComponent(publicationId)}/control`,
+      { method: 'POST', body: input },
+    );
   }
 
   workspaceContext(
@@ -114,6 +157,51 @@ export class AgentFilesClient {
     return this.client.requestJson<AgentPersonality>(
       `/api/agents/${encodeURIComponent(agentId)}/personality`,
       { method: 'PUT', body: input },
+    );
+  }
+
+  undoPersonality(agentId: string): Promise<AgentPersonality> {
+    return this.client.requestJson<AgentPersonality>(
+      `/api/agents/${encodeURIComponent(agentId)}/personality/undo`,
+      { method: 'POST' },
+    );
+  }
+
+  personalityGrowth(
+    agentId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<PersonalityGrowth> {
+    return this.growth(agentId, '', { signal: options.signal });
+  }
+
+  savePersonalityGrowth(
+    agentId: string,
+    input: { evolving: boolean },
+  ): Promise<PersonalityGrowth> {
+    return this.growth(agentId, '', { method: 'PUT', body: input });
+  }
+
+  removePersonalityTrait(
+    agentId: string,
+    traitId: string,
+  ): Promise<PersonalityGrowth> {
+    return this.growth(agentId, `/traits/${encodeURIComponent(traitId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  clearPersonalityTraits(agentId: string): Promise<PersonalityGrowth> {
+    return this.growth(agentId, '/traits', { method: 'DELETE' });
+  }
+
+  private growth(
+    agentId: string,
+    path: string,
+    options: Parameters<DaemonClient['requestJson']>[1],
+  ): Promise<PersonalityGrowth> {
+    return this.client.requestJson<PersonalityGrowth>(
+      `/api/agents/${encodeURIComponent(agentId)}/personality/growth${path}`,
+      options,
     );
   }
 

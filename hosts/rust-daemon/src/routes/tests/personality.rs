@@ -686,3 +686,6 @@ async fn personality_revision_is_bound_to_the_agent_without_a_workspace() {
         StatusCode::CONFLICT
     );
 }
+
+mod chat;
+mod growth;

@@ -9,38 +9,71 @@ import {
 describe('agent file preview client', () => {
   it('converts the legacy binding and rereads an uncertain save without retrying it', async () => {
     const providerBinding: MemoryProviderBinding = {
-      version: 1, provider: 'mother', connectionId: 'garden', workspaceId: 'workspace',
-      generation: 'generation', subject: 'agent', publication: 'selected',
-      personaSource: 'local', accessMode: 'companion',
+      version: 1,
+      provider: 'mother',
+      connectionId: 'garden',
+      workspaceId: 'workspace',
+      generation: 'generation',
+      subject: 'agent',
+      publication: 'selected',
+      personaSource: 'local',
+      accessMode: 'companion',
     };
     const requests: { method: string; body?: unknown }[] = [];
-    const saved = { revision: 'after', binding: null, providerBinding, status: 'configured', connections: [] };
+    const saved = {
+      revision: 'after',
+      binding: null,
+      providerBinding,
+      status: 'configured',
+      connections: [],
+    };
     const client = createDaemonClient({
       baseUrl: '',
       fetch: async (_url, init) => {
-        requests.push({ method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined });
-        if (init?.method === 'PUT') throw new TypeError('Synthetic lost acknowledgement');
+        requests.push({
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+        if (init?.method === 'PUT')
+          throw new TypeError('Synthetic lost acknowledgement');
         return Response.json(saved);
       },
     });
-    await expect(client.agentFiles.saveWorkspaceContext('agent', {
-      expectedRevision: 'before', binding: null, providerBinding,
-    })).rejects.toBeDefined();
+    await expect(
+      client.agentFiles.saveWorkspaceContext('agent', {
+        expectedRevision: 'before',
+        binding: null,
+        providerBinding,
+      }),
+    ).rejects.toBeDefined();
     expect(await client.agentFiles.workspaceContext('agent')).toEqual(saved);
     expect(requests).toEqual([
-      { method: 'PUT', body: { expectedRevision: 'before', binding: null, providerBinding } },
+      {
+        method: 'PUT',
+        body: { expectedRevision: 'before', binding: null, providerBinding },
+      },
       { method: 'GET', body: undefined },
     ]);
   });
 
   it('distinguishes omitted additive settings from an explicit provider disable', async () => {
     const bodies: unknown[] = [];
-    const client = createDaemonClient({ baseUrl: '', fetch: async (_url, init) => {
-      bodies.push(JSON.parse(String(init?.body)));
-      return Response.json({});
-    } });
-    await client.agentFiles.saveWorkspaceContext('agent', { expectedRevision: 'r1', binding: null });
-    await client.agentFiles.saveWorkspaceContext('agent', { expectedRevision: 'r2', binding: null, providerBinding: null });
+    const client = createDaemonClient({
+      baseUrl: '',
+      fetch: async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return Response.json({});
+      },
+    });
+    await client.agentFiles.saveWorkspaceContext('agent', {
+      expectedRevision: 'r1',
+      binding: null,
+    });
+    await client.agentFiles.saveWorkspaceContext('agent', {
+      expectedRevision: 'r2',
+      binding: null,
+      providerBinding: null,
+    });
     expect(bodies).toEqual([
       { expectedRevision: 'r1', binding: null },
       { expectedRevision: 'r2', binding: null, providerBinding: null },
@@ -123,6 +156,22 @@ describe('agent file preview client', () => {
         revision: 'r1',
       }),
     ).toEqual(personality);
+    expect(await client.agentFiles.undoPersonality('a/b')).toEqual(personality);
+    expect(calls[2]).toMatchObject({
+      url: '/api/agents/a%2Fb/personality/undo',
+      method: 'POST',
+    });
+    await client.agentFiles.personalityGrowth('a/b');
+    await client.agentFiles.savePersonalityGrowth('a/b', { evolving: false });
+    await client.agentFiles.removePersonalityTrait('a/b', 't/1');
+    await client.agentFiles.clearPersonalityTraits('a/b');
+    const growth = '/api/agents/a%2Fb/personality/growth';
+    expect(calls.slice(3)).toMatchObject([
+      { url: growth },
+      { url: growth, method: 'PUT' },
+      { url: `${growth}/traits/t%2F1`, method: 'DELETE' },
+      { url: `${growth}/traits`, method: 'DELETE' },
+    ]);
     expect(calls[0]).toMatchObject({
       url: '/api/agents/a%2Fb/personality',
       signal,

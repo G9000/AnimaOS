@@ -551,6 +551,14 @@ export const daemon = {
     id: string,
     input: import('@animaos/sdk').SaveAgentPersonality,
   ) => setupClient.agentFiles.savePersonality(id, input),
+  personalityGrowth: (id: string) =>
+    setupClient.agentFiles.personalityGrowth(id),
+  savePersonalityGrowth: (id: string, evolving: boolean) =>
+    setupClient.agentFiles.savePersonalityGrowth(id, { evolving }),
+  removePersonalityTrait: (id: string, traitId: string) =>
+    setupClient.agentFiles.removePersonalityTrait(id, traitId),
+  clearPersonalityTraits: (id: string) =>
+    setupClient.agentFiles.clearPersonalityTraits(id),
   previewPersonality: (
     id: string,
     input: { content: string; prompt: string },

@@ -60,7 +60,7 @@ mod oauth_apps;
 mod oauth_callback;
 mod outcomes;
 mod owner_look;
-mod personality;
+pub(crate) mod personality;
 mod process_sessions;
 mod profile;
 mod provider_checks;
@@ -206,7 +206,8 @@ use crate::runtime_model::provider_summaries_with_pool;
         get_agent_avatar_entry,
         get_agent_tasks_entry,
         agent_files::preview,
-        personality::get, personality::put, personality::preview,
+        personality::get, personality::put, personality::preview, personality::chat::undo,
+        personality::growth::read, personality::growth::choose, personality::growth::clear, personality::growth::forget,
         workspace_context::get, workspace_context::put,
         memory_publications::list, memory_publications::get, memory_publications::submit, memory_publications::control,
         put_agent_tasks_entry,
@@ -1487,6 +1488,22 @@ fn router_with_services_with_policies_and_integrations(
         .route(
             "/api/agents/{agent_id}/personality/preview",
             axum::routing::post(personality::preview),
+        )
+        .route(
+            "/api/agents/{agent_id}/personality/undo",
+            axum::routing::post(personality::chat::undo),
+        )
+        .route(
+            "/api/agents/{agent_id}/personality/growth",
+            get(personality::growth::read).put(personality::growth::choose),
+        )
+        .route(
+            "/api/agents/{agent_id}/personality/growth/traits",
+            axum::routing::delete(personality::growth::clear),
+        )
+        .route(
+            "/api/agents/{agent_id}/personality/growth/traits/{trait_id}",
+            axum::routing::delete(personality::growth::forget),
         )
         .route(
             "/api/agents/{agent_id}/avatar",

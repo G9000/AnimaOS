@@ -225,6 +225,7 @@ pub(crate) async fn handle_create_agent(
     } else {
         guard.start_free(id);
     }
+    guard.start_growing(id);
     if let Err(error) = guard.control_plane_persist_request().save().await {
         discard_new_agent(&mut guard, id);
         return Err(ApiError::service_unavailable(error.to_string()));
@@ -834,8 +835,10 @@ mod tests {
                 "export_chat",
                 "change_look",
                 "set_agent_talk",
+                "change_personality",
                 "show_result",
                 "list_results",
+                "about_me",
             ]
             .into_iter()
             .filter(|name| shell_available || *name != "bash")

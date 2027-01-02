@@ -106,7 +106,7 @@ impl ConnectorManager {
                 return Err(error);
             }
             let deletion = HistoryDeletion::agent(&agent_id);
-            let (agent_snapshot, previous_connectors, previous_inbound, previous_outbound, previous_schedules, cancelled_queued, previous_runs, previous_sessions, previous_drive, previous_microsoft_files, persist) = {
+            let (agent_snapshot, previous_undo, previous_growth, previous_connectors, previous_inbound, previous_outbound, previous_schedules, cancelled_queued, previous_runs, previous_sessions, previous_drive, previous_microsoft_files, persist) = {
                 let mut state = manager.state.write().await;
                 let agent_snapshot = state.get_agent(&agent_id);
                 let previous_connectors = previous
@@ -147,6 +147,8 @@ impl ConnectorManager {
                 let previous_drive=crate::connectors::drive::tombstone_agent_records(&mut state,&agent_id).map_err(|_|ConnectorManagerError::Persistence)?;
                 let previous_microsoft_files = crate::connectors::microsoft_files::tombstone_agent_records(&mut state, &agent_id)
                     .map_err(|_| ConnectorManagerError::Persistence)?;
+                let previous_undo = state.agent_lifecycle.personality_undo.get(&agent_id).cloned();
+                let previous_growth = state.personality_growth.get(&agent_id).cloned();
                 state.remove_agent(&agent_id);
                 // Without this, the deleted agent's terminal runs would stay
                 // in the ledger until a restart: `unmirrored_terminal` skips
@@ -164,6 +166,8 @@ impl ConnectorManager {
                 let persist = state.control_plane_persist_request();
                 (
                     agent_snapshot,
+                    previous_undo,
+                    previous_growth,
                     previous_connectors,
                     previous_inbound,
                     previous_outbound,
@@ -199,6 +203,12 @@ impl ConnectorManager {
                     state.clear_history_deletion(&deletion);
                     crate::connectors::drive::rollback_agent_records(&mut state,previous_drive);
                     crate::connectors::microsoft_files::rollback_agent_records(&mut state, previous_microsoft_files);
+                    if let Some(growth) = previous_growth {
+                        state.personality_growth.insert(agent_id.clone(), growth);
+                    }
+                    if let Some(undo) = previous_undo {
+                        state.agent_lifecycle.personality_undo.insert(agent_id.clone(), undo);
+                    }
                     if let Some(agent_snapshot) = agent_snapshot {
                         state
                             .restore_removed_agent(agent_snapshot)

@@ -66,3 +66,102 @@
     height: 320px;
   }
 }
+.voice-settings .sk-more-body {
+  gap: 18px;
+}
+.voice-settings fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.voice-settings legend,
+.settings-window .voice-settings .sk-more-body h3 {
+  margin: 0 0 6px;
+  padding: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.voice-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--control-line);
+  color: var(--color-ink-3);
+  cursor: pointer;
+}
+.voice-option:has(input:checked) {
+  color: var(--ph-link);
+}
+.voice-option:has(input:disabled) {
+  cursor: default;
+}
+.voice-option input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+.voice-option :is(strong, small),
+.voice-sample small,
+.voice-traits small {
+  display: block;
+}
+.voice-option strong {
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+.voice-option small,
+.voice-sample small,
+.voice-traits small {
+  color: var(--color-ink-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.voice-own {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.voice-own label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.voice-own textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.6;
+}
+.voice-sample {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--control-radius);
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.voice-sample p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.voice-traits {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.voice-traits li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--control-line);
+  font-size: 14px;
+}
+.voice-traits span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

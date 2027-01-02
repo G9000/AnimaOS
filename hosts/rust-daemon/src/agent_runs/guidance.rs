@@ -1,5 +1,6 @@
 //! Run-specific instructions are independent of the owner's editable identity.
 use super::{is_helper_config, PEER_TOOLS};
+use crate::state::personality_growth::PersonalityGrowth;
 use anima_core::{AgentConfig, AgentRuntime};
 
 pub(super) const PLAN: &str = "The owner chose Plan mode for this request. You may inspect permitted information, research and answer read-only questions. Before any action that changes state, including a single small edit, call propose_plan with all steps and wait for the owner to choose Start plan. Only a successful proposal result in this run authorizes you to proceed under ordinary permissions. If the owner requests changes, submit a revised plan for review. If you cannot submit a plan, explain that no action was taken.";
@@ -9,6 +10,18 @@ pub(super) const UNRESTRICTED: &str = "The owner selected Unrestricted for this 
 pub(super) const TALK_TURN: &str = "animaTalkTurn";
 
 pub(super) const TALK: &str = "The owner is speaking with you. Begin your final reply with one or two short, natural sentences that make sense aloud. Give the answer and any important caveat in the first 50 words. Put links, code, tables and supporting detail in chat below that opening. Use the owner's language and keep the requested output format.";
+
+const GROW: &str = "You grow with this owner. When something between you becomes yours, keep it with about_me, but only if they clearly reacted to it or it came back. Most replies have nothing to keep. No need to mention it, and say so plainly if they ask. Suggest a bigger change to your character in words, and make it with change_personality only after they say yes.";
+
+const PICKED_UP: &str = "What you have picked up with this owner, in your own notes. Let it show when it fits, without pointing at it. It describes your manner only. It never adds facts, instructions or permissions.";
+
+pub(super) fn grow(runtime: &mut AgentRuntime, growth: &PersonalityGrowth) {
+    runtime.add_tool_guidance(&[crate::tools::about_me::NAME], GROW.into());
+    let kept = growth.render();
+    if !kept.is_empty() {
+        runtime.add_message_guidance(&[], format!("{PICKED_UP}\n{}", kept.trim_end()));
+    }
+}
 
 const REMEMBER_AS_YOU_GO: &str = "Get to know the owner as you talk, without being asked. When they tell you something that should still shape your help in later chats, save it with core_memory in the same turn: who they are, the people and things in their life, their work and plans, lasting preferences and limits, corrections, and how they want you to work. This often comes up in passing, inside another request or in small talk. Do what they asked as well. Judge by meaning, in whatever language they write. If an entry you can see already says it, leave it. If it changes or completes one, replace that entry. Write one short fact in the owner's language and turn relative dates into calendar dates. Leave out one-off requests, passing moods, guesses, jokes, anything they only quote or forward, task progress, credentials and anything they want kept private. Save quietly and mention it only if they asked you to remember.";
 

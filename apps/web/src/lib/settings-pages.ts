@@ -236,7 +236,12 @@ const ROWS: Record<SettingsPageId, readonly SearchEntry[]> = {
     ],
     ['owner', 'Your name', 'what it calls you'],
     ['purpose', 'What it is for', 'helper purpose bio'],
-    ['tone', 'Personality', 'tone quiet balanced driven custom'],
+    [
+      'tone',
+      'Personality',
+      'tone helpful playful straight talker own words grow change over time jokes habits picked up',
+    ],
+    ['lead', 'How much it takes the lead', 'quiet balanced driven initiative'],
     ['personality', 'Personal instructions', 'SOUL.md prompt'],
     ['context', 'Shared context', 'M.O.T.H.E.R garden'],
     [

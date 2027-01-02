@@ -2411,6 +2411,11 @@ impl AgentRunCoordinator {
                 .sessions
                 .get(&agent_id, &session_id)
                 .is_some_and(|s| s.main_chat);
+        let growth = if owner_chat {
+            self.state.read().await.growing(&agent_id).cloned()
+        } else {
+            None
+        };
         let scope = tool_scope::Scope {
             can_delegate,
             helper_completion: is_helper_completion,
@@ -2424,6 +2429,7 @@ impl AgentRunCoordinator {
             automatic_mcp: self.mcp.as_ref().is_some_and(|manager| {
                 manager.tool_access(&agent_id) == crate::mcp::McpToolAccess::Automatic
             }),
+            grows: growth.is_some(),
             // A spoken reply has no button, and the extra step would delay it.
             second_opinion: owner_chat
                 && !spoken
@@ -2541,6 +2547,9 @@ impl AgentRunCoordinator {
         let standing = standing_admission.guidance();
         if !standing.is_empty() {
             runtime.add_message_guidance(&[], standing);
+        }
+        if let Some(growth) = &growth {
+            guidance::grow(&mut runtime, growth);
         }
         if owner_chat && spoken {
             runtime.add_message_guidance(&[], guidance::TALK.into());

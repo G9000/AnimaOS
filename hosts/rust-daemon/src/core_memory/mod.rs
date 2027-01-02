@@ -562,7 +562,7 @@ pub(crate) fn render(user: &[Memory], notes: &[Memory]) -> String {
 pub(crate) fn tool_description() -> String {
     format!(
         "Edit your core memory: two short blocks shown at the top of every conversation. \
-         Block user (About you) is the owner's profile; block notes (Agent notes) is what you have learned about your work, your environment and yourself. \
+         Block user (About you) is the owner's profile; block notes (Agent notes) is what you learned about your work. \
          Use it for confirmed context that belongs in every chat, such as who the owner is, a lasting preference, or anything they ask you to remember. When the owner corrects an entry, replace it and preserve any qualifications. \
          add appends an entry; replace swaps the one entry containing old_text for text; remove deletes the one entry containing old_text. \
          old_text is a short unique part of one entry. Keep each entry a short standalone statement of at most {} characters. \

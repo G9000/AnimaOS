@@ -37,6 +37,7 @@ const SELECTED: &[&str] = &[
 const AUGMENTED: &[&str] = &[
     "dissolve_helpers",
     "set_agent_talk",
+    "change_personality",
     "rename_chat",
     "manage_chat_goal",
     "manage_skill_runtime",

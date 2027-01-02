@@ -93,6 +93,12 @@ beforeEach(() => {
   });
   vi.spyOn(daemon, 'archivedAgents').mockResolvedValue([]);
   vi.spyOn(daemon, 'agentLifecycle').mockResolvedValue(lifecyclePreview);
+  vi.spyOn(daemon, 'personalityGrowth').mockResolvedValue({
+    available: true,
+    evolving: false,
+    traits: [],
+    maxChars: 600,
+  });
   vi.spyOn(daemon, 'agentPersonality').mockResolvedValue({
     source: 'agent_config',
     path: null,

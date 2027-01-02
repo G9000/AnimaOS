@@ -755,6 +755,23 @@ export async function installConsoleFixture(
         user: { used: 0, limit: 1500, entries: [] },
         notes: { used: 0, limit: 2500, entries: [] },
       });
+    if (
+      options.chatSuite &&
+      get &&
+      path === `/api/agents/${AGENT}/personality/growth`
+    )
+      return json(route, {
+        available: true,
+        evolving: true,
+        maxChars: 600,
+        traits: [
+          {
+            id: 'mondays',
+            text: 'Mondays need a soft start.',
+            sinceMs: Date.UTC(2026, 11, 12),
+          },
+        ],
+      });
     if (options.chatSuite && get && path === `/api/agents/${AGENT}/personality`)
       return json(route, {
         source: 'agent_config',

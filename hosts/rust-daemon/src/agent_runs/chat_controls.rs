@@ -73,6 +73,10 @@ fn path_segment(value: &str) -> String {
 }
 
 impl AgentRunCoordinator {
+    pub(crate) fn personality_state(&self) -> &crate::app::SharedDaemonState {
+        &self.state
+    }
+
     pub(crate) async fn rename_owner_chat(
         &self,
         link: &RunLink,

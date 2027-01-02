@@ -6,6 +6,8 @@
 
 ## 2027-01-01
 
+- Owners can choose [how an agent talks and whether it grows with them](companion/daily-use.md#choose-how-it-talks-and-whether-it-grows), and see or remove what it picked up.
+- Owners can ask a companion to save a personality change in chat and undo the last change.
 - The agent can now [use everything its Discord bot is allowed to do](companion/discord.md#what-the-agent-can-do-in-discord) and [everything its Telegram bot is allowed to do](companion/telegram.md). Telegram photos, documents and button taps reach the agent. Bots already in a server need the **Add to Discord** link opened again for the new permissions.
 - Both documentation sites have a new look and home page. Add [How a turn works](../apps/contributor-docs/src/content/docs/architecture/rust-core/agent-loop.mdx) and [Crash safety](../apps/contributor-docs/src/content/docs/architecture/rust-core/crash-safety.mdx), which covers what is saved during a turn, what happens after a restart and what is still missing. Update the [tool step](../apps/contributor-docs/src/content/docs/architecture/rust-core/anima-core/agent-runtime.mdx#step-persistence) and [model request limits](../apps/contributor-docs/src/content/docs/architecture/rust-core/model-adapters.mdx#providermodeladapter).
 - Update the [search model cache](../apps/contributor-docs/src/content/docs/hosts/rust-daemon/env.mdx): the packaged app and a directly started daemon share `embeddings-cache/` beside the memory store. Note in the [testing guide](testing.md#local-provider-embedding-run) that an unused model leaves RAM after five minutes.
