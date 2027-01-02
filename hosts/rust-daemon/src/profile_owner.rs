@@ -11,6 +11,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use cap_fs_ext::MetadataExt;
 use sqlx::{Connection, PgConnection, PgPool};
@@ -104,6 +105,15 @@ pub(crate) fn ownership_lost_error() -> io::Error {
     io::Error::other(OwnershipLost)
 }
 
+fn in_use_error() -> io::Error {
+    io::Error::new(io::ErrorKind::WouldBlock, OwnershipLost)
+}
+
+// Why: on Unix a program being started holds copies of every open lock until it
+// runs, so a lock released a moment ago can still look taken.
+const RELEASE_WAIT: Duration = Duration::from_millis(if cfg!(unix) { 500 } else { 0 });
+const RELEASE_RETRY: Duration = Duration::from_millis(20);
+
 impl ProfileOwner {
     /// Canonical profile payloads that local skill sources may not read.
     pub(crate) fn protected_paths(&self) -> Vec<PathBuf> {
@@ -157,8 +167,18 @@ impl ProfileOwner {
         resources.dedup_by(|a, b| a.path() == b.path());
         // The registry excludes every overlap BEFORE creating any configured
         // resource directory or its exact-path sidecar.
-        let (registry, (files, payloads)) =
-            registry::Claim::acquire(&resources, |root| prepare_file_leases(&resources, root))?;
+        let deadline = Instant::now() + RELEASE_WAIT;
+        let (registry, (files, payloads)) = loop {
+            let claimed =
+                registry::Claim::acquire(&resources, |root| prepare_file_leases(&resources, root));
+            match claimed {
+                Err(error) if error.kind() != io::ErrorKind::WouldBlock => return Err(error),
+                Err(_) if Instant::now() >= deadline => return Err(ownership_lost_error()),
+                // Why: waiting out here leaves the gate free for every other profile.
+                Err(_) => std::thread::sleep(RELEASE_RETRY),
+                Ok(claimed) => break claimed,
+            }
+        };
         let owner = Self(Arc::new(OwnerInner {
             files,
             payloads: std::sync::Mutex::new(payloads),
@@ -471,7 +491,7 @@ fn prepare_file_leases(
         if !names.insert(std::fs::canonicalize(&sidecar)?) {
             continue;
         }
-        file.try_lock().map_err(|_| ownership_lost_error())?;
+        registry::try_lock(&file)?;
         files.push(FileLease {
             resource: path.to_path_buf(),
             sidecar,
@@ -854,7 +874,6 @@ fn lock_path(resource: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
-    use std::time::{Duration, Instant};
 
     struct OwnerChild(Child);
 

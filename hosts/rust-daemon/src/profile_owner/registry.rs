@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{
-    canonical_resource, file_metadata, metadata_only, ownership_lost_error, ProfileResource,
+    canonical_resource, file_metadata, in_use_error, metadata_only, ownership_lost_error,
+    ProfileResource,
 };
 
 const VERSION: u32 = 1;
@@ -127,7 +128,7 @@ impl Claim {
             .clone();
         let lease_path = root_path.join(format!("{primary}.owner.lock"));
         let lease = open_lease(&lease_path)?;
-        lease.try_lock().map_err(|_| ownership_lost_error())?;
+        try_lock(&lease)?;
         let lease_identity = identity(&lease)?;
         let mut active_claims = 0usize;
         let scan_deadline = Instant::now() + SCAN_TIME;
@@ -162,23 +163,7 @@ impl Claim {
             if active_claims > MAX_ACTIVE_CLAIMS {
                 return Err(ownership_lost_error());
             }
-            if !digest_string(other_primary) {
-                return Err(ownership_lost_error());
-            }
-            let metadata_path = root_path.join(format!("{other_primary}.json"));
-            let metadata = open_metadata(&metadata_path)?;
-            let bytes = read_metadata(&metadata)?;
-            let record: Record =
-                serde_json::from_slice(&bytes).map_err(|_| ownership_lost_error())?;
-            validate_record(&record, other_primary)?;
-            if requests.iter().any(|request| {
-                record
-                    .resources
-                    .iter()
-                    .any(|active| overlaps(request, active))
-            }) {
-                return Err(ownership_lost_error());
-            }
+            check_active_claim(&root_path, other_primary, &requests).map_err(|_| in_use_error())?;
         }
         // Path conflicts are settled before this callback may create payloads.
         // Keep the same gate through exact leases, stable pins and publication.
@@ -279,6 +264,32 @@ impl Claim {
     }
 }
 
+fn check_active_claim(root: &Path, primary: &str, requests: &[Resource]) -> io::Result<()> {
+    if !digest_string(primary) {
+        return Err(ownership_lost_error());
+    }
+    let metadata = open_metadata(&root.join(format!("{primary}.json")))?;
+    let bytes = read_metadata(&metadata)?;
+    let record: Record = serde_json::from_slice(&bytes).map_err(|_| ownership_lost_error())?;
+    validate_record(&record, primary)?;
+    if requests.iter().any(|request| {
+        record
+            .resources
+            .iter()
+            .any(|active| overlaps(request, active))
+    }) {
+        return Err(ownership_lost_error());
+    }
+    Ok(())
+}
+
+pub(super) fn try_lock(file: &File) -> io::Result<()> {
+    file.try_lock().map_err(|error| match error {
+        std::fs::TryLockError::WouldBlock => in_use_error(),
+        std::fs::TryLockError::Error(_) => ownership_lost_error(),
+    })
+}
+
 /// Removes a claim nobody holds, so the list does not grow with every profile
 /// ever opened. Only for the gate holder. A file that cannot be removed is left
 /// for a later start; its record goes first, so none is left without a lease.
@@ -307,7 +318,7 @@ impl PayloadLease {
     pub(super) fn acquire(root: &Path, payload: &super::MetadataFacts) -> io::Result<Self> {
         let path = payload_lease_path(root, payload)?;
         let file = open_lease(&path)?;
-        file.try_lock().map_err(|_| ownership_lost_error())?;
+        try_lock(&file)?;
         let identity = identity(&file)?;
         verify_named(&path, &file, identity, false)?;
         Ok(Self {
@@ -332,7 +343,7 @@ pub(super) fn probe_payload(root: &Path, payload: &super::MetadataFacts) -> io::
         return Err(ownership_lost_error());
     }
     let expected = identity(&file)?;
-    file.try_lock().map_err(|_| ownership_lost_error())?;
+    try_lock(&file)?;
     verify_named(&path, &file, expected, false)
 }
 fn payload_lease_path(root: &Path, payload: &super::MetadataFacts) -> io::Result<PathBuf> {
@@ -794,6 +805,41 @@ mod tests {
             }
         });
         assert!(wins.load(Ordering::SeqCst) > 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn profile_owner_reopens_while_a_starting_program_still_holds_its_old_locks() {
+        let registry = crate::test_support::private_tempdir().unwrap();
+        let _override = TestRootOverride::set(registry.path().to_path_buf());
+        let workspace = tempfile::tempdir().unwrap();
+        let folder = workspace.path().join("folder");
+        for next in [
+            ProfileResource::Directory(folder.clone()),
+            ProfileResource::File(folder.join("inside.json")),
+        ] {
+            let owner =
+                ProfileOwner::acquire_resources([ProfileResource::Directory(folder.clone())])
+                    .unwrap();
+            let payloads = owner.0.payloads.lock().unwrap();
+            let copies: Vec<File> = [&owner.0.registry.as_ref().unwrap().lease]
+                .into_iter()
+                .chain(owner.0.files.iter().map(|lease| &lease.file))
+                .chain(payloads.iter().map(|payload| &payload.lease.file))
+                .map(|file| file.try_clone().unwrap())
+                .collect();
+            drop(payloads);
+            drop(owner);
+            let program = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                drop(copies);
+            });
+            ProfileOwner::acquire_resources([next])
+                .expect("a released folder opens again")
+                .ensure_owned()
+                .unwrap();
+            program.join().unwrap();
+        }
     }
 
     #[cfg(windows)]
