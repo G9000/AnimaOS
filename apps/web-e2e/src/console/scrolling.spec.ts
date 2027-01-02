@@ -307,9 +307,16 @@ test('a reply after hidden work keeps the same sender spacing as a plain reply',
   for (const width of [1440, 820, 680, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
     const gap = async (index: number) => {
-      const head = (await heads.nth(index).boundingBox())!;
-      const body = (await replies.nth(index).boundingBox())!;
-      return body.y - head.y - head.height;
+      // Why: a new message slides up, so both edges must come from one moment.
+      const body = await replies.nth(index).elementHandle();
+      return heads
+        .nth(index)
+        .evaluate(
+          (head, reply) =>
+            reply!.getBoundingClientRect().top -
+            head.getBoundingClientRect().bottom,
+          body,
+        );
     };
     const afterWork = await gap(0);
     expect(afterWork).toBeCloseTo(await gap(1), 0);
