@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import {
   createMicrophoneCapture,
@@ -13,6 +7,7 @@ import {
   type CaptureState,
   type MicrophoneCaptureController,
 } from '../../lib/audio-capture';
+import { useIntervalClock } from '../../hooks/useClock';
 import { useLatest } from '../../hooks/useLatest';
 import { useRenderScope } from '../../hooks/useRenderScope';
 import { PhosphorIcon } from '../PhosphorIcon';
@@ -39,7 +34,6 @@ export function MicrophoneCapture({
   const state: CaptureState =
     capture?.boundary === boundary ? capture.value : { status: 'idle' };
   const setState = (value: CaptureState) => setCapture({ boundary, value });
-  const [clock, setClock] = useState(0);
   const controllerRef = useRef<MicrophoneCaptureController | null>(null);
   const activeRef = useRef(false);
   const scopeRef = useLatest({ conversationKey, disabled, onAdd });
@@ -72,12 +66,6 @@ export function MicrophoneCapture({
       if (controllerRef.current === controller) controllerRef.current = null;
     };
   }, [conversationKey, disabled, boundary, boundaryRef, scopeRef]);
-
-  useEffect(() => {
-    if (state.status !== 'recording') return;
-    const timer = window.setInterval(() => setClock(Date.now()), 250);
-    return () => window.clearInterval(timer);
-  }, [state.status]);
 
   const canAct = useCallback(() => {
     const scope = scopeRef.current;
@@ -118,6 +106,7 @@ export function MicrophoneCapture({
 
   const waiting = state.status === 'requesting' || state.status === 'stopping';
   const recording = state.status === 'recording';
+  const clock = useIntervalClock(recording ? 250 : null);
   const elapsed = recording
     ? formatDuration(Math.max(0, clock - state.startedAt))
     : null;

@@ -1,5 +1,5 @@
 import { useResetOnChange } from '../hooks/useResetOnChange';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useHeaderContextState } from '../lib/header-context';
 import { MarkdownMessage } from './MarkdownMessage';
 
@@ -7,16 +7,14 @@ export function HeaderContextLine() {
   const state = useHeaderContextState();
   const summary = state?.summaryInline ? null : (state?.summary ?? null);
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
 
   useResetOnChange([summary], () => {
     if (!summary) setOpen(false);
   });
 
-  useEffect(() => {
-    if (!open) return;
+  const closeOnLeave = useCallback((panel: HTMLDivElement) => {
     const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (!panel.parentElement?.contains(event.target as Node)) setOpen(false);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
@@ -27,12 +25,12 @@ export function HeaderContextLine() {
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', escape);
     };
-  }, [open]);
+  }, []);
 
   if (!summary) return null;
   const count = summary?.sourceMessageCount ?? 0;
   return (
-    <div className="header-context" ref={root}>
+    <div className="header-context">
       {summary && (
         <>
           <button
@@ -49,6 +47,7 @@ export function HeaderContextLine() {
       )}
       {summary && open && (
         <div
+          ref={closeOnLeave}
           className="header-summary-panel"
           role="dialog"
           aria-label="What anima kept"

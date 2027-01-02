@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { revealNearest } from '../../lib/element-refs';
 import {
   slashCommandGroup,
   type SlashCommand,
@@ -22,15 +22,6 @@ export function SlashCommandMenu({
   onPick: (command: SlashCommand) => void;
   onAction?: (action: ComposerAction) => void;
 }) {
-  const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    if (!activeName) return;
-    // Why: jsdom has no scrollIntoView.
-    list.current
-      ?.querySelector<HTMLElement>('[aria-selected="true"]')
-      ?.scrollIntoView?.({ block: 'nearest' });
-  }, [activeName]);
-
   const sections: { group: SlashCommandGroup; commands: SlashCommand[] }[] =
     [];
   for (const command of commands) {
@@ -42,13 +33,16 @@ export function SlashCommandMenu({
 
   return (
     <div className="slash-menu">
-      <ul ref={list} id={id} role="listbox" aria-label="Commands">
+      <ul id={id} role="listbox" aria-label="Commands">
         {actions.length > 0 && (
           <li role="presentation">
             <ul role="group" aria-label="Actions">
               {actions.map((action) => (
                 <li
                   key={action.id}
+                  ref={
+                    activeName === `+${action.id}` ? revealNearest : undefined
+                  }
                   id={`${id}-+${action.id}`}
                   role="option"
                   aria-selected={activeName === `+${action.id}`}
@@ -79,6 +73,7 @@ export function SlashCommandMenu({
               {items.map((command) => (
                 <li
                   key={command.name}
+                  ref={command.name === activeName ? revealNearest : undefined}
                   id={`${id}-${command.name}`}
                   role="option"
                   aria-selected={command.name === activeName}

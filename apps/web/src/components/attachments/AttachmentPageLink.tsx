@@ -1,14 +1,13 @@
 import {
   useCallback,
   useContext,
-  useEffect,
   useId,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useRenderScope } from '../../hooks/useRenderScope';
+import { borrowFocus } from '../../lib/element-refs';
 import { ChatExportScope } from '../sessions/ChatExportDownload';
 import { ProjectKnowledgeScope } from '../projects/ProjectKnowledgeLink';
 import { PdfPagePreview } from './PdfPagePreview';
@@ -124,15 +123,6 @@ function PageEvidenceDialog({
   onClose: () => void;
 }) {
   const titleId = useId();
-  const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement;
-    close.current?.focus();
-    return () => {
-      if (previous instanceof HTMLElement && previous.isConnected)
-        previous.focus();
-    };
-  }, []);
   return createPortal(
     <div
       className="project-citation-backdrop"
@@ -170,7 +160,7 @@ function PageEvidenceDialog({
       >
         <div className="project-row">
           <h2 id={titleId}>Original PDF page {target.page}</h2>
-          <button ref={close} type="button" onClick={onClose}>
+          <button ref={borrowFocus} type="button" onClick={onClose}>
             Close page evidence
           </button>
         </div>

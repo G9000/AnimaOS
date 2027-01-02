@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@ui-sdk/react/button';
 import {
   Dialog,
@@ -46,7 +47,6 @@ export default function DiagramViewer({
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
-  const center = useRef([0.5, 0.5]);
   const [level, setLevel] = useState(0);
   const [failed, setFailed] = useState(false);
   const percent = zoomSteps[level] * 100;
@@ -54,21 +54,13 @@ export default function DiagramViewer({
   function zoom(next: number) {
     const area = viewport.current;
     if (!area) return;
-    center.current = [
-      (area.scrollLeft + area.clientWidth / 2) / area.scrollWidth,
-      (area.scrollTop + area.clientHeight / 2) / area.scrollHeight,
-    ];
-    setLevel(next);
+    const x = (area.scrollLeft + area.clientWidth / 2) / area.scrollWidth;
+    const y = (area.scrollTop + area.clientHeight / 2) / area.scrollHeight;
+    flushSync(() => setLevel(next));
+    if (next === 0) return;
+    area.scrollLeft = area.scrollWidth * x - area.clientWidth / 2;
+    area.scrollTop = area.scrollHeight * y - area.clientHeight / 2;
   }
-
-  useLayoutEffect(() => {
-    const area = viewport.current;
-    if (!area || level === 0) return;
-    area.scrollLeft =
-      area.scrollWidth * center.current[0] - area.clientWidth / 2;
-    area.scrollTop =
-      area.scrollHeight * center.current[1] - area.clientHeight / 2;
-  }, [level]);
 
   return (
     <Dialog

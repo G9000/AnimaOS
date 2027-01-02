@@ -1,7 +1,6 @@
 import {
   useCallback,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -43,32 +42,40 @@ function useButtonPanel(
     trigger.current?.focus();
   }, [trigger]);
 
-  useLayoutEffect(() => {
-    if (!start || keepOpen) return;
-    choices(menu.current, role)
-      .at(start === 'first' ? 0 : -1)
-      ?.focus();
-    const outside = (event: Event) => {
-      if (!trigger.current?.parentElement?.contains(event.target as Node))
-        setStart(null);
-    };
-    // Why: a file picker can leave focus outside, and
-    // Escape must close this menu before the dialog.
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    };
-    document.addEventListener('keydown', escape, true);
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('focusin', outside);
-    return () => {
-      document.removeEventListener('keydown', escape, true);
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('focusin', outside);
-    };
-  }, [start, trigger, close, role, keepOpen]);
+  const attach = useCallback(
+    (element: HTMLDivElement) => {
+      menu.current = element;
+      const detach = () => {
+        menu.current = null;
+      };
+      if (!start || keepOpen) return detach;
+      choices(element, role)
+        .at(start === 'first' ? 0 : -1)
+        ?.focus();
+      const outside = (event: Event) => {
+        if (!trigger.current?.parentElement?.contains(event.target as Node))
+          setStart(null);
+      };
+      // Why: a file picker can leave focus outside, and
+      // Escape must close this menu before the dialog.
+      const escape = (event: KeyboardEvent) => {
+        if (event.key !== 'Escape' || event.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      };
+      document.addEventListener('keydown', escape, true);
+      document.addEventListener('pointerdown', outside);
+      document.addEventListener('focusin', outside);
+      return () => {
+        detach();
+        document.removeEventListener('keydown', escape, true);
+        document.removeEventListener('pointerdown', outside);
+        document.removeEventListener('focusin', outside);
+      };
+    },
+    [start, trigger, close, role, keepOpen],
+  );
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
     const { key } = event;
@@ -116,6 +123,6 @@ function useButtonPanel(
       onClick: () => setStart(open && !keepOpen ? null : 'first'),
       onKeyDown,
     },
-    menuProps: { ref: menu, role, id, onKeyDown },
+    menuProps: { ref: attach, role, id, onKeyDown },
   };
 }
