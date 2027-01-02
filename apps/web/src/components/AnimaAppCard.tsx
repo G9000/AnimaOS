@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useId, useMemo, useSyncExternalStore } from 'react';
 import { Button } from '@ui-sdk/react/button';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import {
-  DaemonConnectionError,
-  DaemonHttpError,
   type SupervisorStatusJson,
   type SystemAction,
-  type SystemActionOptions,
   type SystemInFlight,
-  type SystemStatus,
 } from '@animaos/sdk';
 
+import {
+  createAnimaApp,
+  type AnimaAppClient,
+  type AnimaAppSurface,
+} from '../lib/anima-app';
 import { systemApi } from '../lib/daemon-api';
 import { RevealedText } from './memory/RevealedText';
 import {
@@ -19,18 +20,10 @@ import {
   SettingsRow,
 } from './settings/SettingsKit';
 
-export const ANIMA_APP_POLL_MS = 2_000;
 export const ANIMA_STOPPED =
   'Anima is stopped. Start it from the tray or run `anima start`.';
 
-export interface AnimaAppClient {
-  status(): Promise<SystemStatus>;
-  action(
-    action: SystemAction,
-    options?: SystemActionOptions,
-  ): Promise<SystemStatus>;
-  setAutostart(enabled: boolean): Promise<SystemStatus>;
-}
+export type { AnimaAppClient };
 
 const IN_FLIGHT_LABELS: [keyof SystemInFlight, string][] = [
   ['chatRuns', 'Agent runs'],
@@ -63,8 +56,6 @@ const AFTER_DRAIN: Partial<Record<SystemAction, string>> = {
   restart: 'Anima will restart',
   update: 'Anima will update',
 };
-
-const ENDS_SERVER: ReadonlySet<SystemAction> = new Set(['stop', 'quit']);
 
 export const withV = (version: string) =>
   version.startsWith('v') ? version : `v${version}`;
@@ -107,232 +98,14 @@ function stateLabel(status: SupervisorStatusJson): string {
   }
 }
 
-function errorText(cause: unknown): string {
-  return cause instanceof Error ? cause.message : 'Something went wrong.';
-}
-
-function checkingInstallation({ state, update }: SupervisorStatusJson) {
-  return !update.channel && (state.kind === 'starting' || !!update.stage);
-}
-
-export function useAnimaApp(
-  client: AnimaAppClient,
-  surface: 'notice' | 'settings',
-) {
-  const [status, setStatus] = useState<SystemStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [stopped, setStopped] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
-  const [reconnecting, setReconnecting] = useState(false);
-  const [autostartTo, setAutostartTo] = useState<boolean | null>(null);
-  const [autostartError, setAutostartError] = useState<string | null>(null);
-  const [result, setResult] = useState<{
-    version: string;
-    error: string | null;
-  } | null>(null);
-  const previousVersion = useRef<string | null>(null);
-  const hadWindowsChannel = useRef(false);
-  const reading = useRef(false);
-  const acting = useRef(false);
-  const away = useRef<SystemAction | null>(null);
-  const sequence = useRef(0);
-  const seen = useRef(false);
-  const unmounted = useRef(false);
-
-  const apply = useCallback(
-    (next: SystemStatus) => {
-      seen.current = true;
-      setStatus(next);
-      setError(null);
-      setUnavailable(false);
-      if (next.supervised === false) return;
-      const { kind } = next.state;
-      previousVersion.current ??= next.version;
-      if (next.update.channel) hadWindowsChannel.current = true;
-      if (
-        next.pending === 'update' &&
-        (surface === 'settings' || next.update.channel)
-      )
-        away.current = 'update';
-      if (kind === 'running' && !next.pending && !checkingInstallation(next)) {
-        if (
-          next.update.channel ||
-          (away.current === 'update' && hadWindowsChannel.current)
-        ) {
-          if (previousVersion.current !== next.version) {
-            setResult({ version: next.version, error: null });
-          } else if (away.current === 'update' && next.update.lastError) {
-            setResult({ version: next.version, error: next.update.lastError });
-          } else if (next.update.available && !next.update.stage) {
-            setResult(null);
-          }
-        }
-        previousVersion.current = next.version;
-        hadWindowsChannel.current = !!next.update.channel;
-        away.current = null;
-      }
-      if (
-        kind === 'stopped' ||
-        (kind === 'stopping' && away.current && ENDS_SERVER.has(away.current))
-      ) {
-        setStopped(true);
-        return;
-      }
-      setStopped(false);
-      setReconnecting(
-        away.current === 'update' &&
-          (kind === 'starting' || checkingInstallation(next)),
-      );
-    },
-    [surface],
-  );
-
-  const load = useCallback(async () => {
-    if (
-      reading.current ||
-      acting.current ||
-      (surface === 'notice' && document.hidden)
-    )
-      return;
-    reading.current = true;
-    const mine = ++sequence.current;
-    try {
-      const next = await client.status();
-      if (unmounted.current || mine !== sequence.current) return;
-      apply(next);
-    } catch (cause) {
-      if (unmounted.current || mine !== sequence.current) return;
-      if (away.current && ENDS_SERVER.has(away.current)) {
-        setStopped(true);
-      } else if (away.current) {
-        setReconnecting(true);
-      } else if (cause instanceof DaemonHttpError && cause.status === 404) {
-        setUnavailable(true);
-        if (surface === 'notice') setStatus(null);
-      } else if (surface === 'notice') {
-        setStatus(null);
-      } else if (seen.current || cause instanceof DaemonHttpError) {
-        setError(errorText(cause));
-      }
-    } finally {
-      reading.current = false;
-    }
-  }, [client, apply, surface]);
-
-  useEffect(() => {
-    unmounted.current = false;
-    let ignore = false;
-    void Promise.resolve().then(() => {
-      if (!ignore) void load();
-    });
-    return () => {
-      ignore = true;
-      unmounted.current = true;
-      sequence.current += 1;
-    };
-  }, [load]);
-
-  const supervised = status?.supervised === false ? null : status;
-  const checking = !!supervised && checkingInstallation(supervised);
-  const skipPolling =
-    surface === 'notice' &&
-    (unavailable || (!!status && !checking && !supervised?.update.channel));
-  const watching = reconnecting || checking || supervised?.pending === 'update';
-  const delay = surface === 'settings' || watching ? ANIMA_APP_POLL_MS : 60_000;
-  useEffect(() => {
-    if (skipPolling) return;
-    const refresh = () => void load();
-    const timer = setInterval(refresh, delay);
-    if (surface === 'notice')
-      document.addEventListener('visibilitychange', refresh);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [delay, load, skipPolling, surface]);
-
-  async function run(action: SystemAction, options?: SystemActionOptions) {
-    if (acting.current) return;
-    if (action === 'update' && supervised?.update.channel) {
-      if (!supervised.update.available || supervised.update.stage) return;
-      options = { expectedVersion: supervised.update.available };
-    }
-    acting.current = true;
-    sequence.current += 1;
-    setBusy(true);
-    setError(null);
-    setResult(null);
-    try {
-      const next = await (options
-        ? client.action(action, options)
-        : client.action(action));
-      if (unmounted.current) return;
-      if (
-        ENDS_SERVER.has(action) ||
-        action === 'restart' ||
-        action === 'update'
-      ) {
-        away.current = action;
-      }
-      apply(next);
-      if (ENDS_SERVER.has(action) && next.supervised !== false) {
-        const settled =
-          next.state.kind !== 'draining' && next.pending !== action;
-        if (settled) setStopped(true);
-      }
-    } catch (cause) {
-      if (unmounted.current) return;
-      if (ENDS_SERVER.has(action) && cause instanceof DaemonConnectionError) {
-        away.current = action;
-        setStopped(true);
-      } else if (
-        action === 'update' &&
-        cause instanceof DaemonConnectionError
-      ) {
-        // Why: the update may already be underway, so
-        // reconnect before offering another action.
-        away.current = action;
-        setReconnecting(true);
-      } else {
-        setError(errorText(cause));
-      }
-    } finally {
-      acting.current = false;
-      sequence.current += 1;
-      if (!unmounted.current) setBusy(false);
-    }
-  }
-
-  async function changeAutostart(enabled: boolean) {
-    // Why: a read already on its way would show the old setting again.
-    sequence.current += 1;
-    setAutostartTo(enabled);
-    setAutostartError(null);
-    try {
-      const next = await client.setAutostart(enabled);
-      sequence.current += 1;
-      if (!unmounted.current) apply(next);
-    } catch (cause) {
-      if (!unmounted.current) setAutostartError(errorText(cause));
-    } finally {
-      if (!unmounted.current) setAutostartTo(null);
-    }
-  }
-
+export function useAnimaApp(client: AnimaAppClient, surface: AnimaAppSurface) {
+  const app = useMemo(() => createAnimaApp(client, surface), [client, surface]);
+  const state = useSyncExternalStore(app.subscribe, app.get);
   return {
-    status,
-    error,
-    stopped,
-    busy,
-    unavailable,
-    reconnecting,
-    result,
-    dismissResult: () => setResult(null),
-    run,
-    autostartTo,
-    autostartError,
-    changeAutostart,
+    ...state,
+    dismissResult: app.dismissResult,
+    run: app.run,
+    changeAutostart: app.changeAutostart,
   };
 }
 

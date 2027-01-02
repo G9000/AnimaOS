@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useResetOnChange } from '../../hooks/useResetOnChange';
+import { useCallback, useState } from 'react';
 import { useLatest } from '../../hooks/useLatest';
+import { useRenderScope } from '../../hooks/useRenderScope';
+import { useResource } from '../../hooks/useResource';
+import type { ResourceState } from '../../lib/resource';
 import type {
   McpConnection,
   McpOAuthStart,
@@ -12,6 +14,36 @@ export type McpOAuthApi = Pick<
   typeof mcpOwnerApi,
   'startOAuth' | 'getOAuthStatus' | 'cancelOAuth' | 'signOutOAuth'
 >;
+interface Account {
+  status: McpOAuthStatus | null;
+  attempt: McpOAuthStart | null;
+  error: string | null;
+  checking: boolean;
+  watching: boolean;
+}
+
+interface McpOAuthAccountProps {
+  connection: McpConnection;
+  api: McpOAuthApi;
+  lifetime: object;
+  blocked: boolean;
+  stale: boolean;
+  runAction: (action: () => Promise<void>) => Promise<void>;
+  onSettled: () => void;
+}
+
+const POLL_MS = 2000;
+const unread: Account = {
+  status: null,
+  attempt: null,
+  error: null,
+  checking: true,
+  watching: false,
+};
+// Why: an attempt started here already waits before each read.
+const nextAccountRead = ({ data }: ResourceState<Account>) =>
+  data?.watching ? (data.attempt ? 0 : POLL_MS) : null;
+
 const button = 'ui-button';
 const loopback = (host: string) =>
   ['127.0.0.1', '[::1]', 'localhost'].includes(host);
@@ -33,105 +65,90 @@ function safeAuthorizationUrl(raw: string, resource: string): boolean {
   }
 }
 
-// Why: account credentials and callback codes stay in the daemon.
-export function McpOAuthAccount({
-  connection,
-  api,
-  lifetime,
-  blocked,
-  stale,
-  runAction,
-  onSettled,
-}: {
-  connection: McpConnection;
-  api: McpOAuthApi;
-  lifetime: object;
-  blocked: boolean;
-  stale: boolean;
-  runAction: (action: () => Promise<void>) => Promise<void>;
-  onSettled: () => void;
-}) {
-  const [status, setStatus] = useState<McpOAuthStatus | null>(null);
-  const [attempt, setAttempt] = useState<McpOAuthStart | null>(null);
-  const [clientId, setClientId] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [checking, setChecking] = useState(true);
-  const [readEpoch, setReadEpoch] = useState(0);
-  const current = useRef<object | null>(null);
-  const settled = useLatest(onSettled);
-  useResetOnChange(
-    [connection.id, connection.endpoint, connection.version, lifetime],
-    () => {
-      setStatus(null);
-      setAttempt(null);
-      setClientId('');
-      setError(null);
-      setChecking(true);
-    },
-  );
-  useLayoutEffect(() => {
-    const token = {};
-    current.current = token;
-    return () => {
-      if (current.current === token) current.current = null;
-    };
-  }, [connection.id, connection.endpoint, connection.version, lifetime, stale]);
+function pause(signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, POLL_MS);
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
 
-  useEffect(() => {
-    if (stale) return;
-    const token = current.current;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let wasPending = !!attempt;
-    async function read() {
-      try {
-        const next = await api.getOAuthStatus(
-          connection.agentId,
-          connection.id,
-          { signal: controller.signal },
-        );
-        if (controller.signal.aborted || current.current !== token) return;
-        setChecking(false);
-        setStatus(next);
-        if (attempt && next.attemptId !== attempt.attemptId) setAttempt(null);
-        if (next.state === 'pending') {
-          wasPending = true;
-          timer = setTimeout(() => void read(), 2000);
-        } else {
-          setAttempt(null);
-          if (wasPending) settled.current();
-        }
-      } catch {
-        if (controller.signal.aborted || current.current !== token) return;
-        setChecking(false);
-        setAttempt(null);
-        setError(
-          'Account status is unavailable. Refresh status before trying again.',
-        );
-      }
-    }
-    // Why: leave time for the browser sign-in before the first poll.
-    if (attempt) timer = setTimeout(() => void read(), 2000);
-    else void read();
-    return () => {
-      controller.abort();
-      if (timer) clearTimeout(timer);
-    };
-  }, [
+// Why: account credentials and callback codes stay in the daemon.
+export function McpOAuthAccount(props: McpOAuthAccountProps) {
+  const { api, connection, lifetime } = props;
+  const { generation } = useRenderScope(
     api,
     connection.agentId,
     connection.id,
     connection.endpoint,
     connection.version,
     lifetime,
-    stale,
-    readEpoch,
-    attempt,
-    settled,
-  ]);
+  );
+  return <ConnectionAccount key={generation} {...props} />;
+}
+
+function ConnectionAccount({
+  connection,
+  api,
+  blocked,
+  stale,
+  runAction,
+  onSettled,
+}: McpOAuthAccountProps) {
+  const { agentId, id } = connection;
+  const [clientId, setClientId] = useState('');
+  const settled = useLatest(onSettled);
+  const availability = useRenderScope(stale);
+  const currentAvailability = useLatest(availability);
+  const readAccount = useCallback(
+    async (
+      signal: AbortSignal,
+      current: () => Account | undefined,
+    ): Promise<Account> => {
+      // Why: leave time for the browser sign-in before the first poll.
+      if (current()?.attempt) await pause(signal);
+      const shown = current() ?? unread;
+      if (signal.aborted) return shown;
+      try {
+        const status = await api.getOAuthStatus(agentId, id, { signal });
+        const { attempt, watching } = current() ?? unread;
+        const pending = status.state === 'pending';
+        if (!signal.aborted && !pending && (watching || attempt))
+          settled.current();
+        return {
+          status,
+          attempt:
+            pending && attempt?.attemptId === status.attemptId ? attempt : null,
+          error: current()?.error ?? null,
+          checking: false,
+          watching: pending,
+        };
+      } catch {
+        return {
+          status: current()?.status ?? null,
+          attempt: null,
+          error:
+            'Account status is unavailable. Refresh status before trying again.',
+          checking: false,
+          watching: false,
+        };
+      }
+    },
+    [api, agentId, id, settled],
+  );
+  const account = useResource<Account>(readAccount, {
+    enabled: !stale,
+    nextRead: nextAccountRead,
+  });
+  const { status, attempt, error, checking } = account.data ?? unread;
+  const show = (change: Partial<Account>) =>
+    account.setData((shown = unread) => ({ ...shown, ...change }));
+  const isLate = () =>
+    !account.isCurrent() || currentAvailability.current !== availability;
 
   async function start() {
-    const token = current.current;
     await runAction(async () => {
       // Why: opening during the click avoids popup
       // blocking; the provider must not get an opener.
@@ -150,28 +167,32 @@ export function McpOAuthAccount({
         popup = null;
       }
       try {
-        const next = await api.startOAuth(connection.agentId, connection.id, {
+        const next = await api.startOAuth(agentId, id, {
           expectedVersion: connection.version,
           ...(clientId.trim() ? { clientId: clientId.trim() } : {}),
         });
-        if (current.current !== token) {
+        if (isLate()) {
           popup?.close();
           return;
         }
         if (!safeAuthorizationUrl(next.authorizationUrl, connection.endpoint)) {
           popup?.close();
-          setError(
-            'The sign-in link could not be verified. Refresh status before trying again.',
-          );
+          show({
+            error:
+              'The sign-in link could not be verified. Refresh status before trying again.',
+          });
           return;
         }
-        setAttempt(next);
-        setStatus({
-          state: 'pending',
-          attemptId: next.attemptId,
-          expiresAt: next.expiresAt,
+        show({
+          attempt: next,
+          status: {
+            state: 'pending',
+            attemptId: next.attemptId,
+            expiresAt: next.expiresAt,
+          },
+          error: null,
         });
-        setError(null);
+        void account.refresh();
         try {
           popup?.location.replace(next.authorizationUrl);
         } catch {
@@ -179,39 +200,44 @@ export function McpOAuthAccount({
         }
       } catch (caught) {
         popup?.close();
-        if (current.current === token)
-          setError(
-            'Sign-in could not be confirmed. Refresh status before trying again.',
-          );
+        if (!isLate())
+          show({
+            error:
+              'Sign-in could not be confirmed. Refresh status before trying again.',
+          });
         throw caught;
       }
     });
   }
 
   async function end(signOut: boolean) {
-    const token = current.current;
     await runAction(async () => {
       try {
         if (signOut)
-          await api.signOutOAuth(connection.agentId, connection.id, {
+          await api.signOutOAuth(agentId, id, {
             expectedVersion: connection.version,
           });
         else if (status?.attemptId)
-          await api.cancelOAuth(connection.agentId, connection.id, {
+          await api.cancelOAuth(agentId, id, {
             expectedVersion: connection.version,
             attemptId: status.attemptId,
           });
         else return;
-        if (current.current !== token) return;
-        setAttempt(null);
-        setStatus({ state: 'signed_out' });
-        setError(null);
+        if (isLate()) return;
+        show({
+          attempt: null,
+          status: { state: 'signed_out' },
+          error: null,
+          watching: false,
+        });
+        if (attempt) void account.refresh();
         settled.current();
       } catch (caught) {
-        if (current.current === token)
-          setError(
-            'The account change could not be confirmed. Refresh status before trying again.',
-          );
+        if (!isLate())
+          show({
+            error:
+              'The account change could not be confirmed. Refresh status before trying again.',
+          });
         throw caught;
       }
     });
@@ -292,9 +318,8 @@ export function McpOAuthAccount({
             className={button}
             disabled={blocked || stale}
             onClick={() => {
-              setError(null);
-              setChecking(true);
-              setReadEpoch((value) => value + 1);
+              show({ error: null, checking: true });
+              void account.refresh();
             }}
           >
             Check account status

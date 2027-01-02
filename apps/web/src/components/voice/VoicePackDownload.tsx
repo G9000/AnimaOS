@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import {
   DaemonHttpError,
   type KokoroStatus,
@@ -15,9 +15,8 @@ import { daemon } from '../../lib/daemon-api';
 import {
   LOCAL_NAMES,
   notifyWhisperReady,
-  useWhisperRevision,
+  onWhisperReady,
 } from '../../lib/voice-settings';
-import { useRenderScope } from '../../hooks/useRenderScope';
 import { SettingsRow } from '../settings/SettingsKit';
 
 const models = {
@@ -54,102 +53,144 @@ type VoicePack = (MingStatus | KokoroStatus | WhisperStatus) & {
   owned?: boolean;
 };
 
-export function useVoicePack(engine: keyof typeof models) {
+type VoiceEngine = keyof typeof models;
+
+function createVoicePack(engine: VoiceEngine) {
   const model = models[engine];
-  const [result, setResult] = useState<{
-    scope: ReturnType<typeof useRenderScope>;
-    pack?: VoicePack;
-    error?: string;
-  }>();
-  const revision = useWhisperRevision(
-    engine === 'whisper' && result?.pack?.status === 'not_installed',
-  );
-  const scope = useRenderScope(engine, revision);
-  const { pack, error } = result?.scope === scope ? result : {};
-  const download = useRef<AbortController | null>(null);
-  const checking = !pack || pack.status === 'installing';
-  const canCancel = pack?.owned === true;
+  let state: { pack?: VoicePack; error?: string } = {};
+  let notify: (() => void) | undefined;
+  let download: AbortController | null = null;
+  let reading: AbortController | null = null;
+  let timer: number | undefined;
 
-  useEffect(() => {
-    return () => {
-      download.current?.abort();
-      download.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!checking || error) return;
+  const publish = (next: typeof state) => {
+    state = next;
+    notify?.();
+  };
+  const stopReading = () => {
+    reading?.abort();
+    window.clearTimeout(timer);
+  };
+  const stopDownload = () => {
+    download?.abort();
+    download = null;
+  };
+  const follow = (wait = 0) => {
+    stopReading();
     const controller = new AbortController();
     const { signal } = controller;
-    let timer: number | undefined;
+    const owned = download !== null;
     let following = false;
+    reading = controller;
     const check = async () => {
-      const owner = download.current;
       try {
         const next = await model.status(signal);
-        if (signal.aborted || owner !== download.current) return;
-        if (!owner || next.status === 'installing')
-          setResult({ scope, pack: { ...next, owned: Boolean(owner) } });
+        if (signal.aborted) return;
+        const installing = next.status === 'installing';
+        if (!owned || installing) publish({ pack: { ...next, owned } });
         if (
           engine === 'whisper' &&
           following &&
-          !owner &&
+          !owned &&
           next.status === 'ready'
         )
           notifyWhisperReady();
-        following = next.status === 'installing';
-        if (next.status === 'installing' || owner)
-          timer = window.setTimeout(check, 1000);
+        following = installing;
+        if (!owned && !installing) return;
       } catch {
-        if (signal.aborted || owner !== download.current) return;
-        if (owner) timer = window.setTimeout(check, 1000);
-        else
-          setResult({
-            scope,
+        if (signal.aborted) return;
+        if (!owned) {
+          publish({
             error: `Could not check ${model.name}. Reconnect to AnimaOS and try again.`,
           });
+          return;
+        }
       }
+      timer = window.setTimeout(check, 1000);
     };
-    if (canCancel) timer = window.setTimeout(check, 750);
+    if (wait) timer = window.setTimeout(check, wait);
     else void check();
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [checking, canCancel, error, model, engine, scope]);
+  };
+  const show = (next: typeof state) => {
+    stopReading();
+    publish(next);
+    if (!next.error && (!next.pack || next.pack.status === 'installing'))
+      follow();
+  };
 
-  const install = async () => {
-    if (download.current || pack?.status !== 'not_installed') return;
-    const controller = new AbortController();
-    download.current = controller;
-    setResult({
-      scope,
-      pack: { ...pack, status: 'installing', downloadedBytes: 0, owned: true },
-    });
-    try {
-      const next = await model.install(controller.signal);
-      if (controller.signal.aborted) return;
-      setResult({ scope, pack: next });
-      if (engine === 'whisper' && next.status === 'ready') notifyWhisperReady();
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      if (cause instanceof DaemonHttpError && cause.status === 429)
-        setResult(undefined);
-      else
-        setResult({
-          scope,
-          error: `The ${model.name} download did not finish. Check your connection and free space.`,
-        });
-    } finally {
-      if (download.current === controller) download.current = null;
-    }
+  return {
+    get: () => state,
+    subscribe(listener: () => void) {
+      notify = listener;
+      show(state);
+      const ignoreReady =
+        engine === 'whisper'
+          ? onWhisperReady(() => {
+              if (state.pack?.status === 'not_installed') show({});
+            })
+          : undefined;
+      return () => {
+        ignoreReady?.();
+        notify = undefined;
+        stopReading();
+        stopDownload();
+      };
+    },
+    async install() {
+      const { pack } = state;
+      if (download || pack?.status !== 'not_installed') return;
+      const controller = new AbortController();
+      download = controller;
+      publish({
+        pack: {
+          ...pack,
+          status: 'installing',
+          downloadedBytes: 0,
+          owned: true,
+        },
+      });
+      follow(750);
+      try {
+        const next = await model.install(controller.signal);
+        if (controller.signal.aborted) return;
+        download = null;
+        show({ pack: next });
+        if (engine === 'whisper' && next.status === 'ready')
+          notifyWhisperReady();
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        download = null;
+        show(
+          cause instanceof DaemonHttpError && cause.status === 429
+            ? {}
+            : {
+                error: `The ${model.name} download did not finish. Check your connection and free space.`,
+              },
+        );
+      }
+    },
+    checkAgain() {
+      stopDownload();
+      show({});
+    },
   };
-  const checkAgain = () => {
-    download.current?.abort();
-    download.current = null;
-    setResult(undefined);
+}
+
+export function useVoicePack(engine: VoiceEngine) {
+  const [voicePack] = useState(() => createVoicePack(engine));
+  const { pack, error } = useSyncExternalStore(
+    voicePack.subscribe,
+    voicePack.get,
+  );
+  return {
+    engine,
+    model: models[engine],
+    pack,
+    error,
+    install: voicePack.install,
+    checkAgain: voicePack.checkAgain,
+    canCancel: pack?.owned === true,
   };
-  return { engine, model, pack, error, install, checkAgain, canCancel };
 }
 
 export function VoicePackDownload({
