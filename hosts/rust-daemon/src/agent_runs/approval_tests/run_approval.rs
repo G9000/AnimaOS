@@ -159,31 +159,58 @@ async fn run_approval_revoked_at_spawn_refuses_both_original_and_repeated_checks
 }
 
 #[tokio::test]
-async fn an_approved_check_waits_for_a_busy_app_instead_of_losing_its_approval() {
+async fn an_approved_check_waits_for_a_busy_app_and_then_checks_what_it_runs() {
     if !anima_process::Custody::supports_strong() {
         return;
     }
-    let (coordinator, agent) =
-        inspecting_agent(vec![check("first"), Step::Text(vec!["Done"])]).await;
-    let (entered, resume) = coordinator.approval_waiters.gate_spawn("first");
-    let running = spawn_run(&coordinator, chat_request(&agent, "chat:s", "check"));
-    let first = pending_approvals(&coordinator, 1).await.remove(0);
-    coordinator
-        .decide_approval(&first.id, decision(ApprovalDecisionKind::AllowRun, 1))
-        .await
-        .unwrap();
-    tokio::time::timeout(Duration::from_secs(10), entered)
-        .await
-        .expect("the shell reached its final approval check")
-        .unwrap();
-    let busy = coordinator.state.write().await;
-    resume.send(()).unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    drop(busy);
-    running.await.unwrap().unwrap();
-    let state = coordinator.state.read().await;
-    let receipt = &state.runs.get(&first.run_id).unwrap().action_receipts[0];
-    assert_eq!(receipt.status, ActionStatus::Succeeded, "{receipt:?}");
+    for changed in [false, true] {
+        let workspace = tempfile::tempdir().unwrap();
+        let folder = workspace.path().join("checked");
+        std::fs::create_dir(&folder).unwrap();
+        let mut call = bash_call("first", "pwd");
+        call.args.insert(
+            "cwd".into(),
+            anima_core::DataValue::String("checked".into()),
+        );
+        let (coordinator, agent) =
+            inspecting_agent(vec![Step::Tools(vec![call]), Step::Text(vec!["Done"])]).await;
+        {
+            let mut state = coordinator.state.write().await;
+            let current = std::mem::replace(&mut *state, crate::state::DaemonState::new());
+            *state = crate::skills::test_support::with_workspace(current, workspace.path());
+        }
+        let (entered, resume) = coordinator.approval_waiters.gate_spawn("first");
+        let running = spawn_run(&coordinator, chat_request(&agent, "chat:s", "check"));
+        let first = pending_approvals(&coordinator, 1).await.remove(0);
+        coordinator
+            .decide_approval(&first.id, decision(ApprovalDecisionKind::AllowRun, 1))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), entered)
+            .await
+            .expect("the shell reached its final approval check")
+            .unwrap();
+        let busy = coordinator.state.write().await;
+        resume.send(()).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if changed {
+            std::fs::remove_dir(&folder).unwrap();
+        }
+        drop(busy);
+        running.await.unwrap().unwrap();
+        let state = coordinator.state.read().await;
+        let receipt = &state.runs.get(&first.run_id).unwrap().action_receipts[0];
+        if changed {
+            assert_eq!(receipt.status, ActionStatus::Failed);
+            let refusal = receipt.result_preview.as_deref().unwrap();
+            assert!(
+                refusal.contains("Cannot bind this command safely"),
+                "{refusal}"
+            );
+        } else {
+            assert_eq!(receipt.status, ActionStatus::Succeeded, "{receipt:?}");
+        }
+    }
 }
 
 #[tokio::test]
