@@ -40,7 +40,12 @@ pub(crate) struct RunActionJournal {
     rpc_authority_read_gate: Arc<StdMutex<Option<Arc<TestRpcAuthorityReadGate>>>>,
     #[cfg(test)]
     before_save_gate: Arc<StdMutex<Option<Arc<TestActionSaveGate>>>>,
+    #[cfg(test)]
+    before_witness: Arc<StdMutex<Option<TestHook>>>,
 }
+
+#[cfg(test)]
+type TestHook = Box<dyn FnOnce() + Send>;
 
 #[cfg(test)]
 pub(crate) struct TestActionSaveGate {
@@ -77,11 +82,18 @@ impl Drop for SaveWork {
     }
 }
 
+pub(crate) enum OutcomeAdmission {
+    Ready(Option<crate::outcomes::OutcomeWriteWitness>),
+    Busy,
+}
+
+const FILE_AUTHORITY_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 impl RunActionJournal {
     pub(crate) fn outcome_write_witness(
         &self,
         call: &ToolCall,
-    ) -> Result<Option<crate::outcomes::OutcomeWriteWitness>, String> {
+    ) -> Result<OutcomeAdmission, String> {
         let state = self
             .state
             .upgrade()
@@ -97,14 +109,50 @@ impl RunActionJournal {
                 | crate::second_opinion::OFFER_TOOL
         ) {
             self.check_liveness()?;
-            return Ok(None);
+            return Ok(OutcomeAdmission::Ready(None));
         }
-        let guard = state
-            .try_read()
-            .map_err(|_| "Outcome repair authority busy")?;
+        #[cfg(test)]
+        {
+            let hook = self.before_witness.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+        let Ok(guard) = state.try_read() else {
+            return Ok(OutcomeAdmission::Busy);
+        };
         self.check_owner(&guard, true)?;
-        crate::outcomes::write_witness(&guard, &self.run, call)
+        crate::outcomes::write_witness(&guard, &self.run, call).map(OutcomeAdmission::Ready)
     }
+
+    fn wait_for_file_authority<T>(
+        &self,
+        busy: &str,
+        attempt: impl Fn() -> Option<T>,
+    ) -> Result<T, String> {
+        if let Some(ready) = attempt() {
+            return Ok(ready);
+        }
+        // Why: a single-threaded runtime cannot release the lock while this thread waits.
+        if !tokio::runtime::Handle::try_current().is_ok_and(|runtime| {
+            runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
+        }) {
+            return Err(busy.into());
+        }
+        // Why: parallel calls share a task, so the lock's next owner may be unable to run.
+        let give_up = std::time::Instant::now() + FILE_AUTHORITY_WAIT;
+        tokio::task::block_in_place(|| loop {
+            self.check_liveness()?;
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            if let Some(ready) = attempt() {
+                return Ok(ready);
+            }
+            if std::time::Instant::now() >= give_up {
+                return Err(busy.into());
+            }
+        })
+    }
+
     pub(crate) fn rpc_deadline(&self) -> Option<tokio::time::Instant> {
         self.deadline
     }
@@ -129,7 +177,14 @@ impl RunActionJournal {
             rpc_authority_read_gate: Arc::new(StdMutex::new(None)),
             #[cfg(test)]
             before_save_gate: Arc::new(StdMutex::new(None)),
+            #[cfg(test)]
+            before_witness: Arc::new(StdMutex::new(None)),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn run_before_next_witness(&self, hook: impl FnOnce() + Send + 'static) {
+        *self.before_witness.lock().unwrap() = Some(Box::new(hook));
     }
 
     #[cfg(test)]
@@ -235,10 +290,10 @@ impl RunActionJournal {
     }
 
     pub(crate) fn source_transaction(&self) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
-        self.transactions
-            .clone()
-            .try_lock_owned()
-            .map_err(|_| "Source access is changing. Re-read the source before writing.".into())
+        self.wait_for_file_authority(
+            "Source access is changing. Re-read the source before writing.",
+            || self.transactions.clone().try_lock_owned().ok(),
+        )
     }
 
     /// Final, non-waiting authority snapshot after checkpoint publication.
@@ -290,9 +345,10 @@ impl RunActionJournal {
             .state
             .upgrade()
             .ok_or("Native action owner is unavailable")?;
-        let guard = state
-            .try_read_owned()
-            .map_err(|_| "Checkpoint authority is busy; no file effect was admitted")?;
+        let guard = self.wait_for_file_authority(
+            "Checkpoint authority is busy; no file effect was admitted",
+            || state.clone().try_read_owned().ok(),
+        )?;
         self.check_owner(&guard, true)?;
         if let Some(witness) = crate::outcomes::write_witness(&guard, &self.run, call)? {
             crate::outcomes::validate_write_witness(&guard, &self.run, call, &witness)?;

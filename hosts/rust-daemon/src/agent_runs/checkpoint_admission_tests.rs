@@ -493,6 +493,53 @@ async fn a6_native_dispatch_rechecks_revocation_stop_and_root_after_checkpoint_s
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_busy_moment_at_publication_delays_a_file_write_and_keeps_later_refusals() {
+    for revoke in [false, true] {
+        let mut fixture = Fixture::new(false).await;
+        let target = fixture.workspace.join("target.txt");
+        std::fs::write(&target, b"original").unwrap();
+        let state = fixture.coordinator.state.clone();
+        let run = fixture.run.clone();
+        fixture.context = fixture
+            .context
+            .clone()
+            .with_checkpoint_validation_hook(move || {
+                let mut guard = state.try_write_owned().unwrap();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    if revoke {
+                        guard.runs.get_mut(&run.run_id).unwrap().stop =
+                            Some(crate::runs::RunStopRequest {
+                                requested_at_ms: anima_core::primitives::now_millis(),
+                            });
+                    }
+                });
+            });
+        let result = fixture
+            .execute(call(
+                "busy-publication",
+                "write_file",
+                &[("file_path", "target.txt"), ("content", "reviewed")],
+            ))
+            .await;
+        assert_eq!(
+            result.status == TaskStatus::Success,
+            !revoke,
+            "{:?}",
+            result.error
+        );
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            if revoke {
+                b"original".as_slice()
+            } else {
+                b"reviewed".as_slice()
+            }
+        );
+    }
+}
+
 #[tokio::test]
 async fn a6_ordinary_followup_parent_is_provenance_not_a_live_delegation_grant() {
     let fixture = Fixture::new(false).await;

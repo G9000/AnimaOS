@@ -1,4 +1,5 @@
 use super::{call, write, Fixture};
+use crate::agent_runs::action_receipts::OutcomeAdmission;
 use anima_core::{DataValue, TaskStatus, ToolCall};
 
 fn read(id: &str, file: &str) -> ToolCall {
@@ -216,15 +217,98 @@ async fn file_reads_calculations_and_discovery_do_not_contend_for_file_repair() 
         call("offer", crate::second_opinion::OFFER_TOOL, &[]),
     ];
     for input in &inputs {
-        assert!(journal.outcome_write_witness(input).unwrap().is_none());
+        assert!(matches!(
+            journal.outcome_write_witness(input),
+            Ok(OutcomeAdmission::Ready(None))
+        ));
     }
     for name in ["write_file", "edit_file", "multi_edit", "mail_send", "bash"] {
         let effect = call("mutation", name, &[("file_path", "reply.txt")]);
-        assert!(journal.outcome_write_witness(&effect).is_err());
+        assert!(matches!(
+            journal.outcome_write_witness(&effect),
+            Ok(OutcomeAdmission::Busy)
+        ));
     }
     cancel.cancel();
     for input in &inputs {
         assert!(journal.outcome_write_witness(input).is_err());
+    }
+}
+
+#[tokio::test]
+async fn a_busy_moment_delays_a_tool_call_and_keeps_later_refusals() {
+    use crate::approvals::{ApprovalPolicy, PolicyAction, RiskClass};
+    use crate::runs::{ActionStatus, RunStopRequest};
+    for change in ["nothing", "tool", "policy", "stop", "cancel"] {
+        let f = Fixture::new().await;
+        let state = f.coordinator.state.clone();
+        let run = f.run.clone();
+        let cancel = f.context.cancel.clone().unwrap();
+        let (done, mut waited) = tokio::sync::oneshot::channel();
+        f.context
+            .rpc_journal()
+            .unwrap()
+            .run_before_next_witness(move || {
+                let mut guard = state.try_write_owned().unwrap();
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    match change {
+                        "tool" => {
+                            let runtime = guard.agents.get_mut(&run.agent_id).unwrap();
+                            let mut config = runtime.config().clone();
+                            config
+                                .tools
+                                .as_mut()
+                                .unwrap()
+                                .retain(|tool| tool.name != "write_file");
+                            runtime.replace_config(config);
+                        }
+                        "policy" => {
+                            guard.approvals.set_policy(
+                                &run.agent_id,
+                                ApprovalPolicy::default()
+                                    .with(RiskClass::Write, PolicyAction::Deny),
+                            );
+                        }
+                        "stop" => {
+                            guard.runs.get_mut(&run.run_id).unwrap().stop = Some(RunStopRequest {
+                                requested_at_ms: anima_core::primitives::now_millis(),
+                            })
+                        }
+                        "cancel" => cancel.cancel(),
+                        _ => {}
+                    }
+                    drop(guard);
+                    done.send(()).unwrap();
+                });
+            });
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            f.execute(save("busy", "reply.txt", "RM524")),
+        )
+        .await
+        .unwrap();
+        assert!(waited.try_recv().is_ok(), "{change}");
+        let allowed = change == "nothing";
+        assert_eq!(
+            result.status == TaskStatus::Success,
+            allowed,
+            "{change}: {:?}",
+            result.error
+        );
+        assert_eq!(f.reply().exists(), allowed, "{change}");
+        let state = f.coordinator.state.read().await;
+        let receipts = &state.runs.get(&f.run.run_id).unwrap().action_receipts;
+        assert_eq!(receipts.len(), 1, "{change}");
+        assert_eq!(
+            receipts[0].status,
+            if allowed {
+                ActionStatus::Succeeded
+            } else {
+                ActionStatus::Failed
+            },
+            "{change}"
+        );
     }
 }
 
