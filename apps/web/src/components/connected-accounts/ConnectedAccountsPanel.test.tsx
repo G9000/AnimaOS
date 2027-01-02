@@ -120,25 +120,53 @@ it('requires source opt-in, submits its generation, and opens escaped cited cont
 });
 
 it('saves older inbox search settings without disabling the account', async () => {
-  const settings = { historyDepth: 'recent', retainedItemLimit: 100, attachmentText: 'metadataOnly', historyPaused: false } as const;
+  const settings = {
+    historyDepth: 'recent',
+    retainedItemLimit: 100,
+    attachmentText: 'metadataOnly',
+    historyPaused: false,
+  } as const;
   vi.mocked(api.connectedSearch.sources).mockResolvedValue({
-    sources: [{ ...source, enabled: true, status: 'ready', settingsRevision: 1, settings,
-      capabilities: { history: true, attachmentFormats: ['text', 'pdf'], workflowEventKinds: ['mailObserved'] },
-      historyCoverage: { state: 'notRequested' } } as ConnectedSource],
+    sources: [
+      {
+        ...source,
+        enabled: true,
+        status: 'ready',
+        settingsRevision: 1,
+        settings,
+        capabilities: {
+          history: true,
+          attachmentFormats: ['text', 'pdf'],
+          workflowEventKinds: ['mailObserved'],
+        },
+        historyCoverage: { state: 'notRequested' },
+      } as ConnectedSource,
+    ],
     pollIntervalMs: 120000,
   });
   render(<ConnectedAccountsPanel agentId="a" api={api} />);
   await open();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Search back' }), { target: { value: 'days90' } });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Keep locally' }), { target: { value: '500' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Include attachment text' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Search back' }), {
+    target: { value: 'days90' },
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Keep locally' }), {
+    target: { value: '500' },
+  });
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: 'Include attachment text' }),
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Save search settings' }));
   await screen.findByText('Search settings saved.');
   expect(api.connectedSearch.setSource).toHaveBeenCalledWith('a', 'mail', {
     enabled: true,
     expectedGeneration: 'g1',
     expectedSettingsRevision: 1,
-    settings: { historyDepth: 'days90', retainedItemLimit: 500, attachmentText: 'supportedText', historyPaused: false },
+    settings: {
+      historyDepth: 'days90',
+      retainedItemLimit: 500,
+      attachmentText: 'supportedText',
+      historyPaused: false,
+    },
   });
 });
 
@@ -313,4 +341,29 @@ it('clears cited text immediately when disabling a source even if the response i
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Connection interrupted',
   );
+});
+
+it('keeps a saved change when a refresh that started before it finishes later', async () => {
+  vi.useFakeTimers();
+  try {
+    render(<ConnectedAccountsPanel agentId="a" api={api} />);
+    await act(async () => {});
+    let finishRefresh!: () => void;
+    vi.mocked(api.connectedSearch.sources).mockReturnValue(
+      new Promise((resolve) => {
+        finishRefresh = () =>
+          resolve({ sources: [source], pollIntervalMs: 120000 });
+      }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(api.connectedSearch.sources).toHaveBeenCalledTimes(2);
+    const use = screen.getByRole('checkbox', { name: /Use Gmail/ });
+    await act(async () => fireEvent.click(use));
+    expect(use).toBeChecked();
+    await act(async () => finishRefresh());
+    expect(use).toBeChecked();
+    expect(screen.getByText('Account settings saved.')).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });
