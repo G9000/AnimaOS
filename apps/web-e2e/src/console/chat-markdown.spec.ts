@@ -189,10 +189,10 @@ test('keeps bad diagrams readable and isolates diagram links and math commands',
   await fixture.emit({ type: 'run.completed', ...about(run), run });
   const reply = page.locator('.chat-md').last();
   await expect(reply.getByText('Diagram unavailable')).toBeVisible();
-  await expect(reply.locator('pre')).toContainText('A-->');
   await expect(
     reply.getByRole('img', { name: 'Mermaid diagram' }),
   ).toHaveAttribute('src', /^data:image\/svg\+xml/);
+  await expect(reply.locator('pre')).toContainText('A-->');
   await expect(
     reply.locator('a, svg, script, iframe, img[src^="http"]'),
   ).toHaveCount(0);
