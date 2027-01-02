@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
+import { useIntervalClock } from '../../hooks/useClock';
 import {
   formatClock,
   shortPath,
@@ -26,16 +27,6 @@ const OUTCOMES: Record<string, string> = {
 
 function errorText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
-}
-
-function useNow(ticking: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!ticking) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [ticking]);
-  return now;
 }
 
 function useSessionAction() {
@@ -89,7 +80,7 @@ function AppSessionCard({
   const action = useSessionAction();
   const status = stopped ? 'stopped' : session.status;
   const running = status === 'running';
-  const now = useNow(running && active);
+  const now = useIntervalClock(running && active ? 1_000 : null);
   const name = appDisplayName(session.command);
   const label =
     status === 'running'

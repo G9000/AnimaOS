@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Approval } from '@animaos/sdk';
 import { useAttachmentPreview } from '../../hooks/useAttachmentPreview';
+import { useDeadlineClock } from '../../hooks/useClock';
 import { revealHiddenCharacters, type ApprovalDecide } from '../../lib/approvals';
 
 interface ImageReview {
@@ -41,24 +42,16 @@ function ImageApprovalInner({ approval, onDecide }: { approval: Approval; onDeci
   const [busy, setBusy] = useState(false);
   const [settled, setSettled] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const [expired, setExpired] = useState(() => Date.now() >= approval.expiresAtMs);
-  const alive = useRef(false);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  useEffect(() => {
-    const delay = Math.min(Math.max(0, approval.expiresAtMs - Date.now()), 2_147_483_647);
-    const timer = window.setTimeout(() => setExpired(Date.now() >= approval.expiresAtMs), delay);
-    return () => window.clearTimeout(timer);
-  }, [approval.expiresAtMs]);
+  const expired = useDeadlineClock([approval.expiresAtMs]) >= approval.expiresAtMs;
   const blocked = !onDecide || busy || settled || uncertain || approval.status !== 'pending';
   const decide = async (decision: 'allow_once' | 'deny') => {
     if (blocked || (decision === 'allow_once' && (!selected || expired || Date.now() >= approval.expiresAtMs || (edit && !preview.url)))) return;
     setBusy(true);
     try {
       const failure = await onDecide!(approval, { decision });
-      if (!alive.current) return;
       if (failure) setUncertain(true); else setSettled(true);
-    } catch { if (alive.current) setUncertain(true); }
-    finally { if (alive.current) setBusy(false); }
+    } catch { setUncertain(true); }
+    finally { setBusy(false); }
   };
   return <section className="approval-card" aria-label={`Approval needed: ${approval.tool}`}>
     <header className="approval-card-header"><strong>{edit ? 'Edit selected image' : 'Generate image'}</strong></header>

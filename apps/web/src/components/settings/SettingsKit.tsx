@@ -6,8 +6,7 @@ import {
   createContext,
   useContext,
   useId,
-  useLayoutEffect,
-  useRef,
+  useCallback,
   useState,
   type ReactNode,
 } from 'react';
@@ -231,18 +230,20 @@ export function SettingsMore({
   onOpenChange?: (open: boolean) => void;
 }) {
   const [opened, setOpened] = useState(defaultOpen);
-  const details = useRef<HTMLDetailsElement>(null);
   // Why: resolving an alert must not close an editor the owner has open.
-  useLayoutEffect(() => {
-    if (defaultOpen && details.current) details.current.open = true;
-  }, [defaultOpen]);
+  const openByDefault = useCallback(
+    (details: HTMLDetailsElement | null) => {
+      if (details && defaultOpen) details.open = true;
+    },
+    [defaultOpen],
+  );
   return (
     <Tag
       className={`sk-row sk-more ${className}`.trim()}
       aria-labelledby={headingId}
     >
       <details
-        ref={details}
+        ref={openByDefault}
         id={part && `settings-${part}`}
         name={group}
         onToggle={(event) => {

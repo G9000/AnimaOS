@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react';
-
+import { focusOnMount } from '../../lib/element-refs';
 import { stripInvisible } from '../../lib/memory';
 import { invisibleNote, revealInvisible } from '../../lib/skills';
 
@@ -25,8 +24,6 @@ export function ConfirmRow({
   onConfirm: () => void;
   onKeep: () => void;
 }) {
-  const keepRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => keepRef.current?.focus(), []);
   return (
     <div
       className="memory-confirm"
@@ -45,7 +42,7 @@ export function ConfirmRow({
       </button>
       <button
         type="button"
-        ref={keepRef}
+        ref={focusOnMount}
         className="ui-button"
         onClick={onKeep}
       >

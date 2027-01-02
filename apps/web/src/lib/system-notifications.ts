@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 export type NotificationPermissionState =
   | 'unsupported'
@@ -11,38 +11,39 @@ function currentPermission(): NotificationPermissionState {
   return Notification.permission;
 }
 
+const permissionWatchers = new Set<() => void>();
+
 // Why: the owner can change permission from the browser while the page is open.
+function watchPermission(notify: () => void) {
+  let status: PermissionStatus | null = null;
+  let watching = true;
+  navigator.permissions
+    ?.query({ name: 'notifications' })
+    .then((result) => {
+      if (!watching) return;
+      status = result;
+      result.addEventListener('change', notify);
+    })
+    .catch(() => undefined);
+  window.addEventListener('focus', notify);
+  permissionWatchers.add(notify);
+  return () => {
+    watching = false;
+    status?.removeEventListener('change', notify);
+    window.removeEventListener('focus', notify);
+    permissionWatchers.delete(notify);
+  };
+}
+
+async function requestPermission() {
+  if (typeof Notification === 'undefined') return;
+  await Notification.requestPermission().catch(() => undefined);
+  for (const notify of permissionWatchers) notify();
+}
+
 export function useNotificationPermission() {
-  const [permission, setPermission] =
-    useState<NotificationPermissionState>(currentPermission);
-  useEffect(() => {
-    let status: PermissionStatus | null = null;
-    let cancelled = false;
-    const update = () => setPermission(currentPermission());
-    navigator.permissions
-      ?.query({ name: 'notifications' })
-      .then((result) => {
-        if (cancelled) return;
-        status = result;
-        result.addEventListener('change', update);
-      })
-      .catch(() => undefined);
-    window.addEventListener('focus', update);
-    return () => {
-      cancelled = true;
-      status?.removeEventListener('change', update);
-      window.removeEventListener('focus', update);
-    };
-  }, []);
-  const request = useCallback(async () => {
-    if (typeof Notification === 'undefined') return;
-    try {
-      setPermission(await Notification.requestPermission());
-    } catch {
-      setPermission(currentPermission());
-    }
-  }, []);
-  return { permission, request };
+  const permission = useSyncExternalStore(watchPermission, currentPermission);
+  return { permission, request: requestPermission };
 }
 
 export function showSystemNotification(

@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -28,24 +27,28 @@ export function useArtifactResize() {
     setResizing(false);
   }, []);
 
-  useEffect(() => {
-    const layout = layoutRef.current;
-    if (!layout) return;
-    const measure = () => setLayoutWidth(layout.getBoundingClientRect().width);
-    measure();
-    const observer =
-      typeof ResizeObserver === 'undefined'
-        ? null
-        : new ResizeObserver(measure);
-    observer?.observe(layout);
-    window.addEventListener('resize', measure);
-    window.addEventListener('blur', stopResizing);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('blur', stopResizing);
-    };
-  }, [stopResizing]);
+  const attachLayout = useCallback(
+    (layout: HTMLDivElement) => {
+      layoutRef.current = layout;
+      const measure = () =>
+        setLayoutWidth(layout.getBoundingClientRect().width);
+      measure();
+      const observer =
+        typeof ResizeObserver === 'undefined'
+          ? null
+          : new ResizeObserver(measure);
+      observer?.observe(layout);
+      window.addEventListener('resize', measure);
+      window.addEventListener('blur', stopResizing);
+      return () => {
+        layoutRef.current = null;
+        observer?.disconnect();
+        window.removeEventListener('resize', measure);
+        window.removeEventListener('blur', stopResizing);
+      };
+    },
+    [stopResizing],
+  );
 
   const finish = (event: PointerEvent<HTMLDivElement>) => {
     if (pointer.current === event.pointerId) stopResizing();
@@ -53,6 +56,7 @@ export function useArtifactResize() {
 
   return {
     layoutRef,
+    attachLayout,
     chatShare,
     minimum,
     resizing,

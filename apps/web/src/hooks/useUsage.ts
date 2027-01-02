@@ -87,7 +87,6 @@ export function useUsage({
     setExportError(null);
   }
   const sequence = useRef(0);
-  const unmounted = useRef(false);
   const daysRef = useLatest(days);
   const agentRef = useLatest(agentId);
 
@@ -104,7 +103,7 @@ export function useUsage({
     const settled = await Promise.allSettled(
       GROUPS.map((groupBy) => daemon.usageSummary({ ...query, groupBy })),
     );
-    if (unmounted.current || mine !== sequence.current) return;
+    if (mine !== sequence.current) return;
 
     const [day, model, source, session] = settled;
     const value = (result: PromiseSettledResult<UsageSummary>) =>
@@ -145,13 +144,6 @@ export function useUsage({
   }, [agentId, allAgents, days, clock]);
 
   useEffect(() => {
-    unmounted.current = false;
-    return () => {
-      unmounted.current = true;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!enabled || (!agentId && !allAgents)) return;
     // eslint-disable-next-line react/set-state-in-effect
     void load();
@@ -177,12 +169,11 @@ export function useUsage({
       downloadText(usageCsvFilename({ from, to }), text, 'text/csv');
       return true;
     } catch (error) {
-      if (!unmounted.current)
-        setExportError(
-          error instanceof DaemonHttpError && error.status === 400
-            ? error.message
-            : USAGE_EXPORT_FAILED,
-        );
+      setExportError(
+        error instanceof DaemonHttpError && error.status === 400
+          ? error.message
+          : USAGE_EXPORT_FAILED,
+      );
       return false;
     }
   }, [clock, agentRef, daysRef, allAgents]);

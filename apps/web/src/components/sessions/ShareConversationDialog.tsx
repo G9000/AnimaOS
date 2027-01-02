@@ -16,6 +16,11 @@ export function ShareConversationDialog(props: { agentId: string; sessionId: str
   return <ShareAccess key={`${props.agentId}:${props.sessionId}:${props.clearGeneration}`} {...props} />;
 }
 
+function showCredential(section: HTMLElement | null) {
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView?.({ block: 'start' });
+}
+
 function ShareAccess({ agentId, sessionId, title, clearGeneration, onClose }: { agentId: string; sessionId: string; title: string; clearGeneration: number; onClose: () => void }) {
   const dialog = useModalDialog();
   const [grants, setGrants] = useState<ConversationShareGrant[] | null>(null);
@@ -24,12 +29,6 @@ function ShareAccess({ agentId, sessionId, title, clearGeneration, onClose }: { 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const live = useRef(true);
-  const credential = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!created) return;
-    credential.current?.focus({ preventScroll: true });
-    credential.current?.scrollIntoView?.({ block: 'start' });
-  }, [created]);
 
   useEffect(() => {
     live.current = true;
@@ -106,7 +105,7 @@ function ShareAccess({ agentId, sessionId, title, clearGeneration, onClose }: { 
         </button>
       </form>
       {created && (
-        <section ref={credential} tabIndex={-1} className="share-new-credential" aria-label="New viewer access">
+        <section ref={showCredential} tabIndex={-1} className="share-new-credential" aria-label="New viewer access">
           <strong role="status">Copy the secret now. It is shown only once.</strong>
           <label>Share link<input className="field" readOnly value={shareConversationUrl(created.grant.id)} /></label>
           <button type="button" className="ui-button" onClick={() => void copy(shareConversationUrl(created.grant.id))}>
