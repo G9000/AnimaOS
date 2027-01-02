@@ -2,7 +2,7 @@
 // Change it with every design decision, then run `node audit.mjs`, which checks it.
 // Newest first in every list. Dates are YYYY-MM-DD.
 const phGold = {
-  updated: '2027-01-01',
+  updated: '2027-01-02',
 
   // The newest approved work, shown large. `page` is a file here, `view` a name after its #.
   latest: {
@@ -103,6 +103,12 @@ const phGold = {
   ],
 
   decisions: [
+    [
+      '2027-01-02',
+      'Settings',
+      'Second opinion is fine for now',
+      'Off until you choose “When it matters”, then you pick who checks. You plan to redesign it later, so it is not final.',
+    ],
     [
       '2027-01-01',
       'Setup',
