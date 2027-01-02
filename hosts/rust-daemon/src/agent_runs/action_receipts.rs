@@ -255,10 +255,6 @@ impl RunActionJournal {
         inspect(&guard)
     }
 
-    pub(crate) fn try_save_turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
-        Arc::clone(&self.transactions).try_lock_owned().ok()
-    }
-
     /// Queue behind other saves. Access may change during this wait, so the
     /// caller must check its grants again before any effect.
     pub(crate) async fn save_turn(&self) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {

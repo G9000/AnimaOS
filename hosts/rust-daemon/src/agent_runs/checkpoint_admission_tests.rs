@@ -589,3 +589,38 @@ async fn a_write_queues_behind_another_save_and_checks_its_grant_again() {
         assert_eq!(turn.await.is_err(), revoked);
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn writes_requested_together_all_land_while_the_state_keeps_changing() {
+    use std::{sync::atomic::AtomicBool, sync::atomic::Ordering, time::Duration};
+    let fixture = Fixture::new(false).await;
+    let done = Arc::new(AtomicBool::new(false));
+    let updates = [(); 3].map(|()| {
+        let (state, done) = (fixture.coordinator.state.clone(), done.clone());
+        std::thread::spawn(move || {
+            while !done.load(Ordering::Relaxed) {
+                let busy = state.blocking_write();
+                std::thread::sleep(Duration::from_millis(2));
+                drop(busy);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        })
+    });
+    let results = futures::future::join_all((0..6).map(|index| {
+        let (id, path) = (format!("together-{index}"), format!("note-{index}.txt"));
+        fixture.execute(call(
+            &id,
+            "write_file",
+            &[("file_path", &path), ("content", "reviewed")],
+        ))
+    }))
+    .await;
+    done.store(true, Ordering::Relaxed);
+    for update in updates {
+        update.join().unwrap();
+    }
+    for (index, result) in results.iter().enumerate() {
+        assert_eq!(result.status, TaskStatus::Success, "{:?}", result.error);
+        assert!(fixture.workspace.join(format!("note-{index}.txt")).exists());
+    }
+}

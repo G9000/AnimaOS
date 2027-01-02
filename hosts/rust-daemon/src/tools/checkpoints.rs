@@ -5,6 +5,29 @@ use crate::filesystem_checkpoints::{
     NativeCheckpointService, NativeMutationReceipt, NATIVE_RECOVERY_REQUIRED,
 };
 
+pub(super) fn waits_for_saves(tool: &str) -> bool {
+    matches!(
+        tool,
+        "write_file" | "edit_file" | "multi_edit" | "checkpoint_list" | "checkpoint_restore"
+    )
+}
+
+/// Calls requested together share one task. A file effect may block its thread
+/// for the state, so it runs apart from a sibling that could be holding it.
+/// Dropping the caller stops the effect only where it yields.
+pub(super) async fn on_own_task(
+    effect: impl std::future::Future<Output = TaskResult<Content>> + Send + 'static,
+) -> TaskResult<Content> {
+    match tokio_util::task::AbortOnDropHandle::new(tokio::spawn(effect)).await {
+        Ok(result) => result,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        Err(_) => TaskResult::error(
+            "The file action was interrupted. Check the file before trying again.",
+            0,
+        ),
+    }
+}
+
 impl ToolExecutionContext {
     #[cfg(test)]
     pub(crate) fn with_checkpoint_preimage_hook(
@@ -47,19 +70,16 @@ impl ToolExecutionContext {
         Ok((workspace, store, run, journal))
     }
 
-    /// Hold the save queue across one file effect. Grants are checked again
-    /// after a wait, and nothing may yield between this and the effect.
+    /// Hold the save queue across one file effect. Grants may change while
+    /// queued, so they are checked again. Nothing may yield after this.
     pub(crate) async fn write_turn(
         &self,
         journal: &crate::agent_runs::action_receipts::RunActionJournal,
         agent: &AgentState,
         call: &ToolCall,
     ) -> Result<tokio::sync::OwnedMutexGuard<()>, String> {
-        if let Some(turn) = journal.try_save_turn() {
-            return Ok(turn);
-        }
         let turn = journal.save_turn().await?;
-        self.live_checks(agent, call).await.map_err(|refused| {
+        self.grant_checks(agent, call).await.map_err(|refused| {
             refused
                 .error
                 .unwrap_or_else(|| "Access changed before the file was written".into())

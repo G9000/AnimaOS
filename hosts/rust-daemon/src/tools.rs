@@ -1170,35 +1170,43 @@ impl ToolExecutionContext {
         }
         self.process_launch = launch.map(Arc::new);
         handler_started.store(true, Ordering::Release);
-        let mut result = handler(self, agent, user_message, tool_call).await;
-        drop(desktop);
-        // Sanitize before durable action receipts, spill projections, observers
-        // or subsequent model context can see the handler's output.
-        output_safety::sanitize_result(&mut result);
-        if let Some(context) = source_context {
-            if let Err(reason) = handoff::publish(&context, &call, &mut result).await {
-                result = TaskResult::error(reason, 0);
-            }
-        }
-        if let Some(journal) = journal {
-            let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
-            if let Err(error) = journal.finish(&call, &result, duration).await {
-                if let Some((browser, run)) = browser_cleanup {
-                    browser.retire_run(&run.run_id).await;
-                    return TaskResult::error(
-                        "Browser outcome persistence is unknown; effects may have occurred",
-                        duration,
-                    );
+        let waits_for_saves = checkpoints::waits_for_saves(&call.name);
+        let effect = async move {
+            let mut result = handler(self, agent, user_message, tool_call).await;
+            drop(desktop);
+            // Sanitize before durable action receipts, spill projections, observers
+            // or subsequent model context can see the handler's output.
+            output_safety::sanitize_result(&mut result);
+            if let Some(context) = source_context {
+                if let Err(reason) = handoff::publish(&context, &call, &mut result).await {
+                    result = TaskResult::error(reason, 0);
                 }
-                return TaskResult::error(error, duration);
             }
-            if let Some(guard) = write_guard.filter(|_| {
-                result.status == anima_core::TaskStatus::Success && result.error.is_none()
-            }) {
-                journal.handoffs.file_written(&call, &guard);
+            if let Some(journal) = journal {
+                let duration = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                if let Err(error) = journal.finish(&call, &result, duration).await {
+                    if let Some((browser, run)) = browser_cleanup {
+                        browser.retire_run(&run.run_id).await;
+                        return TaskResult::error(
+                            "Browser outcome persistence is unknown; effects may have occurred",
+                            duration,
+                        );
+                    }
+                    return TaskResult::error(error, duration);
+                }
+                if let Some(guard) = write_guard.filter(|_| {
+                    result.status == anima_core::TaskStatus::Success && result.error.is_none()
+                }) {
+                    journal.handoffs.file_written(&call, &guard);
+                }
             }
+            result
+        };
+        if waits_for_saves {
+            checkpoints::on_own_task(effect).await
+        } else {
+            effect.await
         }
-        result
     }
 
     async fn revalidate_catalog(
@@ -1223,6 +1231,22 @@ impl ToolExecutionContext {
     /// approval: the tool is configured, a helper runs no process tool, and a
     /// delegating manager or peer still permits it.
     async fn live_checks(
+        &self,
+        agent: &AgentState,
+        tool_call: &ToolCall,
+    ) -> Result<(), TaskResult<Content>> {
+        if let Some(budget) = &self.execution_budget {
+            budget
+                .check_authority()
+                .await
+                .map_err(|error| TaskResult::error(error, 0))?;
+        }
+        self.grant_checks(agent, tool_call).await
+    }
+
+    /// The live checks that take no save turn, so a caller may already hold it.
+    /// The budget check is not one of them: it saves its own refresh.
+    async fn grant_checks(
         &self,
         agent: &AgentState,
         tool_call: &ToolCall,
@@ -1266,12 +1290,6 @@ impl ToolExecutionContext {
         if let (Some(coordinator), Some(run)) = (&self.team, &self.run_link) {
             coordinator
                 .check_outcome_tool(run, self.workspace_root.as_deref(), tool_call)
-                .await
-                .map_err(|error| TaskResult::error(error, 0))?;
-        }
-        if let Some(budget) = &self.execution_budget {
-            budget
-                .check_authority()
                 .await
                 .map_err(|error| TaskResult::error(error, 0))?;
         }
